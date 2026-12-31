@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 clai-mesh.workspace = true
+thiserror.workspace = true

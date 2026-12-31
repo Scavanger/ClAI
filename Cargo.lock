@@ -247,6 +247,7 @@ name = "clai-scene"
 version = "0.0.1"
 dependencies = [
  "clai-mesh",
+ "thiserror",
 ]
 
 [[package]]

@@ -397,9 +397,14 @@ impl Mesh {
         }
     }
 
+    /// Whether elements were removed since the mesh was built or compacted.
+    pub fn has_gaps(&self) -> bool {
+        self.removed_verts + self.removed_edges + self.removed_faces > 0
+    }
+
     /// Closes the gaps left by removed elements. All indices become invalid.
     pub fn compact(&mut self) {
-        if self.removed_verts + self.removed_edges + self.removed_faces == 0 {
+        if !self.has_gaps() {
             return;
         }
         let verts: Vec<u32> = self.verts().map(|v| v.0).collect();

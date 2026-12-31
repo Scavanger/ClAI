@@ -35,3 +35,11 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Every element stores one number for all its tags: the index of a tag combination in a table of the mesh. Operations carry tags over by copying it.
 - A `Selection` remembers for which layout of the mesh it was made, so using it after a rebuild is an error instead of a wrong result.
 - `Mesh::validate` checks the structure. Tests call it after every operation.
+
+## Scene
+
+`clai-scene` holds named nodes with a transform, an optional parent and an optional mesh.
+
+- Cloning a scene is cheap because meshes are shared until one of the clones edits them. Transactions, undo and copies of objects all rely on this.
+- Node ids are never reused, so a script that keeps an object it has deleted gets an error instead of another object.
+- A node cannot be skewed, because translation, rotation and scale cannot express that. Operations that would need it return an error.
