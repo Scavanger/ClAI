@@ -4,7 +4,7 @@ A headless polygon mesh modeller for AI agents, written in Rust. The name plays 
 
 ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and video through a small built-in MCP interface. It has no graphical interface apart from an optional preview window.
 
-> **Status:** early development. There is nothing usable yet.
+> **Status:** early development. Scripts can build models from basic shapes and export them. Editing tools, images and the MCP server follow next.
 
 ## Goals
 
@@ -14,6 +14,29 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 - Windows, Linux and macOS
 
 NURBS and CAD features are out of scope.
+
+## Usage
+
+ClAI builds models with [Luau](https://luau.org) scripts:
+
+```lua
+local crate = box("crate", {1, 0.6, 0.6, anchor = "bottom"})
+crate:faces("front"):tag("panel")
+local lid = crate:faces("top"):center()
+sphere("knob", {r = 0.05, at = lid + vec(0, 0.05, 0), parent = crate})
+export("crate.glb")
+```
+
+```sh
+clai run crate.luau     # runs the script and writes crate.glb
+clai docs               # lists all script functions
+clai docs box           # explains one of them
+```
+
+- Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
+- A script that fails writes no files. The message names the line and what was expected.
+- Files can be imported and exported as glTF (`.glb`, `.gltf`) and OBJ. More formats will follow.
+- [examples/lighthouse.luau](examples/lighthouse.luau) is a larger example.
 
 ## Building
 

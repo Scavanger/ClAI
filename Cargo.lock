@@ -214,6 +214,7 @@ dependencies = [
  "clai-io",
  "clai-mesh",
  "clai-render",
+ "clai-scene",
  "clai-script",
  "clai-uv",
  "clap",

@@ -1,6 +1,7 @@
 //! Command line entry point of ClAI.
 
 mod doctor;
+mod run;
 mod server;
 
 use clap::{Parser, Subcommand};
@@ -16,13 +17,35 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Run a Luau script that builds and exports models
+    Run(run::Options),
+    /// Show help for script functions
+    Docs {
+        /// A function or topic, all if missing
+        topic: Option<String>,
+    },
     /// Check that all bundled libraries and the graphics adapter work
     Doctor,
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Command::Run(options) => run::run(&options),
+        Command::Docs { topic } => docs(topic.as_deref().unwrap_or_default()),
         Command::Doctor => doctor::run(),
+    }
+}
+
+fn docs(topic: &str) -> ExitCode {
+    match clai_script::docs::lookup(topic) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
     }
 }
 
