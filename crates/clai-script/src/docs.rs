@@ -1,0 +1,172 @@
+//! Documentation generated from the registry.
+
+use crate::registry::{Default, Func, On, Param, TOPICS, Topic, funcs, suggest};
+
+/// Things to know before writing the first script.
+const BASICS: &str = "\
+Scripts are written in Luau. A script either succeeds or changes nothing.
+
+Units are metres and degrees. Y is up, +Z is front, +X is right.
+
+    local crate = box(\"crate\", {1, 0.6, 0.6, at = {0, 0.3, 0}})
+    crate:faces(\"front\"):tag(\"panel\")
+    print(crate:bounds().size)
+
+- Options go into a table. Values without a name belong to the main option, here size.
+- Functions of objects and selections need a colon and can be chained.
+- A vector is {x, y, z} or vec(x, y, z). Only vec values can be added and multiplied.
+- Shapes name their faces, so elements are selected by tag and never by number.
+- Tag queries: \"top | front\" either, \"side & !panel\" both conditions, \"side*\" any ending,
+  \"!*\" without tags.
+- Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
+- Edges between two sides: crate:faces(\"top\"):edges() * crate:faces(\"front\"):edges()
+- print shows tables and objects in a readable form.
+";
+
+/// How a function is called and what it returns.
+pub fn signature(func: &Func) -> String {
+    let mut args: Vec<String> = Vec::new();
+    for param in func.params {
+        args.push(match param.default {
+            Default::Required => param.name.to_owned(),
+            _ => format!("[{}]", param.name),
+        });
+    }
+    if !func.options.groups.is_empty() {
+        let options: Vec<String> = func.options.iter().map(option).collect();
+        args.push(format!("{{{}}}", options.join(", ")));
+    }
+    let prefix = match func.on {
+        On::Global => String::new(),
+        on => format!("{}:", on.noun()),
+    };
+    let returns = match func.returns {
+        "" => String::new(),
+        returns => format!(" -> {returns}"),
+    };
+    format!("{prefix}{}({}){returns}", func.name, args.join(", "))
+}
+
+fn option(param: &Param) -> String {
+    let name = param.name;
+    match param.default {
+        Default::Required => name.to_owned(),
+        Default::Absent => format!("[{name}]"),
+        _ => format!("{name}={}", default_text(param)),
+    }
+}
+
+fn default_text(param: &Param) -> String {
+    match param.default {
+        Default::Required | Default::Absent => String::new(),
+        Default::Num(n) => crate::format::number(n),
+        Default::Int(n) => n.to_string(),
+        Default::Bool(b) => b.to_string(),
+        Default::Text(text) => format!("\"{text}\""),
+        Default::Zero3 => "{0, 0, 0}".to_owned(),
+    }
+}
+
+fn summary(func: &Func) -> &str {
+    let end = func.doc.find(". ").map_or(func.doc.len(), |at| at + 1);
+    &func.doc[..end]
+}
+
+/// All topics and functions with one line each.
+pub fn index() -> String {
+    let mut text = String::from("basics: conventions, options, tags and selections\n");
+    for topic in TOPICS {
+        text.push_str(&format!("\n{}: {}\n", topic.name, topic.doc));
+        for func in topic.funcs {
+            text.push_str(&format!("  {} - {}\n", func.name, summary(func)));
+        }
+    }
+    text
+}
+
+/// Help for a topic or function. The error suggests what exists.
+pub fn lookup(query: &str) -> Result<String, String> {
+    let name = query.trim().trim_end_matches("()");
+    let name = name.rsplit([':', '.']).next().unwrap_or(name);
+    if name.is_empty() {
+        return Ok(index());
+    }
+    if name == "basics" {
+        return Ok(BASICS.to_owned());
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(topic) = TOPICS.iter().find(|topic| topic.name == name) {
+        parts.push(format!("{}\n", topic.doc));
+        parts.extend(topic.funcs.iter().map(describe));
+    } else {
+        parts.extend(funcs().filter(|f| f.name == name).map(describe));
+    }
+    if !parts.is_empty() {
+        return Ok(parts.join("\n"));
+    }
+    let names = TOPICS.iter().map(|t| t.name).chain(funcs().map(|f| f.name));
+    Err(match suggest(name, names) {
+        Some(meant) => format!("nothing found for '{name}', did you mean '{meant}'?"),
+        None => format!("nothing found for '{name}', call it without a name for a list"),
+    })
+}
+
+fn describe(func: &Func) -> String {
+    let mut text = format!("{}\n  {}\n", signature(func), func.doc);
+    for param in func.params.iter().chain(func.options.iter()) {
+        text.push_str(&format!(
+            "  {}: {} - {}\n",
+            param.name,
+            param.kind.label(),
+            param.doc
+        ));
+    }
+    let example = func.example.replace('\n', "\n    ");
+    text.push_str(&format!("  Example:\n    {example}\n"));
+    text
+}
+
+/// The complete reference as Markdown, stored in `Doc/api.md`.
+pub fn markdown() -> String {
+    let mut text = String::from(
+        "# Script reference\n\n\
+         <!-- Generated from the API registry. Update it with: UPDATE_DOCS=1 cargo test -p clai-script -->\n\n\
+         ## basics\n\n",
+    );
+    text.push_str(BASICS);
+    for topic in TOPICS {
+        text.push_str(&topic_markdown(topic));
+    }
+    text
+}
+
+fn topic_markdown(topic: &Topic) -> String {
+    let mut text = format!("\n## {}\n\n{}\n", topic.name, topic.doc);
+    for func in topic.funcs {
+        text.push_str(&format!(
+            "\n### {}\n\n```\n{}\n```\n\n{}\n",
+            func.name,
+            signature(func),
+            func.doc
+        ));
+        let params: Vec<&Param> = func.params.iter().chain(func.options.iter()).collect();
+        if !params.is_empty() {
+            text.push_str("\n| Name | Value | Default | Meaning |\n|---|---|---|---|\n");
+        }
+        for param in params {
+            let default = match param.default {
+                Default::Required => "required".to_owned(),
+                Default::Absent => String::new(),
+                _ => format!("`{}`", default_text(param)),
+            };
+            text.push_str(&format!(
+                "| `{}` | {} | {default} | {} |\n",
+                param.name,
+                param.kind.label(),
+                param.doc.replace('|', "\\|")
+            ));
+        }
+        text.push_str(&format!("\n```lua\n{}\n```\n", func.example));
+    }
+    text
+}

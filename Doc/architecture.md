@@ -43,3 +43,12 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Cloning a scene is cheap because meshes are shared until one of the clones edits them. Transactions, undo and copies of objects all rely on this.
 - Node ids are never reused, so a script that keeps an object it has deleted gets an error instead of another object.
 - A node cannot be skewed, because translation, rotation and scale cannot express that. Operations that would need it return an error.
+
+## Scripts
+
+`clai-script` runs each script in a new Luau state with a copy of the scene and replaces the scene only if the script succeeds.
+
+- Every function is one `Func` entry in `src/api/`: parameters with types and defaults, description, example and the Rust code. The registry checks arguments before the code runs, and `docs.rs` turns the same entries into help texts and `Doc/api.md`. Tests run every example.
+- Functions return a `Ret` value and never touch Luau themselves.
+- Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
+- The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.

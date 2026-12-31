@@ -30,6 +30,7 @@ cargo run --release -p clai -- doctor
 
 - [Requirements](Doc/requirements.md)
 - [Architecture](Doc/architecture.md)
+- [Script reference](Doc/api.md)
 
 **Coding agents:** read [Doc/Agents/AGENTS.md](Doc/Agents/AGENTS.md) before you change anything in this repository.
 

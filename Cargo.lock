@@ -261,6 +261,8 @@ dependencies = [
  "clai-texture",
  "clai-uv",
  "mlua",
+ "strsim",
+ "thiserror",
 ]
 
 [[package]]

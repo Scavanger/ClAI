@@ -1,0 +1,377 @@
+//! Runs scripts in a sandboxed Luau state.
+
+use crate::args;
+use crate::call::{Call, Fail, Ret, Selected, State, This};
+use crate::format;
+use crate::registry::{Func, On, funcs, hint, suggest};
+use clai_mesh::{Selection, SelectionError};
+use clai_scene::{NodeId, Scene};
+use mlua::{
+    Error, Function, Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value, VmState,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// Limits for one script.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub time_limit: Duration,
+    /// Memory for Luau values in bytes. Meshes do not count.
+    pub memory_limit: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            time_limit: Duration::from_secs(30),
+            memory_limit: 256 << 20,
+        }
+    }
+}
+
+/// The result of a script that succeeded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// Output of `print`.
+    pub log: Vec<String>,
+    /// One line for each object that is different now.
+    pub changes: Vec<String>,
+}
+
+/// The result of a script that failed.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct RunError {
+    /// Starts with the name of the script and the line, if known.
+    pub message: String,
+    /// Output of `print` before the error.
+    pub log: Vec<String>,
+}
+
+/// Runs a script. If it fails, the scene stays as it was.
+pub fn run(
+    scene: &mut Scene,
+    name: &str,
+    source: &str,
+    settings: &Settings,
+) -> Result<Report, RunError> {
+    let state = Rc::new(RefCell::new(State {
+        scene: scene.clone(),
+        log: Vec::new(),
+        deadline: Instant::now() + settings.time_limit,
+    }));
+    let result = execute(&state, name, source, settings);
+    let mut state = state.borrow_mut();
+    let log = std::mem::take(&mut state.log);
+    match result {
+        Ok(()) => {
+            state.scene.compact();
+            let changes = format::changes(&state.scene, scene);
+            *scene = std::mem::take(&mut state.scene);
+            Ok(Report { log, changes })
+        }
+        Err(error) => Err(RunError {
+            message: explain(&error, settings),
+            log,
+        }),
+    }
+}
+
+type Shared = Rc<RefCell<State>>;
+
+/// The Luau functions behind `object:name` and `selection:name`.
+struct Methods(HashMap<(On, &'static str), Function>);
+
+const TIME_LIMIT: &str = "time limit reached";
+
+fn execute(state: &Shared, name: &str, source: &str, settings: &Settings) -> mlua::Result<()> {
+    let lua = Lua::new();
+    lua.set_app_data(state.clone());
+
+    let globals = lua.globals();
+    // Loading code or files would leave the sandbox, the others only invite mistakes
+    for name in [
+        "require",
+        "loadstring",
+        "collectgarbage",
+        "getfenv",
+        "setfenv",
+        "newproxy",
+    ] {
+        globals.raw_set(name, Value::Nil)?;
+    }
+    let mut methods = HashMap::new();
+    for func in funcs() {
+        let function = wrap(&lua, func)?;
+        match func.on {
+            On::Global => globals.raw_set(func.name, function)?,
+            on => {
+                methods.insert((on, func.name), function);
+            }
+        }
+    }
+    lua.set_app_data(Methods(methods));
+    globals.raw_set("print", lua.create_function(print)?)?;
+    let meta = lua.create_table()?;
+    meta.raw_set("__index", lua.create_function(unknown_global)?)?;
+    globals.set_metatable(Some(meta))?;
+    // The same script always gives the same result
+    lua.load("math.randomseed(1)").exec()?;
+
+    lua.sandbox(true)?;
+    lua.set_memory_limit(settings.memory_limit)?;
+    let deadline = state.borrow().deadline;
+    let calls = Cell::new(0u32);
+    let expired = Cell::new(false);
+    lua.set_interrupt(move |lua| {
+        // Luau calls this very often, reading the clock every time would slow it down
+        calls.set(calls.get().wrapping_add(1));
+        if calls.get().is_multiple_of(64) && Instant::now() > deadline {
+            expired.set(true);
+        }
+        // From then on every call fails, so that a loop around pcall ends as well
+        if expired.get() {
+            return Err(Error::runtime(format!("{}{TIME_LIMIT}", position(lua, 0))));
+        }
+        Ok(VmState::Continue)
+    });
+    lua.load(source).set_name(format!("={name}")).exec()
+}
+
+fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
+    lua.create_function(move |lua, values: MultiValue| {
+        let state = shared(lua)?;
+        let result = {
+            let mut state = state
+                .try_borrow_mut()
+                .map_err(|_| Error::runtime("internal error: nested call"))?;
+            if Instant::now() > state.deadline {
+                Err(Fail::new(TIME_LIMIT))
+            } else {
+                invoke(func, values.into_vec(), &mut state)
+            }
+        };
+        match result {
+            Ok(value) => to_luau(lua, value),
+            Err(Fail(message)) => {
+                let at = position(lua, 1);
+                Err(Error::runtime(format!("{at}{}: {message}", func.name)))
+            }
+        }
+    })
+}
+
+fn invoke(func: &'static Func, values: Vec<Value>, state: &mut State) -> Result<Ret, Fail> {
+    let this = match func.on {
+        On::Global => This::Nothing,
+        On::Object => values
+            .first()
+            .and_then(args::handle::<ObjectHandle>)
+            .map_or(This::Nothing, |handle| This::Object(handle.0)),
+        On::Selection => values
+            .first()
+            .and_then(args::handle::<SelectionHandle>)
+            .map_or(This::Nothing, |handle| This::Selection(handle.0)),
+    };
+    let values = match (func.on, &this) {
+        (On::Global, _) => &values[..],
+        (on, This::Nothing) => {
+            return Err(Fail(format!(
+                "write a colon before the name: {}:{}(...)",
+                on.noun(),
+                func.name
+            )));
+        }
+        _ => &values[1..],
+    };
+    if let This::Object(id) = this {
+        state.scene.node(id)?;
+    }
+    let args = args::read(func, values, &state.scene)?;
+    (func.run)(&mut Call { state, this, args })
+}
+
+fn shared(lua: &Lua) -> mlua::Result<Shared> {
+    lua.app_data_ref::<Shared>()
+        .map(|state| Rc::clone(&state))
+        .ok_or_else(|| Error::runtime("internal error: no state"))
+}
+
+/// Script name and line of a function on the call stack, as Luau writes it.
+fn position(lua: &Lua, level: usize) -> String {
+    let line = lua.inspect_stack(level, |debug| {
+        let source = debug.source().short_src.map(|s| s.into_owned());
+        source.zip(debug.current_line())
+    });
+    match line.flatten() {
+        Some((source, line)) => format!("{source}:{line}: "),
+        None => String::new(),
+    }
+}
+
+/// The message of an error without technical details.
+fn explain(error: &Error, settings: &Settings) -> String {
+    match error {
+        Error::CallbackError { cause, .. } => explain(cause, settings),
+        Error::WithContext { cause, .. } => explain(cause, settings),
+        Error::MemoryError(_) => format!(
+            "the script needs more than {} MB of memory",
+            settings.memory_limit >> 20
+        ),
+        Error::RuntimeError(message) | Error::SyntaxError { message, .. } => {
+            let message = message.split("\nstack traceback:").next();
+            let message = message.unwrap_or_default().trim_end();
+            match message.strip_suffix(TIME_LIMIT) {
+                Some(position) => format!(
+                    "{position}stopped after {} s, is there an endless loop?",
+                    settings.time_limit.as_secs_f64()
+                ),
+                None => message.to_owned(),
+            }
+        }
+        other => other.to_string(),
+    }
+}
+
+fn unknown_global(lua: &Lua, (_, key): (Value, Value)) -> mlua::Result<()> {
+    let name = key.to_string()?;
+    let globals = funcs().filter(|f| f.on == On::Global).map(|f| f.name);
+    let hint = match suggest(&name, globals) {
+        Some(meant) => format!(", did you mean '{meant}'?"),
+        None => String::new(),
+    };
+    let message = format!("{}unknown name '{name}'{hint}", position(lua, 1));
+    Err(Error::runtime(message))
+}
+
+/// Limit for the output of `print` in bytes.
+const MAX_LOG: usize = 64 << 10;
+
+fn print(lua: &Lua, values: MultiValue) -> mlua::Result<()> {
+    let state = shared(lua)?;
+    let mut state = state.borrow_mut();
+    let texts: Vec<String> = values
+        .iter()
+        .map(|value| format::value(value, &state.scene))
+        .collect();
+    let line = texts.join(" ");
+    let used: usize = state.log.iter().map(String::len).sum();
+    if used + line.len() <= MAX_LOG {
+        state.log.push(line);
+        return Ok(());
+    }
+    Err(Error::runtime(format!(
+        "{}print: more than {} KB of output",
+        position(lua, 1),
+        MAX_LOG >> 10
+    )))
+}
+
+/// An object as scripts see it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectHandle(pub NodeId);
+
+/// A selection as scripts see it.
+#[derive(Clone, Debug)]
+pub struct SelectionHandle(pub Selected);
+
+fn to_luau(lua: &Lua, value: Ret) -> mlua::Result<Value> {
+    Ok(match value {
+        Ret::Nothing => Value::Nil,
+        Ret::Num(n) => Value::Number(n),
+        Ret::Bool(b) => Value::Boolean(b),
+        Ret::Text(text) => Value::String(lua.create_string(text)?),
+        Ret::Vec3(v) => Value::Vector(mlua::Vector::new(v.x as f32, v.y as f32, v.z as f32)),
+        Ret::Object(id) => Value::UserData(lua.create_userdata(ObjectHandle(id))?),
+        Ret::Selection(selected) => {
+            Value::UserData(lua.create_userdata(SelectionHandle(selected))?)
+        }
+        Ret::List(values) => {
+            let table = lua.create_table()?;
+            for value in values {
+                table.raw_push(to_luau(lua, value)?)?;
+            }
+            Value::Table(table)
+        }
+        Ret::Fields(fields) => {
+            let table = lua.create_table()?;
+            for (name, value) in fields {
+                table.raw_set(name, to_luau(lua, value)?)?;
+            }
+            Value::Table(table)
+        }
+    })
+}
+
+fn method(lua: &Lua, on: On, key: &Value) -> mlua::Result<Function> {
+    let name = key.to_string()?;
+    let methods = lua.app_data_ref::<Methods>();
+    let found = methods.and_then(|m| m.0.get(&(on, name.as_str())).cloned());
+    found.ok_or_else(|| {
+        let noun = on.noun();
+        let names = funcs().filter(|f| f.on == on).map(|f| f.name);
+        let hint = hint(&name, names);
+        let at = position(lua, 1);
+        Error::runtime(format!("{at}{noun} has no function '{name}'{hint}"))
+    })
+}
+
+impl UserData for ObjectHandle {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |lua, _, key: Value| {
+            method(lua, On::Object, &key)
+        });
+        methods.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
+            Ok(format::object(this.0, &shared(lua)?.borrow().scene))
+        });
+        methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| {
+            Ok(args::handle::<ObjectHandle>(&other).as_ref() == Some(this))
+        });
+    }
+}
+
+type Combine = fn(&Selection, &Selection) -> Result<Selection, SelectionError>;
+
+impl UserData for SelectionHandle {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |lua, _, key: Value| {
+            method(lua, On::Selection, &key)
+        });
+        methods.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
+            Ok(format::selection(&this.0, &shared(lua)?.borrow().scene))
+        });
+        methods.add_meta_method(MetaMethod::Len, |lua, this, ()| {
+            let state = shared(lua)?;
+            let state = state.borrow();
+            let mesh = state.scene.mesh(this.0.object).map_err(Error::external)?;
+            mesh.count(&this.0.selection).map_err(Error::external)
+        });
+        let operators: [(MetaMethod, &str, Combine); 3] = [
+            (MetaMethod::Add, "+", Selection::union),
+            (MetaMethod::Sub, "-", Selection::difference),
+            (MetaMethod::Mul, "*", Selection::intersection),
+        ];
+        for (operator, symbol, combine) in operators {
+            methods.add_meta_function(operator, move |lua, (a, b): (Value, Value)| {
+                let fail = |message: &str| {
+                    let at = position(lua, 1);
+                    Error::runtime(format!("{at}{symbol}: {message}"))
+                };
+                let sides = [a, b].map(|side| args::handle::<SelectionHandle>(&side));
+                let [Some(a), Some(b)] = sides else {
+                    return Err(fail("both sides must be selections"));
+                };
+                if a.0.object != b.0.object {
+                    return Err(fail("the selections belong to different objects"));
+                }
+                let combined = combine(&a.0.selection, &b.0.selection);
+                Ok(SelectionHandle(Selected {
+                    object: a.0.object,
+                    selection: combined.map_err(|e| fail(&e.to_string()))?,
+                }))
+            });
+        }
+    }
+}

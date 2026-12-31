@@ -1,0 +1,749 @@
+# Script reference
+
+<!-- Generated from the API registry. Update it with: UPDATE_DOCS=1 cargo test -p clai-script -->
+
+## basics
+
+Scripts are written in Luau. A script either succeeds or changes nothing.
+
+Units are metres and degrees. Y is up, +Z is front, +X is right.
+
+    local crate = box("crate", {1, 0.6, 0.6, at = {0, 0.3, 0}})
+    crate:faces("front"):tag("panel")
+    print(crate:bounds().size)
+
+- Options go into a table. Values without a name belong to the main option, here size.
+- Functions of objects and selections need a colon and can be chained.
+- A vector is {x, y, z} or vec(x, y, z). Only vec values can be added and multiplied.
+- Shapes name their faces, so elements are selected by tag and never by number.
+- Tag queries: "top | front" either, "side & !panel" both conditions, "side*" any ending,
+  "!*" without tags.
+- Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
+- Edges between two sides: crate:faces("top"):edges() * crate:faces("front"):edges()
+- print shows tables and objects in a readable form.
+
+## shapes
+
+Create objects. The first value is a name that no other object has.
+
+### box
+
+```
+box(name, {size, seg=1, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a box. Face tags: right (+X), left, top, bottom, front (+Z), back, and side for all but top and bottom.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y, z} or number | required | width, height and depth |
+| `seg` | whole number or {x, y, z} | `1` | number of segments along each axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+box("crate", {1, 0.6, 0.6, seg = {4, 2, 2}, anchor = "bottom"})
+```
+
+### plane
+
+```
+plane(name, {size, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a flat rectangle with one face that looks up. Face tag: top. Edge tags: front, back, right, left.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, z} or number | required | width and depth |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+plane("floor", {4, 3})
+```
+
+### grid
+
+```
+grid(name, {size, seg, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a flat rectangle that is divided into faces. Tags are the same as for plane.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, z} or number | required | width and depth |
+| `seg` | whole number or {x, z} | required | number of faces along each side |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+grid("ground", {10, 10, seg = 20})
+```
+
+### cylinder
+
+```
+cylinder(name, {r, h, seg=32, hseg=1, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a cylinder along Y. Face tags: side, top, bottom.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | radius |
+| `h` | number | required | height |
+| `seg` | whole number | `32` | number of segments around the axis |
+| `hseg` | whole number | `1` | number of segments along the height |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+cylinder("wheel", {r = 0.3, h = 0.1, rot = {0, 0, 90}})
+```
+
+### cone
+
+```
+cone(name, {r, r2=0, h, seg=32, hseg=1, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a cone or truncated cone along Y. Face tags: side, top, bottom.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | radius at the bottom |
+| `r2` | number | `0` | radius at the top |
+| `h` | number | required | height |
+| `seg` | whole number | `32` | number of segments around the axis |
+| `hseg` | whole number | `1` | number of segments along the height |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+cone("lampshade", {r = 0.2, r2 = 0.12, h = 0.2, caps = false})
+```
+
+### sphere
+
+```
+sphere(name, {r, seg=32, rings=16, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a sphere with poles on the Y axis. Face tags: upper, lower, and top and bottom for the triangles at the poles.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | radius |
+| `seg` | whole number | `32` | number of segments around the axis |
+| `rings` | whole number | `16` | number of segments from pole to pole |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+sphere("ball", {r = 0.11, at = {0, 0.11, 0}})
+```
+
+### torus
+
+```
+torus(name, {r, tube, seg=48, tseg=16, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a ring around the Y axis. Face tags: outer, inner, upper, lower.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | radius to the middle of the tube |
+| `tube` | number | required | radius of the tube |
+| `seg` | whole number | `48` | number of segments around the axis |
+| `tseg` | whole number | `16` | number of segments around the tube |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+torus("tyre", {r = 0.3, tube = 0.08, rot = {90, 0, 0}})
+```
+
+### prism
+
+```
+prism(name, {n, r, h, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a regular prism along Y, for example a hexagonal nut. Face tags: top, bottom, side, and side1, side2 and so on, from the front side towards +X.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `n` | whole number | required | number of sides |
+| `r` | number | required | distance of the corners from the axis |
+| `h` | number | required | height |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+prism("nut", {n = 6, r = 0.01, h = 0.008})
+```
+
+### mesh
+
+```
+mesh(name, {verts, faces, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates an object from points and faces. Places where more than two faces meet at an edge are cut open.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `verts` | list of {x, y, z} | required | the points |
+| `faces` | list of faces, each a list of point numbers | required | for each face the numbers of its points, starting at 1, counter-clockwise as seen from outside |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+mesh("wedge", {
+  verts = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}},
+  faces = {{4, 5, 6}, {1, 3, 2}, {1, 2, 5, 4}, {2, 3, 6, 5}, {3, 1, 4, 6}},
+})
+```
+
+### group
+
+```
+group(name, [objects], {at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates an object without a mesh that other objects move with. The objects keep their place in the scene.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `objects` | list of objects |  | objects to put into the group |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local a = box("seat", {0.4, 0.05, 0.4, at = {0, 0.45, 0}})
+local b = box("back", {0.4, 0.5, 0.05, at = {0, 0.7, -0.2}})
+group("chair", {a, b}):move({2, 0, 0})
+```
+
+## scene
+
+Find existing objects.
+
+### get
+
+```
+get(name) -> object
+```
+
+Returns the object with this name. It is an error if there is none.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | name of the object |
+
+```lua
+box("crate", 1)
+get("crate"):move({0, 1, 0})
+```
+
+### find
+
+```
+find([pattern]) -> list of objects
+```
+
+Returns all objects whose name matches, in the order of creation.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `pattern` | text | `"*"` | name in which * stands for any characters |
+
+```lua
+for i = 1, 3 do box("step" .. i, 1) end
+for i, step in find("step*") do step:move({i, 0, 0}) end
+```
+
+### vec
+
+```
+vec(x, y, z) -> vector
+```
+
+Creates a vector for calculations. It has the fields x, y and z.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `x` | number | required | to the right |
+| `y` | number | required | up |
+| `z` | number | required | to the front |
+
+```lua
+local middle = (vec(0, 0, 0) + vec(1, 2, 3)) / 2
+print(middle.y)
+```
+
+## object
+
+Move, measure and organise objects, and select parts of them.
+
+### name
+
+```
+object:name() -> text
+```
+
+Returns the name.
+
+```lua
+print(box("crate", 1):name())
+```
+
+### rename
+
+```
+object:rename(name) -> object
+```
+
+Changes the name.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | new unique name |
+
+```lua
+box("crate", 1):rename("chest")
+```
+
+### move
+
+```
+object:move(by) -> object
+```
+
+Moves the object along the axes of its parent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `by` | {x, y, z} | required | distance along each axis |
+
+```lua
+box("crate", 1):move({0, 0.5, 0})
+```
+
+### rotate
+
+```
+object:rotate(degrees, [around]) -> object
+```
+
+Turns the object further, around the axes of its parent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `degrees` | {x, y, z} | required | degrees around X, then Y, then Z |
+| `around` | {x, y, z} |  | fixed point relative to the parent, the position of the object if missing |
+
+```lua
+for i = 1, 6 do
+  box("tooth" .. i, {0.1, 0.1, 0.2, at = {0, 0, 1}}):rotate({0, i * 60, 0}, {0, 0, 0})
+end
+```
+
+### scale
+
+```
+object:scale(factor) -> object
+```
+
+Scales the object further, along its own axes. A negative factor mirrors it.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `factor` | {x, y, z} or number | required | factor for each axis or for all |
+
+```lua
+box("crate", 1):scale({2, 1, 1}):scale(0.5)
+```
+
+### position
+
+```
+object:position([value]) -> object or vector
+```
+
+Sets the position relative to the parent, or returns it if no value is given.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `value` | {x, y, z} |  | new position |
+
+```lua
+local crate = box("crate", 1):position({0, 0.5, 0})
+print(crate:position())
+```
+
+### rotation
+
+```
+object:rotation([degrees]) -> object or vector
+```
+
+Sets the rotation relative to the parent, or returns it if no value is given.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `degrees` | {x, y, z} |  | degrees around X, then Y, then Z |
+
+```lua
+local crate = box("crate", 1):rotation({0, 45, 0})
+print(crate:rotation().y)
+```
+
+### parent
+
+```
+object:parent([object]) -> object
+```
+
+Sets the parent without moving the object, or returns the parent or nil if no value is given.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `object` | object or its name |  | object this one shall move with |
+
+```lua
+local car = box("car", {2, 1, 4})
+local wheel = cylinder("wheel", {r = 0.3, h = 0.2, at = {1, -0.5, 1}}):parent(car)
+print(wheel:parent():name())
+```
+
+### unparent
+
+```
+object:unparent() -> object
+```
+
+Detaches the object from its parent without moving it.
+
+```lua
+local car = box("car", 1)
+box("trailer", {1, 1, 2, parent = car}):unparent()
+```
+
+### children
+
+```
+object:children() -> list of objects
+```
+
+Returns the objects directly below this one.
+
+```lua
+local car = box("car", 1)
+box("door", {0.1, 1, 1, parent = car})
+print(#car:children())
+```
+
+### duplicate
+
+```
+object:duplicate(name) -> object
+```
+
+Copies the object with everything below it and returns the copy.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the copy |
+
+```lua
+box("post", {0.1, 1, 0.1}):duplicate("post2"):move({2, 0, 0})
+```
+
+### delete
+
+```
+object:delete()
+```
+
+Deletes the object and everything below it.
+
+```lua
+box("helper", 1):delete()
+```
+
+### apply
+
+```
+object:apply() -> object
+```
+
+Moves rotation and scale into the mesh, so that the object has none. Nothing changes its place.
+
+```lua
+box("crate", 1):scale({2, 1, 1}):apply()
+```
+
+### flip
+
+```
+object:flip() -> object
+```
+
+Turns all faces inside out.
+
+```lua
+box("room", {4, 2.5, 5}):flip()
+```
+
+### bounds
+
+```
+object:bounds() -> {min, max, size, center}
+```
+
+Measures the box around the object and everything below it, in scene coordinates.
+
+```lua
+print(box("crate", {1, 0.6, 0.6}):bounds().size.x)
+```
+
+### stats
+
+```
+object:stats() -> {verts, edges, faces, tris, quads, ngons, closed, area, volume}
+```
+
+Counts the elements of the mesh and measures it in scene coordinates. The volume is missing if the mesh is not closed, and negative if it is inside out.
+
+```lua
+print(cylinder("can", {r = 0.03, h = 0.1}):stats())
+```
+
+### tags
+
+```
+object:tags() -> {faces, edges, verts}
+```
+
+Returns how many faces, edges and vertices have each tag.
+
+```lua
+print(box("crate", 1):tags().faces.side)
+```
+
+### faces
+
+```
+object:faces([query]) -> selection
+```
+
+Selects faces by tag.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `query` | text |  | tag or tag query, all if missing |
+
+```lua
+local crate = box("crate", {1, 1, 1, seg = 2})
+print(#crate:faces("side & !front"))
+```
+
+### edges
+
+```
+object:edges([query]) -> selection
+```
+
+Selects edges by tag. The edges of tagged faces are faces(query):edges().
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `query` | text |  | tag or tag query, all if missing |
+
+```lua
+plane("sheet", 1):edges("front"):tag("fold")
+```
+
+### verts
+
+```
+object:verts([query]) -> selection
+```
+
+Selects vertices by tag. The vertices of tagged faces are faces(query):verts().
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `query` | text |  | tag or tag query, all if missing |
+
+```lua
+print(#box("crate", 1):verts())
+```
+
+## selection
+
+Tag and measure faces, edges and vertices. Positions are in scene coordinates.
+
+### tag
+
+```
+selection:tag(tag) -> selection
+```
+
+Adds a tag. An element can have any number of tags.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `tag` | text | required | letters, digits, _ - and . |
+
+```lua
+box("crate", 1):faces("front"):tag("panel")
+```
+
+### untag
+
+```
+selection:untag(tag) -> selection
+```
+
+Removes a tag.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `tag` | text | required | letters, digits, _ - and . |
+
+```lua
+box("crate", 1):faces("top"):untag("top")
+```
+
+### count
+
+```
+selection:count() -> number
+```
+
+Returns the number of elements, like #selection.
+
+```lua
+print(box("crate", 1):faces():count())
+```
+
+### faces
+
+```
+selection:faces() -> selection
+```
+
+Selects the faces whose edges or vertices are all selected.
+
+```lua
+print(#box("crate", 1):faces("top"):verts():faces())
+```
+
+### edges
+
+```
+selection:edges() -> selection
+```
+
+Selects the edges of the faces, or the edges with both vertices selected.
+
+```lua
+local crate = box("crate", 1)
+print(#(crate:faces("top"):edges() * crate:faces("front"):edges()))
+```
+
+### verts
+
+```
+selection:verts() -> selection
+```
+
+Selects the vertices of the faces or edges.
+
+```lua
+print(#box("crate", 1):faces("top"):verts())
+```
+
+### center
+
+```
+selection:center() -> vector
+```
+
+Returns the centre of the area, the lines or the points.
+
+```lua
+local crate = box("crate", 1)
+sphere("knob", {r = 0.05, at = crate:faces("top"):center()})
+```
+
+### normal
+
+```
+selection:normal() -> vector
+```
+
+Returns the average direction the faces look in. It has the length 1.
+
+```lua
+local top = box("crate", 1):faces("top")
+box("lid", {1, 0.1, 1, at = top:center() + top:normal() * 0.05})
+```
+
+### size
+
+```
+selection:size() -> number
+```
+
+Returns the area of faces or the length of edges.
+
+```lua
+print(box("crate", {1, 2, 3}):faces("top"):size())
+```
+
+### bounds
+
+```
+selection:bounds() -> {min, max, size, center}
+```
+
+Measures the box around the elements.
+
+```lua
+print(box("crate", 1):faces("top"):bounds().min.y)
+```
