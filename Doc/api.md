@@ -747,3 +747,44 @@ Measures the box around the elements.
 ```lua
 print(box("crate", 1):faces("top"):bounds().min.y)
 ```
+
+## files
+
+Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
+
+### export
+
+```
+export(path, [objects])
+```
+
+Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+| `objects` | list of objects |  | objects to export with everything below them, all if missing |
+
+```lua
+local crate = box("crate", 1)
+export("crate.glb")
+export("models/crate.obj", {crate})
+```
+
+### import
+
+```
+import(path) -> object
+```
+
+Adds the content of a file and returns the new object. Several objects are put into a group with the name of the file. Names that already exist get a number. Names of materials become face tags such as mat.wood.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+
+```lua
+box("crate", 1)
+export("crate.obj")
+print(import("crate.obj"):tags().faces.side)
+```

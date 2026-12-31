@@ -52,9 +52,15 @@ mod tests {
 
     #[test]
     fn all_examples_run() {
+        let directory = std::env::temp_dir().join(format!("clai-examples-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let settings = Settings {
+            files: Some(clai_io::FileAccess::new(&directory, &[]).unwrap()),
+            ..Settings::default()
+        };
         for func in registry::funcs() {
             let mut scene = Scene::new();
-            let result = run(&mut scene, "example", func.example, &Settings::default());
+            let result = run(&mut scene, "example", func.example, &settings);
             assert!(result.is_ok(), "{}: {result:?}", docs::signature(func));
             for (id, _) in scene.iter() {
                 if let Ok(mesh) = scene.mesh(id) {
@@ -62,6 +68,8 @@ mod tests {
                 }
             }
         }
+        assert!(directory.join("models/crate.obj").is_file());
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     /// Run with `UPDATE_DOCS=1` to write the file.

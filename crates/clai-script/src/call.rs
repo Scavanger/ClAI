@@ -1,8 +1,10 @@
 //! What a script function gets and returns.
 
+use clai_io::FileAccess;
 use clai_mesh::Selection;
 use clai_mesh::glam::{DVec2, DVec3};
 use clai_scene::{NodeId, Scene};
+use std::path::PathBuf;
 use std::time::Instant;
 
 /// Everything a running script works on.
@@ -10,7 +12,19 @@ pub struct State {
     pub scene: Scene,
     /// Output of `print`.
     pub log: Vec<String>,
+    pub warnings: Vec<String>,
+    /// `None` if the script may not use files.
+    pub files: Option<FileAccess>,
+    /// Files that are written when the script has succeeded.
+    pub writes: Vec<PendingFile>,
     pub deadline: Instant,
+}
+
+pub struct PendingFile {
+    /// The path as the script has given it.
+    pub shown: String,
+    pub target: PathBuf,
+    pub bytes: Vec<u8>,
 }
 
 /// Elements of the mesh of one object.

@@ -160,6 +160,7 @@ pub static TOPICS: &[Topic] = &[
     crate::api::scene::TOPIC,
     crate::api::object::TOPIC,
     crate::api::selection::TOPIC,
+    crate::api::files::TOPIC,
 ];
 
 pub fn funcs() -> impl Iterator<Item = &'static Func> {
@@ -179,6 +180,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("dimensions", "size"),
     ("donut", "torus"),
     ("height", "h"),
+    ("load", "import"),
     ("location", "at"),
     ("name", "rename"),
     ("ngon", "prism"),
@@ -194,6 +196,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("remove", "delete"),
     ("ring", "torus"),
     ("rotation", "rot"),
+    ("save", "export"),
     ("segments", "seg"),
     ("sides", "n"),
     ("subdivisions", "seg"),

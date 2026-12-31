@@ -6,8 +6,8 @@ use clai_scene::{Change, NodeId, Scene, SceneError, Transform};
 use std::f64::consts::FRAC_PI_2;
 use std::sync::Arc;
 
-fn cube() -> Option<Mesh> {
-    Some(primitives::cuboid(DVec3::ONE, [1, 1, 1]).unwrap())
+fn cube() -> Option<Arc<Mesh>> {
+    Some(Arc::new(primitives::cuboid(DVec3::ONE, [1, 1, 1]).unwrap()))
 }
 
 fn at(x: f64, y: f64, z: f64) -> Transform {

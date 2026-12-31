@@ -1,5 +1,6 @@
 //! Tests of scripts as an agent would write them.
 
+use clai_io::FileAccess;
 use clai_mesh::glam::{DVec3, dvec3};
 use clai_scene::Scene;
 use clai_script::{Report, RunError, Settings, docs, run};
@@ -395,6 +396,68 @@ fn limits_stop_scripts() {
         run(chatty, small),
         "test.luau:1: print: more than 64 KB of output"
     );
+}
+
+#[test]
+fn files_are_written_only_after_success() {
+    let directory = std::env::temp_dir().join(format!("clai-files-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let settings = Settings {
+        files: Some(FileAccess::new(&directory, &[]).unwrap()),
+        ..Settings::default()
+    };
+    let mut scene = Scene::new();
+    let mut run = |source: &str| run(&mut scene, "test.luau", source, &settings);
+
+    let source = r#"box("a", 1) export("out/a.gltf") error("stop")"#;
+    run(source).unwrap_err();
+    assert!(!directory.join("out").exists());
+
+    let source = r#"box("a", 1) box("b", 1) export("out/a.gltf") export("b.obj", {"b"})"#;
+    let report = run(source).unwrap();
+    assert_eq!(report.files, ["out/a.gltf", "out/a.bin", "b.obj"]);
+    assert!(directory.join("out/a.bin").is_file());
+
+    // Two objects end up in a group, one does not
+    let source = r#"
+        local both, single = import("out/a.gltf"), import("b.obj")
+        print(both, #both:children(), single)
+    "#;
+    let report = run(source).unwrap();
+    assert_eq!(report.log, ["a_3 (group) 2 b_3 (8v 6f)"]);
+    assert_eq!(report.changes.len(), 4);
+
+    std::fs::write(
+        directory.join("odd.obj"),
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1 2",
+    )
+    .unwrap();
+    let report = run(r#"import("odd.obj")"#).unwrap();
+    assert_eq!(
+        report.warnings,
+        ["odd.obj: 1 points, lines or curved surfaces skipped"]
+    );
+
+    for (source, expected) in [
+        (
+            r#"export("../a.glb")"#,
+            "export: '../a.glb' is outside the allowed directories, start clai with --allow to add one",
+        ),
+        (
+            r#"export("a.txt")"#,
+            "export: 'a.txt' has no supported extension: .glb, .gltf, .obj",
+        ),
+        (
+            r#"export("a.glb", {"zz"})"#,
+            "export: 'objects': there is no object named 'zz'",
+        ),
+        (r#"import("a.glb")"#, "import: there is no file 'a.glb'"),
+    ] {
+        let error = run(source).unwrap_err().message;
+        assert_eq!(error, format!("test.luau:1: {expected}"));
+    }
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(failure(r#"box("a", 1) export("a.glb")"#).contains("not available"));
 }
 
 #[test]

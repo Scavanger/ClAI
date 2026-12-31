@@ -5,9 +5,11 @@ mod build;
 mod geometry;
 mod id;
 mod mesh;
+mod normals;
 pub mod primitives;
 mod select;
 mod tags;
+mod triangulate;
 mod validate;
 
 pub use attr::Domain;
@@ -15,6 +17,7 @@ pub use build::{BuildError, Built, Polygons, Repairs};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};
+pub use normals::SMOOTH_ANGLE;
 pub use select::{Element, Measurement, Selection, SelectionError};
 pub use tags::{QueryError, TagError, TagQuery, matches_pattern, to_tag_name};
 

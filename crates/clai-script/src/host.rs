@@ -1,9 +1,10 @@
 //! Runs scripts in a sandboxed Luau state.
 
 use crate::args;
-use crate::call::{Call, Fail, Ret, Selected, State, This};
+use crate::call::{Call, Fail, PendingFile, Ret, Selected, State, This};
 use crate::format;
 use crate::registry::{Func, On, funcs, hint, suggest};
+use clai_io::FileAccess;
 use clai_mesh::{Selection, SelectionError};
 use clai_scene::{NodeId, Scene};
 use mlua::{
@@ -20,6 +21,8 @@ pub struct Settings {
     pub time_limit: Duration,
     /// Memory for Luau values in bytes. Meshes do not count.
     pub memory_limit: usize,
+    /// Directories the script may use. `None` turns file functions off.
+    pub files: Option<FileAccess>,
 }
 
 impl Default for Settings {
@@ -27,6 +30,7 @@ impl Default for Settings {
         Self {
             time_limit: Duration::from_secs(30),
             memory_limit: 256 << 20,
+            files: None,
         }
     }
 }
@@ -38,6 +42,10 @@ pub struct Report {
     pub log: Vec<String>,
     /// One line for each object that is different now.
     pub changes: Vec<String>,
+    /// What imports had to change or leave out.
+    pub warnings: Vec<String>,
+    /// Paths of the written files.
+    pub files: Vec<String>,
 }
 
 /// The result of a script that failed.
@@ -50,7 +58,7 @@ pub struct RunError {
     pub log: Vec<String>,
 }
 
-/// Runs a script. If it fails, the scene stays as it was.
+/// Runs a script. If it fails, the scene stays as it was and no files are written.
 pub fn run(
     scene: &mut Scene,
     name: &str,
@@ -60,23 +68,42 @@ pub fn run(
     let state = Rc::new(RefCell::new(State {
         scene: scene.clone(),
         log: Vec::new(),
+        warnings: Vec::new(),
+        files: settings.files.clone(),
+        writes: Vec::new(),
         deadline: Instant::now() + settings.time_limit,
     }));
     let result = execute(&state, name, source, settings);
     let mut state = state.borrow_mut();
+    let state = &mut *state;
+    let result = result
+        .map_err(|error| explain(&error, settings))
+        .and_then(|()| write_files(&state.writes));
     let log = std::mem::take(&mut state.log);
     match result {
-        Ok(()) => {
+        Ok(files) => {
             state.scene.compact();
             let changes = format::changes(&state.scene, scene);
             *scene = std::mem::take(&mut state.scene);
-            Ok(Report { log, changes })
+            Ok(Report {
+                log,
+                changes,
+                warnings: std::mem::take(&mut state.warnings),
+                files,
+            })
         }
-        Err(error) => Err(RunError {
-            message: explain(&error, settings),
-            log,
-        }),
+        Err(message) => Err(RunError { message, log }),
     }
+}
+
+fn write_files(files: &[PendingFile]) -> Result<Vec<String>, String> {
+    for file in files {
+        let directory = file.target.parent().map_or(Ok(()), std::fs::create_dir_all);
+        directory
+            .and_then(|()| std::fs::write(&file.target, &file.bytes))
+            .map_err(|error| format!("cannot write '{}': {error}", file.shown))?;
+    }
+    Ok(files.iter().map(|file| file.shown.clone()).collect())
 }
 
 type Shared = Rc<RefCell<State>>;

@@ -6,6 +6,7 @@ use clai_mesh::glam::{DAffine3, DQuat, DVec3, EulerRot};
 use clai_mesh::primitives::{self, ShapeError};
 use clai_mesh::{Mesh, Polygons};
 use clai_scene::{NodeId, Transform};
+use std::sync::Arc;
 
 pub const TOPIC: Topic = Topic {
     name: "shapes",
@@ -400,7 +401,7 @@ fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
         ..Transform::IDENTITY
     };
     let scene = &mut call.state.scene;
-    let id = scene.add(&name, mesh)?;
+    let id = scene.add(&name, mesh.map(Arc::new))?;
     if let Some(parent) = call.args.opt("parent")? {
         scene.set_parent(id, Some(parent))?;
     }

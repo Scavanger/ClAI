@@ -120,12 +120,12 @@ impl Scene {
     }
 
     /// Adds an object, or a group if there is no mesh.
-    pub fn add(&mut self, name: &str, mesh: Option<Mesh>) -> Result<NodeId, SceneError> {
+    pub fn add(&mut self, name: &str, mesh: Option<Arc<Mesh>>) -> Result<NodeId, SceneError> {
         self.insert(Node {
             name: name.into(),
             parent: None,
             transform: Transform::IDENTITY,
-            mesh: mesh.map(Arc::new),
+            mesh,
         })
     }
 

@@ -22,7 +22,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - **Token budgets are tested.** All MCP tool definitions together stay within 1,500 tokens and a normal `run` reply within 100. Replies list only what changed.
 - **The main thread belongs to the preview window,** because macOS requires it. MCP runs on its own thread, and the window is created only on request so that machines without a display work.
 - **Sandbox.** Scripts have time and memory limits and reach files only through ClAI's own functions, inside allowed directories.
-- **Conventions:** right-handed, Y up, +Z front, metres, `f64` positions in the kernel. `clai-io` converts to and from other conventions.
+- **Conventions:** right-handed, Y up, +Z front, metres, `f64` positions in the kernel. The origin of texture coordinates is at the bottom left. `clai-io` converts to and from other conventions.
 - **Room for animation.** Node transforms stay separate translation, rotation and scale, and attribute layers are generic enough for joints and weights.
 
 ## Mesh kernel
@@ -52,3 +52,12 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Functions return a `Ret` value and never touch Luau themselves.
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.
+
+## Files
+
+`clai-io` turns objects into bytes and back. It does not open files itself, apart from `FileAccess`, which decides whether a script may use a path.
+
+- Exports are collected while the script runs and written after it has succeeded.
+- Importers fill a `Surface` with polygons and corner data, which builds the mesh, reports repairs and drops normals that ClAI would calculate anyway.
+- OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and shared meshes. Its importer joins points at the same place, because glTF stores a point once per normal.
+- Files can contain anything. Importers check every index, and a property test feeds them damaged files.

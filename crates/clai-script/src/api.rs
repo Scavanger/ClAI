@@ -1,5 +1,6 @@
 //! The script functions, grouped by topic.
 
+pub mod files;
 pub mod object;
 pub mod scene;
 pub mod selection;

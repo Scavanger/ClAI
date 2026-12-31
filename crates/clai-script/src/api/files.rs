@@ -1,0 +1,127 @@
+//! Functions that read and write files.
+
+use crate::call::{Call, Fail, PendingFile, Ret, State};
+use crate::registry::{Func, Kind, On, Options, Param, Topic};
+use clai_io::{FileAccess, Format, IoError};
+use clai_scene::NodeId;
+use std::path::Path;
+
+pub const TOPIC: Topic = Topic {
+    name: "files",
+    doc: "Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths \
+          are relative to the working directory.",
+    funcs: FUNCS,
+};
+
+const PATH: Param = Param::required("path", Kind::Text, "file name with extension");
+
+const FUNCS: &[Func] = &[
+    Func {
+        on: On::Global,
+        name: "export",
+        params: &[
+            PATH,
+            Param::optional(
+                "objects",
+                Kind::Objects,
+                "objects to export with everything below them, all if missing",
+            ),
+        ],
+        options: Options::NONE,
+        returns: "",
+        doc: "Writes objects to a file. Existing files are replaced, but only if the whole \
+              script succeeds. OBJ keeps faces of any size and their tags as groups, but no \
+              hierarchy. glTF keeps the hierarchy, but only triangles.",
+        example: r#"local crate = box("crate", 1)
+export("crate.glb")
+export("models/crate.obj", {crate})"#,
+        run: export,
+    },
+    Func {
+        on: On::Global,
+        name: "import",
+        params: &[PATH],
+        options: Options::NONE,
+        returns: "object",
+        doc: "Adds the content of a file and returns the new object. Several objects are put \
+              into a group with the name of the file. Names that already exist get a number. \
+              Names of materials become face tags such as mat.wood.",
+        example: r#"box("crate", 1)
+export("crate.obj")
+print(import("crate.obj"):tags().faces.side)"#,
+        run: import,
+    },
+];
+
+fn access(state: &State) -> Result<&FileAccess, Fail> {
+    let access = state.files.as_ref();
+    access.ok_or_else(|| Fail::new("files are not available here"))
+}
+
+fn export(call: &mut Call) -> Result<Ret, Fail> {
+    let path: String = call.args.get("path")?;
+    let format = Format::of(Path::new(&path))?;
+    let target = access(call.state)?.new_file(&path)?;
+    let scene = &call.state.scene;
+    let objects: Option<Vec<NodeId>> = call.args.opt("objects")?;
+    let objects = objects.unwrap_or_else(|| scene.children(None));
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let files = clai_io::export(scene, &objects, format, &name)?;
+    for file in files {
+        let shown = Path::new(&path).with_file_name(&file.name);
+        let shown = shown.to_string_lossy().replace('\\', "/");
+        // Checked again, because the name of a second file may lead somewhere else
+        let target = access(call.state)?.new_file(&shown)?;
+        call.state.writes.retain(|other| other.target != target);
+        call.state.writes.push(PendingFile {
+            shown,
+            target,
+            bytes: file.bytes,
+        });
+    }
+    Ok(Ret::Nothing)
+}
+
+fn import(call: &mut Call) -> Result<Ret, Fail> {
+    let path: String = call.args.get("path")?;
+    let format = Format::of(Path::new(&path))?;
+    let state = &mut *call.state;
+    let bytes = read(state, &path)?;
+    let name = Path::new(&path).file_stem().unwrap_or_default();
+    let name = name.to_string_lossy();
+    let mut read_other = |other: &str| -> Result<Vec<u8>, IoError> {
+        let other = Path::new(&path).with_file_name(other);
+        read(state, &other.to_string_lossy()).map_err(|Fail(message)| IoError::new(message))
+    };
+    // If the file is broken, nothing of it stays in the scene
+    let mut scene = state.scene.clone();
+    let imported = clai_io::import(&mut scene, format, &name, &bytes, &mut read_other)?;
+    let object = match imported.roots[..] {
+        [single] => single,
+        _ => {
+            let group = scene.add(&scene.free_name(&name), None)?;
+            for root in imported.roots {
+                scene.set_parent(root, Some(group))?;
+            }
+            group
+        }
+    };
+    state.scene = scene;
+    let warnings = imported.warnings.into_iter();
+    state
+        .warnings
+        .extend(warnings.map(|warning| format!("{path}: {warning}")));
+    Ok(Ret::Object(object))
+}
+
+/// Reads a file, or what the script has exported to it so far.
+fn read(state: &State, path: &str) -> Result<Vec<u8>, Fail> {
+    let access = access(state)?;
+    if let Ok(target) = access.new_file(path)
+        && let Some(pending) = state.writes.iter().find(|file| file.target == target)
+    {
+        return Ok(pending.bytes.clone());
+    }
+    let real = access.existing(path)?;
+    std::fs::read(real).map_err(|error| Fail(format!("cannot read '{path}': {error}")))
+}
