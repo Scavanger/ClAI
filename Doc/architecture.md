@@ -93,6 +93,17 @@ Operations live in `src/edit/` and follow common rules:
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.
 - Tests compare images with `crates/clai-render/tests/images`. Adapters differ slightly, so a small share of the pixels may be different. CI runs them on all three platforms and keeps the images of failed comparisons as artifacts. After a wanted change, run `UPDATE_IMAGES=1 cargo test -p clai-render` and look at the new images.
 
+## Preview window
+
+`clai-render::preview` shows the same model in a window for the user. It uses the pipelines, shader and model of the images (`painter.rs`, `model.rs`), but opens its own graphics device, so that a problem of the window does not affect the images.
+
+- `preview::run` keeps the main thread for the window and does all other work on a second thread, which controls the window through a `Preview`. The event loop starts with the first request to open the window. It can be created only once in a program, so it keeps running after the window was closed.
+- Every message contains a whole scene. That is cheap, because scenes share their meshes. The window compares it with the one before and builds the model only if something has changed.
+- The window draws only after input or changes. While nothing happens it needs no computing time.
+- The camera keeps the whole model in view until the user pans or zooms. After that it stays where the user has put it, whatever the agent does.
+- An error of the window closes it and is written to the error output. Nothing else depends on the window.
+- `viewer.rs` handles input and controls, and `screen.rs` draws into any image. Neither of them knows the window, so tests run them without a display and send them events. `window.rs` connects them with winit.
+
 ## Files
 
 `clai-io` turns objects into bytes and back. It does not open files itself, apart from `FileAccess`, which decides whether a script may use a path.

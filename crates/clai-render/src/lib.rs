@@ -5,6 +5,8 @@ mod gpu;
 mod image;
 mod model;
 mod overlay;
+mod painter;
+pub mod preview;
 mod renderer;
 
 pub use camera::{UnknownView, View};

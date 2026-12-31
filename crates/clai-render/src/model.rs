@@ -14,7 +14,7 @@ pub const LINE_SIZE: usize = 4 * (3 + 3 + 1 + 2);
 
 /// Everything that is drawn, relative to `origin` so that single precision is enough.
 pub struct Model {
-    origin: DVec3,
+    pub origin: DVec3,
     /// Three vertices for each triangle.
     pub triangles: Vec<u8>,
     pub lines: Vec<u8>,
@@ -181,7 +181,7 @@ impl Model {
         }
         model.legend = palette.entries;
         for target in &shot.focus {
-            model.add_focus(scene, target)?;
+            model.focus.extend(points_of(scene, target, origin)?);
         }
         if shot.focus.is_empty() {
             model.focus.clone_from(&model.points);
@@ -214,24 +214,6 @@ impl Model {
         }
         let points = mesh.verts().map(|v| world.transform_point3(mesh.point(v)));
         self.points.extend(points.map(|p| p - self.origin));
-    }
-
-    fn add_focus(&mut self, scene: &Scene, target: &Target) -> Result<(), RenderError> {
-        for id in scene.subtree(target.object)? {
-            let is_target = id == target.object;
-            let Some(mesh) = scene.node(id)?.mesh() else {
-                continue;
-            };
-            let verts = match &target.selection {
-                Some(selection) if is_target => mesh.verts_of(selection)?,
-                Some(_) => continue,
-                None => mesh.verts().collect(),
-            };
-            let world = scene.world(id)?;
-            let points = verts.iter().map(|&v| world.transform_point3(mesh.point(v)));
-            self.focus.extend(points.map(|p| p - self.origin));
-        }
-        Ok(())
     }
 
     /// Lines on the ground and the distance between them.
@@ -277,6 +259,26 @@ impl Model {
             lines,
         })
     }
+}
+
+/// The points of an object with everything below it, or of a part of its mesh.
+pub fn points_of(scene: &Scene, target: &Target, origin: DVec3) -> Result<Vec<DVec3>, RenderError> {
+    let mut points = Vec::new();
+    for id in scene.subtree(target.object)? {
+        let is_target = id == target.object;
+        let Some(mesh) = scene.node(id)?.mesh() else {
+            continue;
+        };
+        let verts = match &target.selection {
+            Some(selection) if is_target => mesh.verts_of(selection)?,
+            Some(_) => continue,
+            None => mesh.verts().collect(),
+        };
+        let world = scene.world(id)?;
+        let placed = verts.iter().map(|&v| world.transform_point3(mesh.point(v)));
+        points.extend(placed.map(|p| p - origin));
+    }
+    Ok(points)
 }
 
 pub struct Grid {

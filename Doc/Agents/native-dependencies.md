@@ -20,15 +20,16 @@ The executable must run without the Visual C++ redistributable. `.cargo/config.t
 
 ## Version constraints
 
-- `wgpu` must have the same major version as the one `egui` depends on (30 for egui 0.38), because the preview window shares the renderer.
+- `wgpu` must have the same major version as the one `egui-wgpu` depends on (30 for egui 0.38), because the preview window shares the renderer. `winit` must have the same version as the one `egui-winit` depends on (0.30).
 - The Rust version is pinned in `rust-toolchain.toml`.
-- Third-party crates must have a permissive license from the list in `deny.toml`. Extend that list only with other permissive licenses.
+- Third-party crates must have a permissive license from the list in `deny.toml`. Extend that list only with other permissive licenses. The fonts of egui are the only exception; their licenses allow programs to contain them.
+- On Linux, winit loads the libraries for X11 and Wayland when the window opens. Building needs none of their development packages, and ClAI starts without them. Keep it that way.
 
 ## CI
 
 `.github/workflows/ci.yml` runs format, clippy and `cargo-deny` on Linux, and builds and tests on Windows, Linux and macOS.
 
-- The Linux runners have no graphics adapter, so CI installs lavapipe, Mesa's software Vulkan driver.
+- The Linux runners have no graphics adapter and no display, so CI installs lavapipe, Mesa's software Vulkan driver, and runs the tests in the virtual display Xvfb.
 - The "Protect main" ruleset on GitHub requires every CI job by name. Update it when you add or rename a job, otherwise a failure does not block a merge. Do not replace this with one summary job that checks `needs.*.result`: that let a macOS job through that never got a runner.
 - Sometimes GitHub has no free macOS runner and cancels the job after about 15 minutes without any steps. Rerun it with `gh run rerun <id> --failed`.
 - Actions are pinned to commit hashes, with the version as a comment.

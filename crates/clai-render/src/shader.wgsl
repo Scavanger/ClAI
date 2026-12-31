@@ -10,6 +10,8 @@ struct View {
     pixel: f32,
     perspective: u32,
     mode: u32,
+    // Pixels for each pixel of line widths, larger than 1 on screens with a high resolution
+    scale: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -50,7 +52,7 @@ fn surface_fragment(in: Surface, @builtin(front_facing) is_front: bool) -> @loca
     var color = in.color.rgb;
     if !is_front {
         // Stripes, because in some modes a plain colour could have another meaning
-        let stripe = fract((in.position.x + in.position.y) / 8.0) < 0.5;
+        let stripe = fract((in.position.x + in.position.y) / (8.0 * view.scale)) < 0.5;
         color = select(vec3(0.95, 0.45, 0.45), vec3(0.80, 0.12, 0.16), stripe);
     } else if view.mode == NORMALS {
         return vec4(to_linear(normal * 0.5 + 0.5), 1.0);
@@ -88,8 +90,10 @@ fn line_vertex(
     var out: Line;
     out.color = vec4(to_linear(color.rgb), color.a);
 
-    var a = lifted((view.view * vec4(start, 1.0)).xyz, shape.y);
-    var b = lifted((view.view * vec4(end, 1.0)).xyz, shape.y);
+    let width = shape.x * view.scale;
+    let lift = shape.y * view.scale;
+    var a = lifted((view.view * vec4(start, 1.0)).xyz, lift);
+    var b = lifted((view.view * vec4(end, 1.0)).xyz, lift);
     if view.perspective == 1u {
         // What lies behind the camera cannot be projected
         let limit = -view.near;
@@ -115,7 +119,7 @@ fn line_vertex(
     let is_end = corner >= 2u;
     let side = select(-1.0, 1.0, (corner & 1u) == 1u);
     out.position = select(from_a, to_b, is_end);
-    let offset = (across * side + along * select(-1.0, 1.0, is_end)) * shape.x;
+    let offset = (across * side + along * select(-1.0, 1.0, is_end)) * width;
     out.position += vec4(offset / view.size * out.position.w, 0.0, 0.0);
     return out;
 }

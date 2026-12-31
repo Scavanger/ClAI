@@ -28,6 +28,10 @@ allow = [
     "Zlib",
 ]
 unused-allowed-license = "allow"
+# The fonts of the preview window. Both licenses allow programs to contain them.
+exceptions = [
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
 
 [licenses.private]
 ignore = false

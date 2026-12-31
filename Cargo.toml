@@ -24,6 +24,10 @@ base64 = "0.23"
 cc = "1.2"
 clap = { version = "4.6", features = ["derive"] }
 glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
+# egui, egui-wgpu and egui-winit belong together
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
 embedded-graphics = { version = "0.8", default-features = false }
 gltf = { version = "1.4", default-features = false, features = ["names"] }
 manifold3d = { version = "0.5.1", default-features = false }
@@ -42,6 +46,10 @@ ufbx = "0.11"
 # Same major version as the one egui uses
 wgpu = { version = "30", default-features = false, features = [
     "dx12", "gles", "metal", "parking_lot", "std", "vulkan", "wgsl",
+] }
+# Same version as the one egui uses
+winit = { version = "0.30", default-features = false, features = [
+    "rwh_06", "wayland", "wayland-csd-adwaita", "wayland-dlopen", "x11",
 ] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
