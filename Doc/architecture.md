@@ -54,6 +54,18 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.
 
+## MCP server
+
+`clai mcp` serves one agent over standard input and output. Nothing else may be written to the standard output.
+
+- `tools.rs` has the definitions of the five tools, `session.rs` the state behind them and `server.rs` the connection. Agents pay for the definitions in every conversation, so explanations of script functions belong into the `docs` tool.
+- Calls run one after the other in the order in which they arrive, because agents send several at once and expect that a view shows the result of the script before it.
+- Problems an agent can solve are tool results with `isError`, because clients hide protocol errors from the agent.
+- Replies name only what changed. Objects whose names differ only in their numbers share a line (`+ bolt1 .. bolt40 (40x) 32v 18f, closed`), as do objects in `inspect`.
+- Only calls that change the scene are undo steps. `save` refuses to replace a project that was not opened or saved in the same session, unless the agent asks for it.
+- The working directory limits which files an agent can reach. Some clients start servers in the root of the file system, so the server refuses to start there without `--dir`.
+- `crates/clai/tests/mcp.rs` starts the finished program like a client and checks replies, images, errors and token budgets.
+
 ## Images
 
 `clai-render` draws a scene into an image in main memory, without a window.

@@ -1,31 +1,12 @@
 //! Tests of the finished program.
 
-use std::path::{Path, PathBuf};
+mod common;
+
+use common::Directory;
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-
-/// An empty directory that is removed at the end of the test.
-struct Directory(PathBuf);
-
-impl Directory {
-    fn new(name: &str) -> Self {
-        let name = format!("clai-{name}-{}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn clai(directory: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clai"))
@@ -104,7 +85,7 @@ fn docs_show_help() {
     assert!(output.status.success());
     assert!(lines(&output.stdout)[0].starts_with("torus(name, {r, tube, "));
     assert_eq!(
-        clai(&directory, &["docs", "nothing"]).status.code(),
+        clai(&directory, &["docs", "hyperspace"]).status.code(),
         Some(1)
     );
 }

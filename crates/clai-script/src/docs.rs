@@ -84,15 +84,40 @@ pub fn index() -> String {
     text
 }
 
-/// Help for a topic or function. The error suggests what exists.
+/// Help for topics and functions, or a search if the words are not names. The error suggests
+/// what exists.
 pub fn lookup(query: &str) -> Result<String, String> {
-    let name = query.trim().trim_end_matches("()");
-    let name = name.rsplit([':', '.']).next().unwrap_or(name);
-    if name.is_empty() {
+    let words: Vec<&str> = query
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.is_empty() {
         return Ok(index());
     }
+    let found: Option<Vec<String>> = words.iter().map(|word| entry(word)).collect();
+    if let Some(found) = found {
+        return Ok(found.join("\n"));
+    }
+    if let [word] = words[..] {
+        let names = TOPICS.iter().map(|t| t.name).chain(funcs().map(|f| f.name));
+        if let Some(meant) = suggest(word, names) {
+            return Err(format!(
+                "nothing found for '{word}', did you mean '{meant}'?"
+            ));
+        }
+    }
+    search(&words).ok_or_else(|| {
+        let query = words.join(" ");
+        format!("nothing found for '{query}', call it without a name for a list")
+    })
+}
+
+/// Help for one topic or function.
+fn entry(word: &str) -> Option<String> {
+    let name = word.trim_end_matches("()");
+    let name = name.rsplit([':', '.']).next().unwrap_or(name);
     if name == "basics" {
-        return Ok(BASICS.to_owned());
+        return Some(BASICS.to_owned());
     }
     let mut parts: Vec<String> = Vec::new();
     if let Some(topic) = TOPICS.iter().find(|topic| topic.name == name) {
@@ -101,14 +126,29 @@ pub fn lookup(query: &str) -> Result<String, String> {
     } else {
         parts.extend(funcs().filter(|f| f.name == name).map(describe));
     }
-    if !parts.is_empty() {
-        return Ok(parts.join("\n"));
-    }
-    let names = TOPICS.iter().map(|t| t.name).chain(funcs().map(|f| f.name));
-    Err(match suggest(name, names) {
-        Some(meant) => format!("nothing found for '{name}', did you mean '{meant}'?"),
-        None => format!("nothing found for '{name}', call it without a name for a list"),
-    })
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+const MAX_RESULTS: usize = 10;
+
+/// The functions whose help contains the most of these words.
+fn search(words: &[&str]) -> Option<String> {
+    let words: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+    let mut found: Vec<(usize, &Func)> = funcs()
+        .map(|func| {
+            let text = describe(func).to_lowercase();
+            let count = words.iter().filter(|w| text.contains(w.as_str())).count();
+            (count, func)
+        })
+        .filter(|(count, _)| *count > 0)
+        .collect();
+    // Keeps the order of the registry among equal ones
+    found.sort_by_key(|(count, _)| std::cmp::Reverse(*count));
+    let best = found.first()?.0;
+    let lines = found.iter().take_while(|(count, _)| *count == best);
+    let lines = lines.take(MAX_RESULTS);
+    let lines = lines.map(|(_, func)| format!("{} - {}\n", signature(func), summary(func)));
+    Some(lines.collect())
 }
 
 fn describe(func: &Func) -> String {

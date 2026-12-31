@@ -229,6 +229,7 @@ dependencies = [
 name = "clai"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "clai-io",
  "clai-mesh",
  "clai-render",
@@ -236,7 +237,9 @@ dependencies = [
  "clai-script",
  "clai-uv",
  "clap",
+ "png",
  "rmcp",
+ "serde",
  "serde_json",
  "tokio",
 ]

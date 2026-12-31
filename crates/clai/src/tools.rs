@@ -1,0 +1,202 @@
+//! The definitions of the MCP tools.
+//!
+//! Every agent pays for these texts in every conversation, so they are as short as possible.
+//! Everything about scripts belongs into the `docs` tool.
+
+use rmcp::model::{JsonObject, Tool, ToolAnnotations};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// Sent to the client once at the start.
+pub const INSTRUCTIONS: &str = "ClAI builds polygon models. Send Luau scripts to `run`; the scene \
+     stays between calls. Read docs \"basics\" before the first script. Look at the result with \
+     `view`. Units are metres and degrees, Y is up, +Z is front.";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunArgs {
+    pub script: String,
+    #[serde(default)]
+    pub view: Option<ViewArgs>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ViewArgs {
+    pub views: Views,
+    pub mode: Mode,
+    pub focus: Option<String>,
+    pub only: bool,
+    pub size: u32,
+}
+
+impl Default for ViewArgs {
+    fn default() -> Self {
+        Self {
+            views: Views::default(),
+            mode: Mode::Clay,
+            focus: None,
+            only: false,
+            size: 800,
+        }
+    }
+}
+
+/// Agents often write a single value without a list.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Views {
+    One(String),
+    Several(Vec<String>),
+}
+
+impl Default for Views {
+    fn default() -> Self {
+        Self::Several(["persp", "front", "right", "top"].map(str::to_owned).into())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Clay,
+    Wire,
+    Tags,
+    Normals,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InspectArgs {
+    #[serde(default)]
+    pub object: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocsArgs {
+    #[serde(default)]
+    pub query: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionArgs {
+    pub action: Action,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub overwrite: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub steps: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Status,
+    New,
+    Open,
+    Save,
+    Undo,
+    Redo,
+    Checkpoint,
+    Restore,
+}
+
+fn view_properties() -> Value {
+    json!({
+        "views": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "persp, front, back, left, right, top, bottom or \"yaw,pitch\" in \
+                degrees. Default: persp, front, right, top"
+        },
+        "mode": {
+            "enum": ["clay", "wire", "tags", "normals"],
+            "description": "tags: one colour per tag"
+        },
+        "focus": {
+            "type": "string",
+            "description": "Fill the image with an object (\"crate\", \"leg*\") or a tagged part \
+                (\"crate:top\")"
+        },
+        "only": {"type": "boolean", "description": "Hide everything but the focused objects"},
+        "size": {"type": "integer", "description": "Pixels, 64 to 2048, default 800"}
+    })
+}
+
+/// The tools in the order in which clients show them.
+pub fn definitions() -> Vec<Tool> {
+    let tool = |name: &'static str, description: &'static str, properties: Value, required| {
+        let mut schema = JsonObject::new();
+        schema.insert("type".to_owned(), json!("object"));
+        schema.insert("properties".to_owned(), properties);
+        if let Some(required) = required {
+            schema.insert("required".to_owned(), json!([required]));
+        }
+        Tool::new(name, description, schema)
+    };
+    let reads = |tool: Tool| tool.with_annotations(ToolAnnotations::new().read_only(true));
+    vec![
+        tool(
+            "run",
+            "Run a Luau script that edits the scene. If it fails, nothing changes. Replies with \
+             printed text and what changed (+ added, ~ edited, - removed; v vertices, f faces).",
+            json!({
+                "script": {"type": "string"},
+                "view": {
+                    "type": "object",
+                    "description": "Also return an image. Same options as the view tool, {} for \
+                        the defaults"
+                }
+            }),
+            Some("script"),
+        ),
+        reads(tool(
+            "view",
+            "Render the scene as one image with labelled views. Red stripes mark back sides of \
+             faces.",
+            view_properties(),
+            None,
+        )),
+        reads(tool(
+            "inspect",
+            "List all objects, or describe one: size, position, faces, tags, children.",
+            json!({"object": {"type": "string"}}),
+            None,
+        )),
+        reads(tool(
+            "docs",
+            "Help for scripts. Without a query, lists all functions.",
+            json!({
+                "query": {
+                    "type": "string",
+                    "description": "\"basics\", topics, function names or words to search for"
+                }
+            }),
+            None,
+        )),
+        tool(
+            "session",
+            "Manage the project. Everything except save can be undone.",
+            json!({
+                "action": {
+                    "enum": [
+                        "status", "new", "open", "save", "undo", "redo", "checkpoint", "restore"
+                    ]
+                },
+                "path": {"type": "string", "description": "open, save: a .clai file"},
+                "overwrite": {
+                    "type": "boolean",
+                    "description": "save: replace a file of another project"
+                },
+                "name": {"type": "string", "description": "checkpoint, restore"},
+                "steps": {"type": "integer", "description": "undo, redo: default 1"}
+            }),
+            Some("action"),
+        ),
+    ]
+}
