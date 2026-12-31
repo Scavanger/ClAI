@@ -1,0 +1,498 @@
+//! Tests of scripts as an agent would write them.
+
+use clai_io::FileAccess;
+use clai_mesh::glam::{DVec3, dvec3};
+use clai_scene::Scene;
+use clai_script::{Report, RunError, Settings, docs, run};
+use std::time::{Duration, Instant};
+
+fn try_run(scene: &mut Scene, source: &str) -> Result<Report, RunError> {
+    run(scene, "test.luau", source, &Settings::default())
+}
+
+/// Runs a script in an empty scene and returns what it printed.
+fn output(source: &str) -> Vec<String> {
+    match try_run(&mut Scene::new(), source) {
+        Ok(report) => report.log,
+        Err(error) => panic!("{error}"),
+    }
+}
+
+/// Runs a script that must fail and returns the message.
+fn failure(source: &str) -> String {
+    match try_run(&mut Scene::new(), source) {
+        Ok(report) => panic!("no error, printed {:?}", report.log),
+        Err(error) => error.message,
+    }
+}
+
+fn center(scene: &Scene, name: &str) -> DVec3 {
+    let id = scene.find(name).unwrap();
+    scene.bounds([id]).unwrap().unwrap().center()
+}
+
+#[test]
+fn scripts_build_scenes() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local table_top = box("top", {1.2, 0.04, 0.6, at = {0, 0.72, 0}, anchor = "bottom"})
+        local legs = {}
+        for i, x in {-0.55, 0.55} do
+            for j, z in {-0.25, 0.25} do
+                local leg = cylinder("leg" .. (2 * i + j - 2), {r = 0.02, h = 0.72, anchor = "bottom"})
+                table.insert(legs, leg:move(x, 0, z))
+            end
+        end
+        group("table", {table_top, table.unpack(legs)}):move({5, 0, 0})
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.changes,
+        [
+            "+ top 8v 6f, closed",
+            "+ leg1 64v 34f, closed",
+            "+ leg2 64v 34f, closed",
+            "+ leg3 64v 34f, closed",
+            "+ leg4 64v 34f, closed",
+            "+ table group",
+        ]
+    );
+    let ids: Vec<_> = scene.iter().map(|(id, _)| id).collect();
+    let bounds = scene.bounds(ids).unwrap().unwrap();
+    assert!(bounds.size().distance(dvec3(1.2, 0.76, 0.6)) < 1e-12);
+    assert!(bounds.min.distance(dvec3(4.4, 0.0, -0.3)) < 1e-12);
+}
+
+#[test]
+fn changes_are_reported_briefly() {
+    let mut scene = Scene::new();
+    try_run(&mut scene, r#"box("a", 1) box("b", 1) box("c", 1)"#).unwrap();
+    let report = try_run(
+        &mut scene,
+        r#"
+        get("a"):move(1, 0, 0):rename("first")
+        get("b"):delete()
+        get("c"):faces("top"):tag("lid")
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.changes,
+        ["- b", "~ first was a, moved", "~ c mesh edited"]
+    );
+    assert!(
+        try_run(&mut scene, "print(#find())")
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+
+    let many = r#"for i = 1, 100 do box("n" .. i, 1) end"#;
+    let changes = try_run(&mut scene, many).unwrap().changes;
+    assert_eq!(changes.len(), 21);
+    assert_eq!(changes[20], "... and 80 more objects");
+}
+
+#[test]
+fn failed_scripts_change_nothing() {
+    let mut scene = Scene::new();
+    try_run(&mut scene, r#"box("crate", 1)"#).unwrap();
+    let source = r#"
+        print("before")
+        get("crate"):move(0, 5, 0):faces("top"):tag("lid")
+        box("other", 1)
+        error("stop")
+    "#;
+    let error = try_run(&mut scene, source).unwrap_err();
+    assert_eq!(error.message, "test.luau:5: stop");
+    assert_eq!(error.log, ["before"]);
+    assert_eq!(scene.len(), 1);
+    assert_eq!(center(&scene, "crate"), DVec3::ZERO);
+    let tags = try_run(&mut scene, r#"print(get("crate"):tags().faces.lid)"#);
+    assert_eq!(tags.unwrap().log, ["nil"]);
+}
+
+#[test]
+fn selections_can_be_combined_and_measured() {
+    let printed = output(
+        r#"
+        local crate = box("crate", {2, 1, 1, seg = {2, 1, 1}, at = {0, 0.5, 0}})
+        local top, front = crate:faces("top"), crate:faces("front")
+        print(top)
+        print(#(top + front), #(crate:faces() - top), #(top:edges() * front:edges()))
+        print((top:edges() * front:edges()):tag("rim"):center())
+        print(top:normal(), top:size(), top:bounds().max)
+        print(crate:faces("side & !front"):count())
+        print(crate:edges("rim"):verts())
+        crate:rotate({90, 0, 0})
+        print(top:normal())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "2 faces of crate",
+            "4 8 2",
+            "{0, 1, 0.5}",
+            "{0, 1, 0} 2 {1, 1, 0.5}",
+            "4",
+            "3 vertices of crate",
+            "{0, 0, 1}",
+        ]
+    );
+}
+
+#[test]
+fn transforms_work_as_documented() {
+    let printed = output(
+        r#"
+        local arm = box("arm", {1, 1, 1, at = {2, 0, 0}, rot = {0, 90, 0}})
+        print(arm:rotation(), arm:position())
+        arm:rotate({0, 90, 0}, {0, 0, 0})
+        print(arm:position())
+        arm:rotation({10, 20, 30})
+        print(arm:rotation())
+        local hand = box("hand", {0.1, at = {0, 1, 0}, parent = arm})
+        arm:rotation({0, 0, 0}):position(vec(1, 0, 0)):scale(2)
+        print(hand:bounds().center, hand:parent())
+        hand:unparent()
+        print(hand:bounds().center, hand:parent())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{0, 90, 0} {2, 0, 0}",
+            "{0, 0, -2}",
+            "{10, 20, 30}",
+            "{1, 2, 0} arm (8v 6f)",
+            "{1, 2, 0} nil",
+        ]
+    );
+}
+
+#[test]
+fn new_objects_fit_below_any_parent() {
+    let printed = output(
+        r#"
+        local arm = box("arm", 1):rotate({0, 0, 30}):scale({3, 1, 1})
+        local hand = box("hand", {1, rot = {0, 0, 45}, at = {1, 0, 0}, parent = arm})
+        print(hand:position(), hand:parent():name())
+        print(select(2, pcall(function() hand:unparent() end)) ~= nil)
+        "#,
+    );
+    assert_eq!(printed, ["{1, 0, 0} arm", "true"]);
+}
+
+#[test]
+fn vectors_keep_the_written_numbers() {
+    let mut scene = Scene::new();
+    try_run(&mut scene, r#"box("a", 1):position(vec(0.1, 0.2, -1e-3))"#).unwrap();
+    let id = scene.find("a").unwrap();
+    let position = scene.node(id).unwrap().transform().translation;
+    assert_eq!(position, dvec3(0.1, 0.2, -1e-3));
+}
+
+#[test]
+fn print_shows_values_readably() {
+    let printed = output(
+        r#"
+        print("text", 0.1 + 0.2, true, nil, vec(1, 2.5, 3))
+        print({1, 2, name = "x", list = {{}, {a = 1}}})
+        print(box("crate", 1):bounds())
+        print(box("other", 1), find("*"))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "text 0.3 true nil {1, 2.5, 3}",
+            r#"{1, 2, list={{}, {a=1}}, name="x"}"#,
+            "{center={0, 0, 0}, max={0.5, 0.5, 0.5}, min={-0.5, -0.5, -0.5}, size={1, 1, 1}}",
+            "other (8v 6f) {crate (8v 6f), other (8v 6f)}",
+        ]
+    );
+}
+
+#[test]
+fn errors_explain_what_to_do() {
+    for (source, expected) in [
+        (
+            "\ncube('a', 1)",
+            "2: unknown name 'cube', did you mean 'box'?",
+        ),
+        (
+            "cilinder('a')",
+            "1: unknown name 'cilinder', did you mean 'cylinder'?",
+        ),
+        (
+            "box('a')",
+            "1: box: option 'size' is missing ({x, y, z} or number): width, height and depth",
+        ),
+        (
+            "box()",
+            "1: box: value 'name' is missing (text): unique name of the object",
+        ),
+        (
+            "box('a', {1, 2})",
+            "1: box: 'size' must be {x, y, z} or number, got a list with 2 entries",
+        ),
+        (
+            "box('a', {1, 2, 3, size = 2})",
+            "1: box: 'size' is given twice",
+        ),
+        (
+            "box('a', 'big')",
+            "1: box: 'size' must be {x, y, z} or number, got \"big\"",
+        ),
+        ("box('a', -1)", "1: box: the size must be larger than zero"),
+        (
+            "box('a', {1, seg = 1.5})",
+            "1: box: 'seg' must be whole number or {x, y, z}, got 1.5",
+        ),
+        (
+            "box('a', {1, 1, 1, anchor = 'left'})",
+            "1: box: 'anchor' must be \"center\" or \"bottom\" or \"top\", got \"left\"",
+        ),
+        (
+            "cylinder('a', {radius = 1, h = 1})",
+            "1: cylinder: unknown option 'radius', did you mean 'r'?",
+        ),
+        (
+            "sphere('a', {1})",
+            "1: sphere: the options need names: sphere(name, {r, seg=32, rings=16, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor=\"center\"}) -> object",
+        ),
+        (
+            "box('a', 1) box('a', 1)",
+            "1: box: there is already an object named 'a'",
+        ),
+        (
+            "box('crate', 1) get('crete')",
+            "1: get: there is no object named 'crete', did you mean 'crate'?",
+        ),
+        (
+            "box('a', 1):extrude(1)",
+            "1: object has no function 'extrude', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts",
+        ),
+        (
+            "box('a', 1).move({1, 0, 0})",
+            "1: move: write a colon before the name: object:move(...)",
+        ),
+        (
+            "box('a', 1):translate({1, 0, 0})",
+            "1: object has no function 'translate', did you mean 'move'?",
+        ),
+        (
+            "box('a', 1):move(1)",
+            "1: move: 'by' must be {x, y, z}, got 1",
+        ),
+        (
+            "box('a', 1):faces('tpo')",
+            "1: faces: no face of 'a' has the tag 'tpo', did you mean 'top'?",
+        ),
+        (
+            "box('a', 1):edges('top')",
+            "1: edges: no edge of 'a' has the tag 'top', but faces have it: faces(\"top\"):edges()",
+        ),
+        (
+            "box('a', 1):faces('top |')",
+            "1: faces: cannot read the tag query 'top |': a tag name is missing",
+        ),
+        (
+            "local a = box('a', 1) a:delete() a:move(1, 0, 0)",
+            "1: move: the object was deleted",
+        ),
+        (
+            "local a = box('a', 1) return a:faces() + a:edges()",
+            "1: +: cannot combine faces with edges",
+        ),
+        (
+            "return box('a', 1):faces() + box('b', 1):faces()",
+            "1: +: the selections belong to different objects",
+        ),
+        (
+            "group('g'):faces()",
+            "1: faces: 'g' is a group without a mesh",
+        ),
+        (
+            "mesh('m', {verts = {{0, 0, 0}, {1, 0}}, faces = {}})",
+            "1: mesh: 'verts': entry 2 must be {x, y, z}, got a list with 2 entries",
+        ),
+        (
+            "mesh('m', {verts = {{0, 0, 0}}, faces = {{0, 1, 2}}})",
+            "1: mesh: face 1 uses point 0, but the points are numbered 1 to 1",
+        ),
+        (
+            "grid('g', {1, 1, seg = 100000})",
+            "1: grid: this would create 10000000000 faces, the limit is 4000000",
+        ),
+        (
+            "local x = nil\nprint(x.y)",
+            "2: attempt to index nil with 'y'",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:{expected}"), "{source}");
+    }
+    let syntax = failure("box('a', 1\nbox('b', 1)");
+    assert!(syntax.starts_with("test.luau:2: "), "{syntax}");
+}
+
+#[test]
+fn errors_can_be_caught() {
+    let printed = output(
+        r#"
+        local ok, message = pcall(function() box("a", -1) end)
+        print(ok, string.find(tostring(message), "larger than zero") ~= nil)
+        box("a", 1)
+        "#,
+    );
+    assert_eq!(printed, ["false true"]);
+}
+
+#[test]
+fn sandbox_has_no_way_out() {
+    for name in [
+        "io",
+        "require",
+        "loadstring",
+        "dofile",
+        "getfenv",
+        "package",
+    ] {
+        let message = failure(&format!("return {name}"));
+        assert!(message.contains("unknown name"), "{name}: {message}");
+    }
+    let printed = output("print(os.execute, os.remove, os.getenv, os.exit)");
+    assert_eq!(printed, ["nil nil nil nil"]);
+    assert!(failure("string.format = nil").contains("readonly"));
+    // Nothing is left behind for the next script
+    let mut scene = Scene::new();
+    try_run(&mut scene, "secret = 1 print(secret)").unwrap();
+    assert!(try_run(&mut scene, "print(secret)").is_err());
+}
+
+#[test]
+fn limits_stop_scripts() {
+    let run = |source: &str, settings: Settings| {
+        let start = Instant::now();
+        let error = run(&mut Scene::new(), "test.luau", source, &settings).unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        error.message
+    };
+    let short = Settings {
+        time_limit: Duration::from_millis(50),
+        ..Settings::default()
+    };
+    let expected = "test.luau:1: stopped after 0.05 s, is there an endless loop?";
+    assert_eq!(run("while true do end", short.clone()), expected);
+    // Catching the error does not help
+    let stubborn = "while true do pcall(function() while true do end end) end";
+    assert_eq!(run(stubborn, short.clone()), expected);
+    let slow = r#"for i = 1, 1e9 do sphere("s" .. i, {r = 1}) end"#;
+    assert!(run(slow, short.clone()).contains("stopped after"));
+    let pattern = r#"string.find(string.rep("a", 1e5), string.rep("a*", 100) .. "b")"#;
+    assert!(run(pattern, short).contains("stopped after"));
+
+    let small = Settings {
+        memory_limit: 8 << 20,
+        ..Settings::default()
+    };
+    let expected = "the script needs more than 8 MB of memory";
+    let growing = "local t = {} while true do table.insert(t, {}) end";
+    assert_eq!(run(growing, small.clone()), expected);
+    assert_eq!(run(r#"string.rep("x", 1e8)"#, small.clone()), expected);
+    let chatty = r#"while true do print(string.rep("x", 1000)) end"#;
+    assert_eq!(
+        run(chatty, small),
+        "test.luau:1: print: more than 64 KB of output"
+    );
+}
+
+#[test]
+fn files_are_written_only_after_success() {
+    let directory = std::env::temp_dir().join(format!("clai-files-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let settings = Settings {
+        files: Some(FileAccess::new(&directory, &[]).unwrap()),
+        ..Settings::default()
+    };
+    let mut scene = Scene::new();
+    let mut run = |source: &str| run(&mut scene, "test.luau", source, &settings);
+
+    let source = r#"box("a", 1) export("out/a.gltf") error("stop")"#;
+    run(source).unwrap_err();
+    assert!(!directory.join("out").exists());
+
+    let source = r#"box("a", 1) box("b", 1) export("out/a.gltf") export("b.obj", {"b"})"#;
+    let report = run(source).unwrap();
+    assert_eq!(report.files, ["out/a.gltf", "out/a.bin", "b.obj"]);
+    assert!(directory.join("out/a.bin").is_file());
+
+    // Two objects end up in a group, one does not
+    let source = r#"
+        local both, single = import("out/a.gltf"), import("b.obj")
+        print(both, #both:children(), single)
+    "#;
+    let report = run(source).unwrap();
+    assert_eq!(report.log, ["a_3 (group) 2 b_3 (8v 6f)"]);
+    assert_eq!(report.changes.len(), 4);
+
+    std::fs::write(
+        directory.join("odd.obj"),
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1 2",
+    )
+    .unwrap();
+    let report = run(r#"import("odd.obj")"#).unwrap();
+    assert_eq!(
+        report.warnings,
+        ["odd.obj: 1 points, lines or curved surfaces skipped"]
+    );
+
+    for (source, expected) in [
+        (
+            r#"export("../a.glb")"#,
+            "export: '../a.glb' is outside the allowed directories, start clai with --allow to add one",
+        ),
+        (
+            r#"export("a.txt")"#,
+            "export: 'a.txt' has no supported extension: .glb, .gltf, .obj",
+        ),
+        (
+            r#"export("a.glb", {"zz"})"#,
+            "export: 'objects': there is no object named 'zz'",
+        ),
+        (r#"import("a.glb")"#, "import: there is no file 'a.glb'"),
+    ] {
+        let error = run(source).unwrap_err().message;
+        assert_eq!(error, format!("test.luau:1: {expected}"));
+    }
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(failure(r#"box("a", 1) export("a.glb")"#).contains("not available"));
+}
+
+#[test]
+fn results_are_reproducible() {
+    let source = "print(math.random(), math.random(1000))";
+    assert_eq!(output(source), output(source));
+}
+
+#[test]
+fn docs_find_topics_and_functions() {
+    let index = docs::index();
+    assert!(index.contains("\n  box - Creates a box.\n"), "{index}");
+    let help = docs::lookup("object:rotate").unwrap();
+    assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
+    assert!(help.contains("Example:"));
+    // Objects and selections both have it
+    assert_eq!(
+        docs::lookup("faces").unwrap().matches("Example:").count(),
+        2
+    );
+    assert!(docs::lookup("basics").unwrap().contains("Y is up"));
+    assert!(docs::lookup("shapes").unwrap().contains("torus(name,"));
+    let error = docs::lookup("cube").unwrap_err();
+    assert_eq!(error, "nothing found for 'cube', did you mean 'box'?");
+}

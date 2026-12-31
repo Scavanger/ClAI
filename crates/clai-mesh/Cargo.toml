@@ -12,4 +12,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+glam.workspace = true
 manifold3d.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

@@ -1,0 +1,176 @@
+//! What a script function gets and returns.
+
+use clai_io::FileAccess;
+use clai_mesh::Selection;
+use clai_mesh::glam::{DVec2, DVec3};
+use clai_scene::{NodeId, Scene};
+use std::path::PathBuf;
+use std::time::Instant;
+
+/// Everything a running script works on.
+pub struct State {
+    pub scene: Scene,
+    /// Output of `print`.
+    pub log: Vec<String>,
+    pub warnings: Vec<String>,
+    /// `None` if the script may not use files.
+    pub files: Option<FileAccess>,
+    /// Files that are written when the script has succeeded.
+    pub writes: Vec<PendingFile>,
+    pub deadline: Instant,
+}
+
+pub struct PendingFile {
+    /// The path as the script has given it.
+    pub shown: String,
+    pub target: PathBuf,
+    pub bytes: Vec<u8>,
+}
+
+/// Elements of the mesh of one object.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selected {
+    pub object: NodeId,
+    pub selection: Selection,
+}
+
+/// The value before the colon.
+#[derive(Clone, Debug)]
+pub enum This {
+    Nothing,
+    Object(NodeId),
+    Selection(Selected),
+}
+
+/// One call of a script function with checked arguments.
+pub struct Call<'a> {
+    pub state: &'a mut State,
+    pub this: This,
+    pub args: Args,
+}
+
+impl Call<'_> {
+    pub fn object(&self) -> Result<NodeId, Fail> {
+        match self.this {
+            This::Object(id) => Ok(id),
+            _ => Err(Fail::new("internal error: called without an object")),
+        }
+    }
+
+    pub fn selected(&self) -> Result<&Selected, Fail> {
+        match &self.this {
+            This::Selection(selected) => Ok(selected),
+            _ => Err(Fail::new("internal error: called without a selection")),
+        }
+    }
+}
+
+/// Why a function failed, written for the author of the script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fail(pub String);
+
+impl Fail {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+impl<E: std::error::Error> From<E> for Fail {
+    fn from(error: E) -> Self {
+        Self(error.to_string())
+    }
+}
+
+/// A checked argument.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arg {
+    Num(f64),
+    Int(u32),
+    Bool(bool),
+    Text(String),
+    Vec3(DVec3),
+    Vec2(DVec2),
+    Ints3([u32; 3]),
+    Ints2([u32; 2]),
+    Object(NodeId),
+    Objects(Vec<NodeId>),
+    Points(Vec<DVec3>),
+    Corners(Vec<Vec<u32>>),
+}
+
+/// A Rust type an argument can be read as.
+pub trait FromArg: Sized {
+    fn from_arg(arg: &Arg) -> Option<Self>;
+}
+
+macro_rules! from_arg {
+    ($($variant:ident => $ty:ty),* $(,)?) => {
+        $(impl FromArg for $ty {
+            fn from_arg(arg: &Arg) -> Option<Self> {
+                match arg {
+                    Arg::$variant(value) => Some(value.clone()),
+                    _ => None,
+                }
+            }
+        })*
+    };
+}
+
+from_arg! {
+    Num => f64,
+    Int => u32,
+    Bool => bool,
+    Text => String,
+    Vec3 => DVec3,
+    Vec2 => DVec2,
+    Ints3 => [u32; 3],
+    Ints2 => [u32; 2],
+    Object => NodeId,
+    Objects => Vec<NodeId>,
+    Points => Vec<DVec3>,
+    Corners => Vec<Vec<u32>>,
+}
+
+/// Arguments by parameter name, defaults included.
+#[derive(Debug, Default)]
+pub struct Args(pub Vec<(&'static str, Arg)>);
+
+impl Args {
+    pub fn opt<T: FromArg>(&self, name: &str) -> Result<Option<T>, Fail> {
+        match self.0.iter().find(|(n, _)| *n == name) {
+            None => Ok(None),
+            Some((_, arg)) => T::from_arg(arg)
+                .map(Some)
+                .ok_or_else(|| Fail(format!("internal error: wrong type of '{name}'"))),
+        }
+    }
+
+    pub fn get<T: FromArg>(&self, name: &str) -> Result<T, Fail> {
+        self.opt(name)?
+            .ok_or_else(|| Fail(format!("internal error: '{name}' is not declared")))
+    }
+}
+
+/// What a function returns to the script.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ret {
+    Nothing,
+    Num(f64),
+    Bool(bool),
+    Text(String),
+    Vec3(DVec3),
+    Object(NodeId),
+    Selection(Selected),
+    List(Vec<Ret>),
+    Fields(Vec<(String, Ret)>),
+}
+
+impl Ret {
+    pub fn count(count: usize) -> Self {
+        Ret::Num(count as f64)
+    }
+
+    pub fn objects(ids: Vec<NodeId>) -> Self {
+        Ret::List(ids.into_iter().map(Ret::Object).collect())
+    }
+}

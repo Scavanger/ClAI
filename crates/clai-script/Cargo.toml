@@ -19,3 +19,5 @@ clai-scene.workspace = true
 clai-texture.workspace = true
 clai-uv.workspace = true
 mlua.workspace = true
+strsim.workspace = true
+thiserror.workspace = true

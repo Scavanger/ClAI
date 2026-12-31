@@ -32,3 +32,8 @@ The executable must run without the Visual C++ redistributable. `.cargo/config.t
 - The "Protect main" ruleset on GitHub requires every CI job by name. Update it when you add or rename a job, otherwise a failure does not block a merge. Do not replace this with one summary job that checks `needs.*.result`: that let a macOS job through that never got a runner.
 - Sometimes GitHub has no free macOS runner and cancels the job after about 15 minutes without any steps. Rerun it with `gh run rerun <id> --failed`.
 - Actions are pinned to commit hashes, with the version as a comment.
+- On Linux, CI also runs all scripts in `examples/` and checks the exported glTF files with the Khronos validator in `tools/gltf-check`. Examples therefore have to export a `.glb` file.
+
+## Releases
+
+`.github/workflows/release.yml` runs for tags `v*` and publishes archives for Windows, Linux and both kinds of Mac with checksums. The tag has to match the version in `Cargo.toml`. Pull requests that change the workflow build the archives without publishing them.

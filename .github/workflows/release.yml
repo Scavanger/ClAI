@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Builds the archives without publishing them, to test changes of this file
+  pull_request:
+    paths: [.github/workflows/release.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  # Oldest supported macOS, the same for Rust and C++ code
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          # An old system, because the program needs at least the glibc it was built with
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --release --locked -p clai --target ${{ matrix.target }}
+      - name: Check version and example
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          clai="$PWD/target/$TARGET/release/clai"
+          version=$("$clai" --version | cut -d' ' -f2)
+          if [[ $GITHUB_REF == refs/tags/* && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          fi
+          cd "$(mktemp -d)"
+          "$clai" run "$GITHUB_WORKSPACE/examples/lighthouse.luau"
+          echo "NAME=clai-$version-$TARGET" >> "$GITHUB_ENV"
+      - name: Pack
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir "$NAME"
+          cp README.md LICENSE-APACHE LICENSE-MIT "$NAME"
+          cp -r examples "$NAME"
+          if [[ $RUNNER_OS == Windows ]]; then
+            cp "target/$TARGET/release/clai.exe" "$NAME"
+            7z a "$NAME.zip" "$NAME"
+          else
+            cp "target/$TARGET/release/clai" "$NAME"
+            tar czf "$NAME.tar.gz" "$NAME"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            clai-*.zip
+            clai-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - run: sha256sum clai-* > SHA256SUMS
+      # Everything before 1.0 is a pre-release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ $GITHUB_REF_NAME == v0.* ]] && options=--prerelease
+          gh release create "$GITHUB_REF_NAME" clai-* SHA256SUMS \
+            --verify-tag --generate-notes ${options:-}

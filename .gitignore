@@ -1,5 +1,6 @@
 # Build output
 /target
+node_modules/
 
 # Local working plan, intentionally not tracked
 /PLAN.md

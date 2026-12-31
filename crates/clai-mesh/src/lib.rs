@@ -1,5 +1,29 @@
 //! Half-edge mesh kernel: attributes, tags, selections, operations and analysis.
 
+pub mod attr;
+mod build;
+mod geometry;
+mod id;
+mod mesh;
+mod normals;
+pub mod primitives;
+mod select;
+mod tags;
+mod triangulate;
+mod validate;
+
+pub use attr::Domain;
+pub use build::{BuildError, Built, Polygons, Repairs};
+pub use geometry::Bounds;
+pub use id::{EdgeId, FaceId, HalfId, VertId};
+pub use mesh::{AddFaceError, Mesh};
+pub use normals::SMOOTH_ANGLE;
+pub use select::{Element, Measurement, Selection, SelectionError};
+pub use tags::{QueryError, TagError, TagQuery, matches_pattern, to_tag_name};
+
+/// Vector types used in the public functions of this crate.
+pub use glam;
+
 use manifold3d::Manifold;
 
 /// Runs a small boolean operation. Used by `clai doctor`.

@@ -1,0 +1,24 @@
+//! The script functions, grouped by topic.
+
+pub mod files;
+pub mod object;
+pub mod scene;
+pub mod selection;
+pub mod shapes;
+
+use crate::call::Ret;
+use clai_mesh::Bounds;
+
+fn bounds_fields(bounds: Bounds) -> Ret {
+    let fields = [
+        ("min", bounds.min),
+        ("max", bounds.max),
+        ("size", bounds.size()),
+        ("center", bounds.center()),
+    ];
+    Ret::Fields(
+        fields
+            .map(|(name, v)| (name.to_owned(), Ret::Vec3(v)))
+            .into(),
+    )
+}

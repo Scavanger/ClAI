@@ -1,0 +1,340 @@
+//! Turns Luau values into checked arguments.
+
+use crate::call::{Arg, Args, Fail};
+use crate::host::{ObjectHandle, SelectionHandle};
+use crate::registry::{Default, Func, Kind, Param, hint, suggest};
+use clai_mesh::glam::{DVec2, DVec3};
+use clai_scene::Scene;
+use mlua::{Table, Value};
+
+/// Reads the arguments of a call. For methods, `values` does not contain the object.
+pub fn read(func: &Func, values: &[Value], scene: &Scene) -> Result<Args, Fail> {
+    let mut args = Args::default();
+    let mut rest = values;
+    for param in func.params {
+        let mut taken = 1;
+        if let Some(vector) = loose_vector(param.kind, rest) {
+            args.0.push((param.name, vector));
+            taken = 3;
+        } else {
+            let value = rest.first().unwrap_or(&Value::Nil);
+            set(&mut args, param, value, scene, "value")?;
+        }
+        rest = &rest[taken.min(rest.len())..];
+    }
+    if !func.options.groups.is_empty() {
+        let value = rest.first().unwrap_or(&Value::Nil);
+        read_options(func, value, scene, &mut args)?;
+        rest = &rest[1.min(rest.len())..];
+    }
+    if rest.iter().any(|value| !value.is_nil()) {
+        let expected = func.params.len() + usize::from(!func.options.groups.is_empty());
+        return Err(Fail(format!(
+            "too many values, it takes {expected}: {}",
+            crate::docs::signature(func)
+        )));
+    }
+    Ok(args)
+}
+
+/// Three separate numbers where a vector is expected, as in `move(0, 1, 0)`.
+fn loose_vector(kind: Kind, values: &[Value]) -> Option<Arg> {
+    if !matches!(kind, Kind::Vec3 | Kind::Size3) {
+        return None;
+    }
+    let [x, y, z] = values.get(..3)? else {
+        return None;
+    };
+    let vector = DVec3::new(number(x)?, number(y)?, number(z)?);
+    vector.is_finite().then_some(Arg::Vec3(vector))
+}
+
+fn read_options(func: &Func, value: &Value, scene: &Scene, args: &mut Args) -> Result<(), Fail> {
+    let find = |name: &str| func.options.iter().find(|p| p.name == name);
+    let list = func.options.list.and_then(find);
+    let table = match (value, list) {
+        (Value::Table(table), _) => Some(table),
+        (Value::Nil, _) => None,
+        // The most important option on its own, as in `box("crate", 2)`
+        (value, Some(list)) => {
+            set(args, list, value, scene, "option")?;
+            None
+        }
+        (value, None) => {
+            return Err(Fail(format!(
+                "expected a table with options, got {}: {}",
+                describe(value, scene),
+                crate::docs::signature(func)
+            )));
+        }
+    };
+    if let Some(table) = table {
+        if table.raw_len() > 0 {
+            let Some(list) = list else {
+                return Err(Fail(format!(
+                    "the options need names: {}",
+                    crate::docs::signature(func)
+                )));
+            };
+            set(args, list, value, scene, "option")?;
+        }
+        for pair in table.pairs::<Value, Value>() {
+            let (key, value) = pair?;
+            let Value::String(name) = key else {
+                continue;
+            };
+            let name = name.to_string_lossy();
+            let Some(param) = find(&name) else {
+                let names = func.options.iter().map(|p| p.name);
+                return Err(Fail(format!(
+                    "unknown option '{name}'{}",
+                    hint(&name, names)
+                )));
+            };
+            if args.0.iter().any(|(n, _)| *n == param.name) {
+                return Err(Fail(format!("'{name}' is given twice")));
+            }
+            set(args, param, &value, scene, "option")?;
+        }
+    }
+    for param in func.options.iter() {
+        if args.0.iter().all(|(n, _)| *n != param.name) {
+            set(args, param, &Value::Nil, scene, "option")?;
+        }
+    }
+    Ok(())
+}
+
+fn set(
+    args: &mut Args,
+    param: &Param,
+    value: &Value,
+    scene: &Scene,
+    what: &str,
+) -> Result<(), Fail> {
+    let arg = if value.is_nil() {
+        match param.default {
+            Default::Absent => return Ok(()),
+            Default::Required => {
+                return Err(Fail(format!(
+                    "{what} '{}' is missing ({}): {}",
+                    param.name,
+                    param.kind.label(),
+                    param.doc
+                )));
+            }
+            default => default_arg(param.kind, default),
+        }
+    } else {
+        convert(param.kind, value, scene).map_err(|problem| {
+            Fail(match problem {
+                Problem::Type => format!(
+                    "'{}' must be {}, got {}",
+                    param.name,
+                    param.kind.label(),
+                    describe(value, scene)
+                ),
+                Problem::Other(problem) => format!("'{}': {problem}", param.name),
+            })
+        })?
+    };
+    args.0.push((param.name, arg));
+    Ok(())
+}
+
+fn default_arg(kind: Kind, default: Default) -> Arg {
+    match (default, kind) {
+        (Default::Int(n), Kind::Ints3) => Arg::Ints3([n; 3]),
+        (Default::Int(n), Kind::Ints2) => Arg::Ints2([n; 2]),
+        (Default::Int(n), _) => Arg::Int(n),
+        (Default::Num(n), _) => Arg::Num(n),
+        (Default::Bool(b), _) => Arg::Bool(b),
+        (Default::Text(text), _) => Arg::Text(text.to_owned()),
+        (Default::Zero3 | Default::Required | Default::Absent, _) => Arg::Vec3(DVec3::ZERO),
+    }
+}
+
+enum Problem {
+    /// The value has the wrong type.
+    Type,
+    Other(String),
+}
+
+fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
+    let arg = match kind {
+        Kind::Num => finite(value).map(Arg::Num),
+        Kind::Int => whole(value).map(Arg::Int),
+        Kind::Bool => value.as_boolean().map(Arg::Bool),
+        Kind::Text => text(value).map(Arg::Text),
+        Kind::Vec3 => vector(value).map(Arg::Vec3),
+        Kind::Size3 => single(value)
+            .map(DVec3::splat)
+            .or_else(|| vector(value))
+            .map(Arg::Vec3),
+        Kind::Size2 => single(value)
+            .map(DVec2::splat)
+            .or_else(|| list(value, finite).map(DVec2::from_array))
+            .map(Arg::Vec2),
+        Kind::Ints3 => whole(value)
+            .map(|n| [n; 3])
+            .or_else(|| list(value, whole))
+            .map(Arg::Ints3),
+        Kind::Ints2 => whole(value)
+            .map(|n| [n; 2])
+            .or_else(|| list(value, whole))
+            .map(Arg::Ints2),
+        Kind::Choice(options) => {
+            let text = text(value).ok_or(Problem::Type)?;
+            if !options.contains(&text.as_str()) {
+                return Err(Problem::Type);
+            }
+            Some(Arg::Text(text))
+        }
+        Kind::Object => return object(value, scene).map(Arg::Object),
+        Kind::Objects => {
+            let table = value.as_table().ok_or(Problem::Type)?;
+            let objects = items(table).map(|item| object(&item, scene));
+            return objects.collect::<Result<_, _>>().map(Arg::Objects);
+        }
+        Kind::Points => {
+            let table = value.as_table().ok_or(Problem::Type)?;
+            let points = items(table).enumerate().map(|(i, item)| {
+                vector(&item).ok_or_else(|| wrong_item(i, "{x, y, z}", &item, scene))
+            });
+            return points.collect::<Result<_, _>>().map(Arg::Points);
+        }
+        Kind::Corners => {
+            let table = value.as_table().ok_or(Problem::Type)?;
+            let faces = items(table).enumerate().map(|(i, item)| {
+                let numbers = item.as_table().and_then(|face| {
+                    let corners = items(face).map(|corner| whole(&corner));
+                    corners.collect::<Option<Vec<u32>>>()
+                });
+                let expected = "a list of whole numbers";
+                numbers.ok_or_else(|| wrong_item(i, expected, &item, scene))
+            });
+            return faces.collect::<Result<_, _>>().map(Arg::Corners);
+        }
+    };
+    arg.ok_or(Problem::Type)
+}
+
+fn wrong_item(index: usize, expected: &str, item: &Value, scene: &Scene) -> Problem {
+    Problem::Other(format!(
+        "entry {} must be {expected}, got {}",
+        index + 1,
+        describe(item, scene)
+    ))
+}
+
+/// The entries of a list. Gaps end up as nil.
+fn items(table: &Table) -> impl Iterator<Item = Value> {
+    (1..=table.raw_len()).map(|i| table.raw_get(i).unwrap_or(Value::Nil))
+}
+
+fn object(value: &Value, scene: &Scene) -> Result<clai_scene::NodeId, Problem> {
+    if let Some(name) = text(value) {
+        return find(&name, scene).map_err(|fail| Problem::Other(fail.0));
+    }
+    let id = handle::<ObjectHandle>(value).ok_or(Problem::Type)?.0;
+    match scene.node(id) {
+        Ok(_) => Ok(id),
+        Err(error) => Err(Problem::Other(error.to_string())),
+    }
+}
+
+/// The object with this name.
+pub fn find(name: &str, scene: &Scene) -> Result<clai_scene::NodeId, Fail> {
+    scene.find(name).ok_or_else(|| {
+        let names = scene.iter().map(|(_, node)| node.name());
+        let hint = match suggest(name, names) {
+            Some(meant) => format!(", did you mean '{meant}'?"),
+            None => String::new(),
+        };
+        Fail(format!("there is no object named '{name}'{hint}"))
+    })
+}
+
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Integer(n) => Some(*n as f64),
+        Value::Number(n) => Some(*n),
+        _ => None,
+    }
+}
+
+fn finite(value: &Value) -> Option<f64> {
+    number(value).filter(|n| n.is_finite())
+}
+
+/// One number for all axes, also as `{1, seg = 2}` in a table with options.
+fn single(value: &Value) -> Option<f64> {
+    finite(value).or_else(|| list(value, finite).map(|[n]| n))
+}
+
+fn whole(value: &Value) -> Option<u32> {
+    let n = number(value)?;
+    (n.fract() == 0.0 && n >= 0.0 && n <= f64::from(u32::MAX)).then_some(n as u32)
+}
+
+fn text(value: &Value) -> Option<String> {
+    value.as_string().map(|s| s.to_string_lossy())
+}
+
+/// `{x, y, z}`, `{x = ..., y = ..., z = ...}` or a Luau vector.
+fn vector(value: &Value) -> Option<DVec3> {
+    match value {
+        Value::Vector(v) => {
+            let vector = DVec3::new(widen(v.x()), widen(v.y()), widen(v.z()));
+            vector.is_finite().then_some(vector)
+        }
+        Value::Table(table) if table.raw_len() == 0 => {
+            let axis = |name| finite(&table.raw_get::<Value>(name).ok()?);
+            Some(DVec3::new(axis("x")?, axis("y")?, axis("z")?))
+        }
+        _ => list(value, finite).map(DVec3::from_array),
+    }
+}
+
+fn list<T, const N: usize>(value: &Value, read: impl Fn(&Value) -> Option<T>) -> Option<[T; N]> {
+    let table = value.as_table().filter(|table| table.raw_len() == N)?;
+    let values: Option<Vec<T>> = items(table).map(|item| read(&item)).collect();
+    values?.try_into().ok()
+}
+
+/// Luau vectors only have single precision. Going through the shortest decimal form gives
+/// back the number the script has written, 0.1 instead of 0.10000000149.
+fn widen(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
+/// The handle inside a Luau value.
+pub fn handle<T: Clone + 'static>(value: &Value) -> Option<T> {
+    Some(value.as_userdata()?.borrow::<T>().ok()?.clone())
+}
+
+/// A short description for error messages.
+fn describe(value: &Value, scene: &Scene) -> String {
+    if let Some(object) = handle::<ObjectHandle>(value) {
+        return match scene.node(object.0) {
+            Ok(node) => format!("object '{}'", node.name()),
+            Err(_) => "a deleted object".to_owned(),
+        };
+    }
+    if handle::<SelectionHandle>(value).is_some() {
+        return "a selection".to_owned();
+    }
+    match value {
+        Value::String(s) => format!("\"{}\"", s.to_string_lossy()),
+        Value::Table(table) if table.raw_len() > 0 => {
+            format!("a list with {} entries", table.raw_len())
+        }
+        Value::Table(_) => "a table".to_owned(),
+        Value::Function(_) => "a function".to_owned(),
+        Value::Boolean(b) => b.to_string(),
+        value => match number(value) {
+            Some(n) => crate::format::number(n),
+            None => value.type_name().to_owned(),
+        },
+    }
+}

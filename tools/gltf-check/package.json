@@ -1,0 +1,9 @@
+{
+  "name": "gltf-check",
+  "description": "Checks exported files with the Khronos glTF validator",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "gltf-validator": "2.0.0-dev.3.10"
+  }
+}

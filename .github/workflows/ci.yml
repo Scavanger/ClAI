@@ -55,3 +55,12 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
       - run: cargo run -p clai --locked -- doctor
+      # Khronos validator on the files that the examples export
+      - if: runner.os == 'Linux'
+        run: |
+          npm ci --prefix tools/gltf-check --ignore-scripts
+          mkdir target/exported && cd target/exported
+          for script in ../../examples/*.luau; do
+            cargo run -p clai --locked -- run "$script"
+          done
+          node ../../tools/gltf-check/check.mjs *.glb
