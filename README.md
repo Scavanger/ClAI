@@ -6,7 +6,7 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 ![A stone well with a wooden roof, rendered by ClAI](Doc/images/well.png)
 
-> **Status:** early development. Agents can build models from basic shapes, look at them and export them. Tools for editing meshes, such as bevel and extrude, follow next.
+> **Status:** early development. Agents can build models from basic shapes, edit them with tools such as bevel, extrude and loop cut, look at them and export them. A preview window, booleans, UVs and textures follow.
 
 ## Goals
 
@@ -40,9 +40,9 @@ Models are built with [Luau](https://luau.org) scripts. They also run without an
 
 ```lua
 local crate = box("crate", {1, 0.6, 0.6, anchor = "bottom"})
-crate:faces("front"):tag("panel")
-local lid = crate:faces("top"):center()
-sphere("knob", {r = 0.05, at = lid + vec(0, 0.05, 0), parent = crate})
+-- A recessed panel at the front, then rounded edges everywhere
+crate:faces("front"):inset(0.08):extrude(-0.03):tag("panel")
+crate:edges({sharp = 30}):bevel(0.01, {seg = 4})
 export("crate.glb")
 ```
 
@@ -55,7 +55,9 @@ clai docs box           # explains one of them
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
 - Files can be imported and exported as glTF (`.glb`, `.gltf`) and OBJ. More formats will follow.
-- [examples/lighthouse.luau](examples/lighthouse.luau) and [examples/well.luau](examples/well.luau) (see the image above) are larger examples.
+- Larger examples: [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau) (see the image above), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
+
+![A chair with rounded edges and a crate with iron corners, rendered by ClAI](Doc/images/chair-and-crate.png)
 
 ## Building
 

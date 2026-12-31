@@ -4,6 +4,7 @@ use clai_io::FileAccess;
 use clai_mesh::Selection;
 use clai_mesh::glam::{DVec2, DVec3};
 use clai_scene::{NodeId, Scene};
+use mlua::Function;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -96,6 +97,8 @@ pub enum Arg {
     Objects(Vec<NodeId>),
     Points(Vec<DVec3>),
     Corners(Vec<Vec<u32>>),
+    Nums(Vec<f64>),
+    Function(Function),
 }
 
 /// A Rust type an argument can be read as.
@@ -129,6 +132,8 @@ from_arg! {
     Objects => Vec<NodeId>,
     Points => Vec<DVec3>,
     Corners => Vec<Vec<u32>>,
+    Nums => Vec<f64>,
+    Function => Function,
 }
 
 /// Arguments by parameter name, defaults included.
@@ -163,6 +168,15 @@ pub enum Ret {
     Selection(Selected),
     List(Vec<Ret>),
     Fields(Vec<(String, Ret)>),
+    /// Several values, as in `local cap, wall = ...`.
+    Several(Vec<Ret>),
+    /// The part of a selection for which a function of the script returns true. It gets the
+    /// value of each element and its number.
+    Where {
+        selected: Selected,
+        values: Vec<Ret>,
+        test: Function,
+    },
 }
 
 impl Ret {

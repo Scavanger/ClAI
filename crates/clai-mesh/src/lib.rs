@@ -2,19 +2,28 @@
 
 pub mod attr;
 mod build;
+mod edit;
+mod filter;
 mod geometry;
 mod id;
 mod mesh;
 mod normals;
 mod parts;
+mod placed;
 pub mod primitives;
 mod select;
 mod tags;
 mod triangulate;
 mod validate;
+mod walk;
 
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
+pub use edit::{
+    Bevel, Bevelled, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS, Motion, Path,
+    PlaneCut, Raised,
+};
+pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};

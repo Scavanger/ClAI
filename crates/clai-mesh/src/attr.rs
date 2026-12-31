@@ -33,10 +33,25 @@ pub trait AttrType: sealed::Sealed + Copy + Default + PartialEq + Debug {
     fn slice(values: &Values) -> Option<&[Self]>;
     #[doc(hidden)]
     fn slice_mut(values: &mut Values) -> Option<&mut [Self]>;
+    /// The value at `t` between two others, for `t` from 0 to 1.
+    #[doc(hidden)]
+    fn mix(a: Self, b: Self, t: f64) -> Self;
+}
+
+/// Values without anything in between.
+fn nearest<T>(a: T, b: T, t: f64) -> T {
+    if t < 0.5 { a } else { b }
+}
+
+fn blend<T>(a: T, b: T, t: f64) -> T
+where
+    T: std::ops::Mul<f64, Output = T> + std::ops::Add<Output = T>,
+{
+    a * (1.0 - t) + b * t
 }
 
 macro_rules! attr_types {
-    ($($variant:ident($ty:ty) $name:literal),* $(,)?) => {
+    ($($variant:ident($ty:ty) $name:literal $mix:ident),* $(,)?) => {
         /// The values of one layer.
         #[derive(Clone, Debug, PartialEq)]
         pub enum Values {
@@ -89,6 +104,26 @@ macro_rules! attr_types {
                 }
             }
 
+            /// Sets the entry `to` to the entry `from` of another list of the same type.
+            fn copy_from(&mut self, source: &Self, from: usize, to: usize) {
+                match (self, source) {
+                    $((Values::$variant(a), Values::$variant(b)) => a[to] = b[from],)*
+                    _ => {}
+                }
+            }
+
+            fn copy(&mut self, from: usize, to: usize) {
+                match self {
+                    $(Values::$variant(v) => v[to] = v[from]),*
+                }
+            }
+
+            fn mix(&mut self, [a, b]: [usize; 2], t: f64, to: usize) {
+                match self {
+                    $(Values::$variant(v) => v[to] = AttrType::mix(v[a], v[b], t)),*
+                }
+            }
+
             /// Used memory in bytes.
             fn byte_size(&self) -> usize {
                 match self {
@@ -116,19 +151,22 @@ macro_rules! attr_types {
                         _ => None,
                     }
                 }
+                fn mix(a: Self, b: Self, t: f64) -> Self {
+                    $mix(a, b, t)
+                }
             }
         )*
     };
 }
 
 attr_types! {
-    Bool(bool) "bool",
-    Int(i32) "int",
-    Int4([i32; 4]) "int4",
-    Float(f64) "float",
-    Vec2(DVec2) "vec2",
-    Vec3(DVec3) "vec3",
-    Vec4(DVec4) "vec4",
+    Bool(bool) "bool" nearest,
+    Int(i32) "int" nearest,
+    Int4([i32; 4]) "int4" nearest,
+    Float(f64) "float" blend,
+    Vec2(DVec2) "vec2" blend,
+    Vec3(DVec3) "vec3" blend,
+    Vec4(DVec4) "vec4" blend,
 }
 
 /// The layer exists with another type.
@@ -204,6 +242,27 @@ impl Layers {
         self.len = len;
         for (_, values) in &mut self.layers {
             values.resize(len);
+        }
+    }
+
+    /// Sets every layer's entry `to` to its entry `from`.
+    pub(crate) fn copy(&mut self, from: usize, to: usize) {
+        for (_, values) in &mut self.layers {
+            values.copy(from, to);
+        }
+    }
+
+    /// Sets every layer's entry `to` to the value at `t` between two other entries.
+    pub(crate) fn mix(&mut self, between: [usize; 2], t: f64, to: usize) {
+        for (_, values) in &mut self.layers {
+            values.mix(between, t, to);
+        }
+    }
+
+    /// Like [`Layers::copy`], but reads from an earlier state of the same layers.
+    pub(crate) fn copy_from(&mut self, source: &Self, from: usize, to: usize) {
+        for ((_, values), (_, source)) in self.layers.iter_mut().zip(&source.layers) {
+            values.copy_from(source, from, to);
         }
     }
 

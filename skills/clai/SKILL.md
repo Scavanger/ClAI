@@ -16,7 +16,7 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 ## Workflow
 
 1. **Plan.** Note the real size of the object in metres, its parts, and which parts touch.
-2. **Read** `docs` with the query `basics shapes` once. Look up other functions when you need them, several names in one query.
+2. **Read** `docs` with the query `basics shapes` once, and `edit` before you change shapes. Look up other functions when you need them, several names in one query.
 3. **Block out** all large parts in one script and look at them: `run` with `view: {}`.
 4. **Refine** one part at a time with small scripts. Set a checkpoint before you try something risky, and use `undo` instead of repairing a wrong step.
 5. **Check** before you call it done, see below.
@@ -43,6 +43,31 @@ end
 - Tag faces that will need their own material, for example `:faces("front"):tag("panel")`.
 - Use 8 to 16 segments for small round parts and 24 to 48 for large ones.
 
+## Editing shapes
+
+Start with the basic shape that is closest, then change parts of it. One mesh with details looks better than many boxes that touch.
+
+```lua
+local cabinet = box("cabinet", {0.8, 0.9, 0.45, at = {0, 0.45, 0}})
+-- A line across the front divides it into a drawer and a door
+cabinet:faces("front"):cut({0, 0.68, 0}, {0, 1, 0})
+local parts = cabinet:faces("front"):inset(0.04, {each = true}):extrude(-0.015, {each = true})
+parts:inset(0.03, {each = true}):extrude(0.01, {each = true}):tag("panel")
+-- Edges between two sides are selected by the tags of both
+local top = cabinet:faces("top"):extrude(0.03)
+cabinet:faces("wall", {y = {0.89, 0.94}}):extrude(0.02)
+top:tag("worktop")
+cabinet:edges({sharp = 30}):bevel(0.003, {seg = 2})
+```
+
+- **Order:** large forms first, then cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
+- **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.
+- **All edges of a corner in one call,** for example `edges({sharp = 30}):bevel(0.01)`. Bevelling them one after the other makes untidy corners.
+- **Read the warnings.** If a bevel was narrower than wanted, there was no space: bevel earlier, or select fewer edges.
+- **Bends need edges across.** Create the shape with `seg` or `hseg`, or add edges with `loop_cut`, before `bend`, `twist` or a `move` with `falloff`.
+- **Tag what you select twice.** Results of `inset` and `extrude` can be tagged directly and found again after later edits.
+- Selections move in scene coordinates, objects relative to their parent.
+
 ## Checking
 
 - Look at least once from the front, the side and an angle. The default of `view` shows this in one image.
@@ -57,7 +82,7 @@ An image costs about width x height / 750 tokens, so the default is about 850. F
 
 ## Limits of this version
 
-There are no functions yet for bevels, extrusion, cutting shapes out of others, UVs or materials. Combine shapes instead, and use `mesh` with your own points and faces for everything else.
+There are no functions yet for cutting one shape out of another, mirroring, UVs or materials. For a hole, `inset` a face on both sides and `bridge` them. Use `mesh` with your own points and faces for shapes that nothing else can make.
 
 ## Without MCP
 

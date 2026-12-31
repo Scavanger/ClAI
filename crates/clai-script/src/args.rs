@@ -13,7 +13,10 @@ pub fn read(func: &Func, values: &[Value], scene: &Scene) -> Result<Args, Fail> 
     let mut rest = values;
     for param in func.params {
         let mut taken = 1;
-        if let Some(vector) = loose_vector(param.kind, rest) {
+        if options_follow(func, param, rest) {
+            set(&mut args, param, &Value::Nil, scene, "value")?;
+            taken = 0;
+        } else if let Some(vector) = loose_vector(param.kind, rest) {
             args.0.push((param.name, vector));
             taken = 3;
         } else {
@@ -35,6 +38,18 @@ pub fn read(func: &Func, values: &[Value], scene: &Scene) -> Result<Args, Fail> 
         )));
     }
     Ok(args)
+}
+
+/// Whether an optional value was left out before the options, as in `edges({sharp = 30})`.
+fn options_follow(func: &Func, param: &Param, rest: &[Value]) -> bool {
+    let [Value::Table(table)] = rest else {
+        return false;
+    };
+    if func.options.groups.is_empty() || param.default == Default::Required {
+        return false;
+    }
+    let is_option = |option: &Param| table.contains_key(option.name).unwrap_or(false);
+    !param.kind.takes_table() || (table.raw_len() == 0 && func.options.iter().any(is_option))
 }
 
 /// Three separate numbers where a vector is expected, as in `move(0, 1, 0)`.
@@ -215,6 +230,16 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
             });
             return faces.collect::<Result<_, _>>().map(Arg::Corners);
         }
+        Kind::Range => list(value, |v| number(v).filter(|n| !n.is_nan()))
+            .map(|range| Arg::Vec2(DVec2::from_array(range))),
+        Kind::Nums => match value.as_table() {
+            Some(table) => items(table)
+                .map(|item| finite(&item))
+                .collect::<Option<_>>()
+                .map(Arg::Nums),
+            None => finite(value).map(|n| Arg::Nums(vec![n])),
+        },
+        Kind::Function => value.as_function().cloned().map(Arg::Function),
     };
     arg.ok_or(Problem::Type)
 }

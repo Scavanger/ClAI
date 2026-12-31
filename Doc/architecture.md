@@ -36,6 +36,19 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - A `Selection` remembers for which layout of the mesh it was made, so using it after a rebuild is an error instead of a wrong result.
 - `Mesh::validate` checks the structure. Tests call it after every operation.
 
+### Operations
+
+Operations live in `src/edit/` and follow common rules:
+
+- They are atomic: `Mesh::atomic` restores the mesh if an operation fails. Reasons for a refusal are written for agents, because they end up in the message of the script.
+- Elements that still exist keep their index. A selection made before an operation can be used after it.
+- Parts of a face keep its tags. New surfaces only get a tag that says what they are (`wall`, `rim`, `fill`, `bridge`, `bevel`), because they do not belong to the front or top any more. A rim also keeps the tags of its face, and a bevel gets those of its edge. Joined faces keep the tags they have in common.
+- Scripts use scene coordinates. `Mesh::edit_in` moves the mesh there and back, and points that were not touched keep their exact values.
+- There are two ways to change the structure. Local changes such as extrusions and cuts edit the half-edges directly. Everything that joins or replaces faces in a wider area describes the new list of faces as a `Draft`, which builds the mesh again and hands over indices, tags and attributes.
+- A bevel is planned for a width of one. All new points move in proportion to the width, so the largest width that fits follows from the edges that shrink.
+- Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel.
+- `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
+
 ## Scene
 
 `clai-scene` holds named nodes with a transform, an optional parent and an optional mesh.

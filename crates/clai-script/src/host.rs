@@ -201,7 +201,29 @@ fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
             }
         };
         match result {
-            Ok(value) => to_luau(lua, value),
+            Ok(Ret::Several(values)) => {
+                let values = values.into_iter().map(|value| to_luau(lua, value));
+                values.collect::<mlua::Result<MultiValue>>()
+            }
+            Ok(Ret::Where {
+                selected,
+                values,
+                test,
+            }) => {
+                // The state is not borrowed here, so the function may call others
+                let mut keep = Vec::with_capacity(values.len());
+                for (i, value) in values.into_iter().enumerate() {
+                    let result: Value = test.call((to_luau(lua, value)?, i + 1))?;
+                    keep.push(result.as_boolean().unwrap_or(!result.is_nil()));
+                }
+                let selection = selected.selection.pick(|i| keep[i]);
+                let picked = Selected {
+                    object: selected.object,
+                    selection,
+                };
+                to_luau(lua, Ret::Selection(picked)).map(|value| MultiValue::from_iter([value]))
+            }
+            Ok(value) => to_luau(lua, value).map(|value| MultiValue::from_iter([value])),
             Err(Fail(message)) => {
                 let at = position(lua, 1);
                 Err(Error::runtime(format!("{at}{}: {message}", func.name)))
@@ -349,6 +371,9 @@ fn to_luau(lua: &Lua, value: Ret) -> mlua::Result<Value> {
             }
             Value::Table(table)
         }
+        Ret::Several(_) | Ret::Where { .. } => {
+            return Err(Error::runtime("internal error: nested result"));
+        }
     })
 }
 
@@ -359,7 +384,12 @@ fn method(lua: &Lua, on: On, key: &Value) -> mlua::Result<Function> {
     found.ok_or_else(|| {
         let noun = on.noun();
         let names = funcs().filter(|f| f.on == on).map(|f| f.name);
-        let hint = hint(&name, names);
+        let other = funcs().find(|f| f.on != on && f.on != On::Global && f.name == name);
+        let hint = match other.map(|f| f.on) {
+            Some(On::Selection) => format!(", but selections have it: object:faces():{name}"),
+            Some(_) => ", but objects have it".to_owned(),
+            None => hint(&name, names),
+        };
         let at = position(lua, 1);
         Error::runtime(format!("{at}{noun} has no function '{name}'{hint}"))
     })

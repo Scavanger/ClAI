@@ -20,6 +20,12 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   \"!*\" without tags.
 - Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
 - Edges between two sides: crate:faces(\"top\"):edges() * crate:faces(\"front\"):edges()
+- Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
+  crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}})
+- Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
+  bridge or bevel. Selections stay valid, so steps can be chained:
+  crate:faces(\"front\"):inset(0.05):extrude(-0.02)
+- Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
 ";
 
@@ -121,8 +127,8 @@ pub fn lookup(query: &str) -> Result<String, String> {
 
 /// Adds the help for one topic or function. Returns whether it exists.
 fn add_entry(word: &str, texts: &mut Vec<String>, found: &mut Vec<&'static Func>) -> bool {
-    let name = word.trim_end_matches("()");
-    let name = name.rsplit([':', '.']).next().unwrap_or(name);
+    let word = word.trim_end_matches("()");
+    let (owner, name) = word.rsplit_once([':', '.']).unwrap_or(("", word));
     if name == "basics" {
         texts.push(BASICS.to_owned());
         return true;
@@ -132,7 +138,13 @@ fn add_entry(word: &str, texts: &mut Vec<String>, found: &mut Vec<&'static Func>
         texts.push(format!("{}\n", topic.doc));
         found.extend(topic.funcs);
     } else {
-        found.extend(funcs().filter(|f| f.name == name));
+        // With "object:" or "selection:" only this one, any other name may be a variable
+        let same = || funcs().filter(|f| f.name == name);
+        let is_owner = |f: &&Func| !matches!(f.on, On::Global) && f.on.noun() == owner;
+        match same().any(|f| is_owner(&f)) {
+            true => found.extend(same().filter(is_owner)),
+            false => found.extend(same()),
+        }
     }
     found.len() > before
 }

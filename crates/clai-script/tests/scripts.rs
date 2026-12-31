@@ -235,6 +235,313 @@ fn selections_can_be_combined_and_measured() {
 }
 
 #[test]
+fn selections_can_be_filtered() {
+    let printed = output(
+        r#"
+        local crate = box("crate", {2, 1, 1, seg = 2, at = {0, 0.5, 0}})
+        print(#crate:faces({normal = {0, 1, 0}}), #crate:faces("side", {normal = vec(0, 0, 1)}))
+        print(#crate:edges{sharp = 30}, #crate:verts({y = {1, math.huge}}))
+        print(crate:faces({near = {0.4, 2, 0.1}}):center())
+        local top = crate:faces("top")
+        print(#top:edges({sharp = 30}), #top:outline(), #top:edges({any = true, near = {0, 1, 0}}))
+        print(#top:verts():faces(), #top:verts():faces({any = true}), #top:faces("top & side"))
+        print(#top:grow(), #top:grow():shrink(), #top:connected(), #top:connected(30))
+        print(#crate:edges({near = {1, 0.75, 0.5}}):loop(), #crate:edges({near = {1, 0.75, 0.5}}):ring())
+
+        -- The function may use other functions and sees every element once
+        local seen = 0
+        local left = crate:faces():where(function(face, i)
+            seen += i
+            return face.center.x < 0 and face.normal.x == 0 and #get("crate"):faces() == 24
+        end)
+        print(#left, seen, left:bounds().max.x)
+        for i, face in left:each() do assert(#face == 1 and face:size() == 0.5) end
+        print(#left:each())
+
+        local hit = crate:raycast({0.5, 9, 0.2}, {0, -2, 0})
+        print(hit.face, hit.point, hit.normal, hit.distance)
+        print(crate:raycast({5, 9, 0}, {0, -1, 0}))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "4 4",
+            "24 9",
+            "{0.5, 1, 0.25}",
+            "8 8 1",
+            "4 12 0",
+            "12 4 24 4",
+            "2 8",
+            "8 300 0",
+            "8",
+            "1 face of crate {0.5, 1, 0.2} {0, 1, 0} 8",
+            "nil",
+        ]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):faces({sharp = 30})"#,
+            "faces: unknown option 'sharp', there is: normal, within, x, y, z, border, near",
+        ),
+        (
+            r#"box("a", 1):faces({x = {1, 0}})"#,
+            "faces: 'x': the smaller number comes first",
+        ),
+        (
+            r#"box("a", 1):faces({x = 1})"#,
+            "faces: 'x' must be {from, to}, got 1",
+        ),
+        (
+            r#"box("a", 1):faces():loop()"#,
+            "loop: this works on edges, not on faces",
+        ),
+        (
+            r#"box("a", 1):faces():where("top")"#,
+            "where: 'test' must be function, got \"top\"",
+        ),
+        (
+            r#"box("a", 1):faces():where(function(f) return f.middle.x > 0 end)"#,
+            "attempt to index nil with 'x'",
+        ),
+        (
+            r#"box("a", 1):raycast({0, 0, 0}, {0, 0, 0})"#,
+            "raycast: the direction must not be zero",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
+fn selected_parts_can_be_edited() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        -- Lengths do not depend on the scale of the object
+        local crate = box("crate", {1, 1, 1, at = {0, 1, 0}}):scale({2, 1, 1})
+        local front = crate:faces("front")
+        local cap, walls = front:inset(0.1):extrude(-0.05)
+        cap:tag("panel")
+        print(cap, walls, crate:faces("panel"):bounds().size, cap:center())
+        print(#front, #crate:faces("front"), #crate:faces("rim"), #crate:faces("wall"))
+        local up, side = crate:faces("top"):extrude(0.5, {dir = {1, 1, 0}})
+        print(up:center(), #side)
+        print(crate:faces("side & !front"):extrude(0.1, {each = true}))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "1 face of crate 4 faces of crate {1.8, 0.8, 0} {0, 1, 0.45}",
+            "1 5 4 4",
+            "{0.353553, 1.85355, 0} 4",
+            "3 faces of crate 12 faces of crate",
+        ]
+    );
+    assert_eq!(report.changes, ["+ crate 32v 30f, closed"]);
+
+    let printed = output(
+        r#"
+        local frame = box("frame", {1, 1, 0.1})
+        print(frame:faces("front | back"):inset(0.1):bridge(), frame:stats().closed)
+        local tray = box("tray", {1, 0.2, 1, seg = 2})
+        tray:faces("top"):delete()
+        print(tray:edges({border = true}), tray:edges({border = true}):fill())
+        print(tray:faces("bottom"):dissolve(), tray:stats().faces)
+        local roof = box("roof", 1)
+        print(roof:faces("top"):collapse():center(), roof:stats().tris)
+        local pipe = box("pipe", 0.1)
+        local tip = pipe:faces("top"):extrude_along({{0, 0.5, 0}, {0, 0.5, 1}}, {twist = 90, scale = 2})
+        print(tip:center(), tip:normal(), tip:size())
+        print(pipe:verts():merge(), pipe:verts():merge(0.11))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "4 faces of frame true",
+            "8 edges of tray 1 face of tray",
+            "1 face of tray 18",
+            "{0, 0.5, 0} 4",
+            "{0, 0.5, 1} {0, 0, 1} 0.04",
+            "0 vertices of pipe 2 vertices of pipe",
+        ]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):faces("top"):inset(0.7)"#,
+            "inset: the width must be smaller than 0.5 here",
+        ),
+        (
+            r#"box("a", 1):faces({x = {8, 9}}):extrude(1)"#,
+            "extrude: the selection is empty",
+        ),
+        (
+            r#"box("a", 1):edges():extrude(1)"#,
+            "extrude: this works on faces, not on edges",
+        ),
+        (
+            r#"box("a", 1):faces():extrude(1, {dir = {0, 1, 0}, each = true})"#,
+            "extrude: use either 'dir' or 'each'",
+        ),
+        (
+            r#"box("a", 1):faces("top"):bridge()"#,
+            "bridge: needs two separate lines of border edges or two groups of faces, got 1",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
+fn edges_and_vertices_can_be_bevelled() {
+    let printed = output(
+        r#"
+        local crate = box("crate", {2, 1, 1})
+        crate:edges():tag("wood")
+        print(crate:edges():bevel(0.1, {seg = 4}), crate:tags().faces.wood, crate:stats().closed)
+        local dice = box("dice", {1, 1, 1, at = {3, 0, 0}})
+        print(dice:verts():bevel(0.2), dice:edges({sharp = 30}))
+        -- The width is measured in the scene
+        local slab = box("slab", {1, 1, 1, at = {6, 0, 0}}):scale(4, 1, 1)
+        slab:faces("top"):outline():bevel(0.25)
+        print(slab:faces("top & !bevel"):size())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "144 faces of crate 48 true",
+            "8 faces of dice 36 edges of dice",
+            "1.75"
+        ]
+    );
+    let source = r#"print(box("a", 1):edges():bevel(3))"#;
+    let report = try_run(&mut Scene::new(), source).unwrap();
+    assert_eq!(report.log, ["20 faces of a"]);
+    assert_eq!(
+        report.warnings,
+        ["bevel: only a width of 0.495 fits on a, not 3"]
+    );
+    assert_eq!(
+        failure(r#"box("a", 1):faces():bevel(0.1)"#),
+        "test.luau:1: bevel: select edges or vertices"
+    );
+}
+
+#[test]
+fn parts_can_be_moved_and_objects_deformed() {
+    let printed = output(
+        r#"
+        -- Selections move in the scene, also if the object is turned and scaled
+        local crate = box("crate", {1, 1, 1, at = {5, 0, 0}}):rotate({0, 0, 90}):scale(2)
+        local up = crate:faces("right")
+        print(up:center(), up:move({0, 1, 0}):center(), crate:bounds().size)
+        print(up:scale(0.5):size(), up:scale({1, 1, 0}, {5, 0, -1}):bounds())
+        local lid = box("lid", 1):faces("top")
+        print(lid:rotate({0, 0, 90}, {0.5, 0.5, 0}):center())
+        local hill = grid("hill", {4, 4, seg = 4}):verts({near = {0, 0, 0}})
+        hill:move({0, 1, 0}, {falloff = 2})
+        print(get("hill"):verts({y = {0.4, 0.6}}), get("hill"):bounds().size.y)
+
+        local pipe = cylinder("pipe", {r = 0.1, h = 3, seg = 8, hseg = 30}):rotate({90, 0, 0})
+        print(pipe:bend(180):faces("top"):normal(), pipe:faces("bottom"):center())
+        -- The length counts, not the scale of the object
+        local arch = box("arch", {0.1, 1, 0.1, seg = {1, 32, 1}}):scale(1, math.pi, 1)
+        arch:bend(180, {toward = {0, 0, 1}})
+        print(arch:faces("top"):center() - arch:faces("bottom"):center())
+        local bar = box("bar", {1, 0.2, 0.2, seg = {10, 1, 1}}):twist(90, {axis = "x"})
+        print(bar:faces("right"):edges():count(), bar:stats().closed)
+        print(box("leg", 1):taper(0.5, {range = {0.5, 1}}):faces("top"):size())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{5, 1, 0} {5, 2, 0} {2, 3, 2}",
+            "1 {center={5, 2, -1}, max={5.5, 2, -1}, min={4.5, 2, -1}, size={1, 0, 0}}",
+            "{0.5, 0, 0}",
+            "4 vertices of hill 1",
+            "{0, 0, -1} {0, 0, -1.5}",
+            "{0, 0, 2}",
+            "4 true",
+            "0.25",
+        ]
+    );
+    let report = try_run(&mut Scene::new(), r#"box("a", 1):bend(45)"#).unwrap();
+    assert_eq!(
+        report.warnings,
+        [
+            "bend: a has no edges between both ends and stays angular, add some with seg, hseg or \
+          loop_cut first"
+        ]
+    );
+    assert_eq!(
+        failure(r#"box("a", 1):bend(45, {toward = {0, 1, 0}})"#),
+        "test.luau:1: bend: the object cannot bend in the direction of its axis"
+    );
+}
+
+#[test]
+fn faces_can_be_divided() {
+    let printed = output(
+        r#"
+        local post = box("post", {0.1, 1, 0.1, at = {0, 0.5, 0}})
+        local upright = post:edges({near = {0.05, 0.5, 0.05}})
+        print(upright:loop_cut(3):bounds().max.y, post:stats().faces)
+        print(post:edges({near = {0.05, 0.5, 0.05}}):loop_cut({at = {0.1, 0.9}}), post:stats().faces)
+        local crate = box("crate", {1, 1, 1, at = {3, 0, 0}})
+        print(crate:faces("front | top"):cut({3, 0, 0}, {1, 0, 0}), crate:stats().faces)
+        print(crate:cut({3.25, 0, 0}, {1, 0, 0}, {keep = "back"}))
+        print(crate:bounds().max.x, crate:stats().closed, crate:tags().faces.fill)
+        print(crate:cut({3, 0, 0}, {1, 0, 0}, {keep = "front", fill = false}))
+        print(crate:stats().closed, crate:faces():triangulate():count(), crate:faces():to_quads())
+        local ball = sphere("ball", {r = 1})
+        print(ball:faces("upper"):split(), ball:faces("lower"):connected())
+        local frame = box("frame", {1, 1, 0.5})
+        print(frame:faces("front | back"):inset(0.2):bridge({seg = 3}))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "0.75 18",
+            "8 edges of post 26",
+            "2 edges of crate 8",
+            "4 edges of crate 1 face of crate",
+            "3.25 true 1",
+            "4 edges of crate 0 faces of crate",
+            "false 10 5 faces of crate",
+            "256 faces of ball 256 faces of ball",
+            "12 faces of frame",
+        ]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):edges():loop_cut(0)"#,
+            "loop_cut: 'count' must be from 1 to 1000",
+        ),
+        (
+            r#"box("a", 1):edges():loop_cut({at = {0.5, "x"}})"#,
+            "loop_cut: 'at' must be number or list of numbers, got a list with 2 entries",
+        ),
+        (
+            r#"box("a", 1):cut({2, 0, 0}, {1, 0, 0})"#,
+            "cut: the plane does not cut any of the faces",
+        ),
+        (
+            r#"box("a", 1):cut({0, 0, 0}, {1, 0, 0}, {keep = "left"})"#,
+            "cut: 'keep' must be \"both\" or \"front\" or \"back\", got \"left\"",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
 fn transforms_work_as_documented() {
     let printed = output(
         r#"
@@ -363,8 +670,16 @@ fn errors_explain_what_to_do() {
             "1: get: there is no object named 'crete', did you mean 'crate'?",
         ),
         (
-            "box('a', 1):extrude(1)",
-            "1: object has no function 'extrude', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts",
+            "box('a', 1):grow()",
+            "1: object has no function 'grow', but selections have it: object:faces():grow",
+        ),
+        (
+            "box('a', 1):faces():duplicate('b')",
+            "1: selection has no function 'duplicate', but objects have it",
+        ),
+        (
+            "box('a', 1):explode(1)",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, bend, twist, taper",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -575,6 +890,8 @@ fn docs_find_topics_and_functions() {
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));
+    let help = docs::lookup("selection:rotate()").unwrap();
+    assert!(help.starts_with("selection:rotate(degrees, [around], {falloff=0}) -> selection\n"));
     // Objects and selections both have it
     assert_eq!(
         docs::lookup("faces").unwrap().matches("Example:").count(),
