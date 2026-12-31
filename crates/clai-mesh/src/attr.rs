@@ -1,0 +1,219 @@
+//! Named data layers on vertices, corners, edges and faces.
+
+use glam::{DVec2, DVec3, DVec4};
+use std::fmt::Debug;
+
+/// Corner layer with the first texture coordinates.
+pub const UV0: &str = "uv0";
+/// Corner layer with normals that replace the calculated ones.
+pub const NORMAL: &str = "normal";
+/// Corner layer with linear RGBA colours.
+pub const COLOR: &str = "color";
+
+/// The elements a layer belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Domain {
+    Vert,
+    /// Indexed by half-edge. Entries of half-edges without a face are unused.
+    Corner,
+    Edge,
+    Face,
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A type that can be stored in a layer.
+pub trait AttrType: sealed::Sealed + Copy + Default + PartialEq + Debug {
+    const NAME: &'static str;
+    #[doc(hidden)]
+    fn wrap(values: Vec<Self>) -> Values;
+    #[doc(hidden)]
+    fn slice(values: &Values) -> Option<&[Self]>;
+    #[doc(hidden)]
+    fn slice_mut(values: &mut Values) -> Option<&mut [Self]>;
+}
+
+macro_rules! attr_types {
+    ($($variant:ident($ty:ty) $name:literal),* $(,)?) => {
+        /// The values of one layer.
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum Values {
+            $($variant(Vec<$ty>)),*
+        }
+
+        impl Values {
+            pub fn type_name(&self) -> &'static str {
+                match self {
+                    $(Values::$variant(_) => $name),*
+                }
+            }
+
+            fn len(&self) -> usize {
+                match self {
+                    $(Values::$variant(v) => v.len()),*
+                }
+            }
+
+            fn resize(&mut self, len: usize) {
+                match self {
+                    $(Values::$variant(v) => v.resize(len, Default::default())),*
+                }
+            }
+
+            /// Entry `i` becomes the former entry `sources[i]`.
+            fn gather(&mut self, sources: &[u32]) {
+                match self {
+                    $(Values::$variant(v) => {
+                        *v = sources.iter().map(|&s| v[s as usize]).collect();
+                    }),*
+                }
+            }
+        }
+
+        $(
+            impl sealed::Sealed for $ty {}
+            impl AttrType for $ty {
+                const NAME: &'static str = $name;
+                fn wrap(values: Vec<Self>) -> Values {
+                    Values::$variant(values)
+                }
+                fn slice(values: &Values) -> Option<&[Self]> {
+                    match values {
+                        Values::$variant(v) => Some(v),
+                        _ => None,
+                    }
+                }
+                fn slice_mut(values: &mut Values) -> Option<&mut [Self]> {
+                    match values {
+                        Values::$variant(v) => Some(v),
+                        _ => None,
+                    }
+                }
+            }
+        )*
+    };
+}
+
+attr_types! {
+    Bool(bool) "bool",
+    Int(i32) "int",
+    Int4([i32; 4]) "int4",
+    Float(f64) "float",
+    Vec2(DVec2) "vec2",
+    Vec3(DVec3) "vec3",
+    Vec4(DVec4) "vec4",
+}
+
+/// The layer exists with another type.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("layer '{layer}' holds {found} values, not {wanted}")]
+pub struct TypeMismatch {
+    pub layer: String,
+    pub found: &'static str,
+    pub wanted: &'static str,
+}
+
+/// All layers of one domain. Each has one entry per element slot.
+#[derive(Clone, Debug, Default)]
+pub struct Layers {
+    len: usize,
+    layers: Vec<(String, Values)>,
+}
+
+impl Layers {
+    /// Number of entries in every layer.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Names and values in the order in which the layers were added.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Values)> {
+        self.layers.iter().map(|(name, v)| (name.as_str(), v))
+    }
+
+    /// The layer `name` if it exists with this type.
+    pub fn get<T: AttrType>(&self, name: &str) -> Option<&[T]> {
+        let (_, values) = self.layers.iter().find(|(n, _)| n == name)?;
+        T::slice(values)
+    }
+
+    /// Like [`Layers::get`], for changing the values.
+    pub fn get_mut<T: AttrType>(&mut self, name: &str) -> Option<&mut [T]> {
+        let (_, values) = self.layers.iter_mut().find(|(n, _)| n == name)?;
+        T::slice_mut(values)
+    }
+
+    /// The layer `name`, added with default values if it does not exist.
+    pub fn ensure<T: AttrType>(&mut self, name: &str) -> Result<&mut [T], TypeMismatch> {
+        let index = match self.layers.iter().position(|(n, _)| n == name) {
+            Some(index) => index,
+            None => {
+                let values = T::wrap(vec![T::default(); self.len]);
+                self.layers.push((name.to_owned(), values));
+                self.layers.len() - 1
+            }
+        };
+        let values = &mut self.layers[index].1;
+        let found = values.type_name();
+        T::slice_mut(values).ok_or_else(|| TypeMismatch {
+            layer: name.to_owned(),
+            found,
+            wanted: T::NAME,
+        })
+    }
+
+    /// Returns whether the layer existed.
+    pub fn remove(&mut self, name: &str) -> bool {
+        let before = self.layers.len();
+        self.layers.retain(|(n, _)| n != name);
+        self.layers.len() != before
+    }
+
+    pub(crate) fn resize(&mut self, len: usize) {
+        self.len = len;
+        for (_, values) in &mut self.layers {
+            values.resize(len);
+        }
+    }
+
+    pub(crate) fn gather(&mut self, sources: &[u32]) {
+        self.len = sources.len();
+        for (_, values) in &mut self.layers {
+            values.gather(sources);
+        }
+    }
+
+    pub(crate) fn is_consistent(&self, len: usize) -> bool {
+        self.len == len && self.layers.iter().all(|(_, v)| v.len() == len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layers_keep_their_type_and_length() {
+        let mut layers = Layers::default();
+        layers.resize(2);
+        layers.ensure::<f64>("crease").unwrap()[1] = 0.5;
+        layers.resize(3);
+        assert_eq!(layers.get::<f64>("crease"), Some(&[0.0, 0.5, 0.0][..]));
+        assert_eq!(layers.get::<bool>("crease"), None);
+        let error = layers.ensure::<bool>("crease").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "layer 'crease' holds float values, not bool"
+        );
+
+        layers.gather(&[1, 0]);
+        assert_eq!(layers.get::<f64>("crease"), Some(&[0.5, 0.0][..]));
+        assert!(layers.remove("crease") && !layers.remove("crease"));
+    }
+}

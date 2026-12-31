@@ -1,5 +1,21 @@
 //! Half-edge mesh kernel: attributes, tags, selections, operations and analysis.
 
+pub mod attr;
+mod build;
+mod geometry;
+mod id;
+mod mesh;
+mod validate;
+
+pub use attr::Domain;
+pub use build::{BuildError, Built, Polygons, Repairs};
+pub use geometry::Bounds;
+pub use id::{EdgeId, FaceId, HalfId, VertId};
+pub use mesh::{AddFaceError, Mesh};
+
+/// Vector types used in the public functions of this crate.
+pub use glam;
+
 use manifold3d::Manifold;
 
 /// Runs a small boolean operation. Used by `clai doctor`.

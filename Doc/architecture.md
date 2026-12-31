@@ -24,3 +24,12 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - **Sandbox.** Scripts have time and memory limits and reach files only through ClAI's own functions, inside allowed directories.
 - **Conventions:** right-handed, Y up, +Z front, metres, `f64` positions in the kernel. `clai-io` converts to and from other conventions.
 - **Room for animation.** Node transforms stay separate translation, rotation and scale, and attribute layers are generic enough for joints and weights.
+
+## Mesh kernel
+
+`clai-mesh` stores a half-edge mesh with faces of any size.
+
+- Half-edges are stored in pairs, so edge `i` owns the half-edges `2i` and `2i + 1`. A half-edge with a face is also that face's corner at the vertex where it starts; corner attributes are indexed by half-edge.
+- At most two faces meet at an edge, and all faces around a vertex can be reached from each other by walking around it. A vertex may lie on several borders, but two closed surfaces never share one. `Mesh::from_polygons` cuts other input open and reports it.
+- Removed elements leave gaps, so indices stay valid while a script runs. `Mesh::compact` closes the gaps afterwards.
+- `Mesh::validate` checks all of this. Tests call it after every operation.
