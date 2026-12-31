@@ -1,14 +1,29 @@
 //! Command line entry point of ClAI.
 
-use clap::Parser;
+mod doctor;
+mod server;
+
+use clap::{Parser, Subcommand};
+use std::process::ExitCode;
 
 /// Headless polygon mesh modeller for AI agents.
 #[derive(Debug, Parser)]
 #[command(name = "clai", version, arg_required_else_help = true)]
-struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
 
-fn main() {
-    Cli::parse();
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Check that all bundled libraries and the graphics adapter work
+    Doctor,
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Command::Doctor => doctor::run(),
+    }
 }
 
 #[cfg(test)]

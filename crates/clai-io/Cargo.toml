@@ -15,3 +15,4 @@ workspace = true
 clai-mesh.workspace = true
 clai-scene.workspace = true
 clai-texture.workspace = true
+ufbx.workspace = true

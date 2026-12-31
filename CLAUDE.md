@@ -23,6 +23,7 @@ ClAI is a headless polygon mesh modeller for AI agents, written in Rust. Agents 
 ```sh
 cargo build --workspace
 cargo run -p clai -- --help
+cargo run -p clai -- doctor             # runs every bundled library and the graphics adapter once
 cargo test --workspace
 cargo test -p clai-mesh                 # one crate
 cargo test -p clai-mesh name_of_test    # one test, matched by substring
@@ -30,7 +31,9 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Building needs a C++ compiler, CMake and Git, because native libraries are compiled from source and linked statically. The first build needs internet access.
+Building needs a C++ compiler, CMake and Git, because native libraries are compiled from source and linked statically. The first build needs internet access. On Windows, `.cargo/config.toml` and `cmake/runtime.cmake` link the C++ runtime statically; new native dependencies must follow this, or linking fails with runtime mismatches.
+
+`unsafe` is denied in the workspace. Only wrapper crates for native code, such as `clai-xatlas`, may allow it.
 
 ## Architecture
 
@@ -43,6 +46,7 @@ A Cargo workspace under `crates/`. Dependencies point downwards only:
 | `clai-render` | wgpu renderer for headless images and the preview window |
 | `clai-io` | Importers, exporters, `.clai` project format |
 | `clai-texture`, `clai-uv` | Materials, layers and baking; unwrapping and packing |
+| `clai-xatlas` | Wrapper around the vendored xatlas C++ source |
 | `clai-scene` | Nodes, instances, materials, undo history |
 | `clai-mesh` | Half-edge kernel, attributes, tags, selections, operations, analysis |
 
