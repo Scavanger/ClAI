@@ -6,7 +6,7 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 ![A stone well with a wooden roof, rendered by ClAI](Doc/images/well.png)
 
-> **Status:** early development. Agents can build models from basic shapes, edit them with tools such as bevel, extrude and loop cut, look at them and export them. A preview window, booleans, UVs and textures follow.
+> **Status:** early development. Agents can build models from basic shapes, edit them with tools such as bevel, extrude and loop cut, look at them and export them. A preview window shows the model while the agent works. Booleans, UVs and textures follow.
 
 ## Goals
 
@@ -24,7 +24,7 @@ claude mcp add --scope user clai -- clai mcp    # registers ClAI in Claude Code
 clai skill --out ~/.claude/skills               # teaches Claude how to use it
 ```
 
-Then ask for a model, for example: *Build a wooden stool with ClAI, show it to me and export it as stool.glb.* The [setup guide](Doc/mcp.md) covers other clients and all options.
+Then ask for a model, for example: *Build a wooden stool with ClAI, show it to me and export it as stool.glb.* Ask the agent to open the preview if you want to watch it work. The [setup guide](Doc/mcp.md) covers other clients, the preview window and all options.
 
 | Tool | Purpose |
 |---|---|
@@ -32,7 +32,7 @@ Then ask for a model, for example: *Build a wooden stool with ClAI, show it to m
 | `view` | Renders one image with one or more labelled views, as clay, wireframe, tags or normals |
 | `inspect` | Lists the objects or measures one of them |
 | `docs` | Explains script functions |
-| `session` | Undo, redo, checkpoints and `.clai` project files |
+| `session` | Undo, redo, checkpoints, `.clai` project files and the preview window |
 
 ## Scripts
 

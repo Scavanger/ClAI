@@ -5,6 +5,9 @@ use crate::session::{Reply, Session};
 use crate::tools;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use clai_io::FileAccess;
+use clai_render::preview::{self, Preview};
+use clai_scene::Scene;
 use clai_script::Settings;
 use rmcp::ServerHandler;
 use rmcp::model::{
@@ -24,6 +27,9 @@ pub struct Options {
     /// Working directory, to which all paths of the agent are relative
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
+    /// Open the preview window at once instead of when the agent asks for it
+    #[arg(long)]
+    preview: bool,
     #[command(flatten)]
     limits: Limits,
 }
@@ -35,9 +41,9 @@ pub struct Server {
 }
 
 impl Server {
-    fn new(settings: Settings) -> Self {
+    fn new(settings: Settings, preview: Option<Preview>) -> Self {
         Self {
-            session: Arc::new(Mutex::new(Session::new(settings))),
+            session: Arc::new(Mutex::new(Session::new(settings, preview))),
         }
     }
 }
@@ -109,12 +115,39 @@ pub fn run(options: &Options) -> ExitCode {
 
 fn serve(options: &Options) -> Result<(), String> {
     let settings = options.limits.settings(&directory(options)?)?;
+    // Several servers may run at the same time
+    let directory = settings.files.as_ref().map(FileAccess::base);
+    let directory = directory
+        .as_deref()
+        .map(Path::new)
+        .and_then(Path::file_name);
+    let directory = directory.unwrap_or_default().to_string_lossy();
+    let window = preview::Options {
+        title: format!("ClAI - {directory}"),
+        // The user is probably typing
+        takes_focus: false,
+    };
+    preview::run(&window, |preview| {
+        if options.preview
+            && let Err(error) = preview.open(&Scene::new())
+        {
+            // The agent can work without it
+            eprintln!("cannot open the preview window: {error}");
+        }
+        communicate(settings, preview)
+    })
+}
+
+fn communicate(settings: Settings, preview: Preview) -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
     let result = runtime.block_on(async {
-        let server = rmcp::serve_server(Server::new(settings), rmcp::transport::stdio());
+        let server = rmcp::serve_server(
+            Server::new(settings, Some(preview)),
+            rmcp::transport::stdio(),
+        );
         let running = server.await.map_err(|error| error.to_string())?;
         running.waiting().await.map_err(|error| error.to_string())?;
         Ok(())
@@ -165,7 +198,7 @@ async fn handshake() -> Result<String, String> {
 
     let (client, server) = tokio::io::duplex(64 * 1024);
     let serving = tokio::spawn(rmcp::serve_server(
-        Server::new(Settings::default()),
+        Server::new(Settings::default(), None),
         tokio::io::split(server),
     ));
     let (reader, mut writer) = tokio::io::split(client);
