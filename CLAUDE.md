@@ -63,4 +63,4 @@ Design decisions that span several crates:
 - **Conventions:** right-handed, Y up, +Z front, metres, `f64` positions in the kernel. Conversion happens in `clai-io`.
 - **Animation comes later.** Keep node transforms as translation, rotation and scale, and keep attribute layers generic enough for joints and weights.
 
-Dependencies must have a permissive license compatible with `MIT OR Apache-2.0`.
+Dependencies must have a permissive license compatible with `MIT OR Apache-2.0`. CI checks this with `cargo-deny` and `deny.toml`.
