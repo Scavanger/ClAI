@@ -43,6 +43,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Cloning a scene is cheap because meshes are shared until one of the clones edits them. Transactions, undo and copies of objects all rely on this.
 - Node ids are never reused, so a script that keeps an object it has deleted gets an error instead of another object.
 - A node cannot be skewed, because translation, rotation and scale cannot express that. Operations that would need it return an error.
+- `History` keeps earlier scenes for undo and named checkpoints. It forgets the oldest steps after 100 steps or when their meshes need more than 1 GB. `new`, `open` and `restore` are steps too, so none of them can lose work.
 
 ## Scripts
 
@@ -74,3 +75,10 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Importers fill a `Surface` with polygons and corner data, which builds the mesh, reports repairs and drops normals that ClAI would calculate anyway.
 - OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and shared meshes. Its importer joins points at the same place, because glTF stores a point once per normal.
 - Files can contain anything. Importers check every index, and a property test feeds them damaged files.
+
+A project (`.clai`) keeps a scene without loss. It is a ZIP archive:
+
+- `scene.json` has the format version, the nodes with parent, transform and mesh, and for each mesh the element counts, tags and attribute layers.
+- `meshes/<n>.bin` has the numbers of one mesh, little-endian and without gaps: points (`f64`), corners per face, point of each corner, tag combination of each vertex, edge and face, then the layers.
+- Meshes are stored as polygons and not as half-edges, see `Parts` in `clai-mesh`. The format therefore does not depend on the kernel. Edges have no entry of their own; they are numbered in the order in which the corners reach them.
+- Change `VERSION` in `project.rs` when older versions of ClAI would misread a new file. New optional fields do not need it.

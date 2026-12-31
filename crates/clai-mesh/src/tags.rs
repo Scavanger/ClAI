@@ -3,7 +3,7 @@
 use crate::id::{EdgeId, FaceId, VertId};
 use crate::mesh::Mesh;
 use crate::select::{Element, Selection, SelectionError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Tag names of a mesh and the combinations in use. Elements only store the index of their
 /// combination, so copying all tags of an element is as cheap as copying one number.
@@ -26,6 +26,33 @@ impl Default for TagSets {
 }
 
 impl TagSets {
+    /// `None` if the lists could not come from a mesh.
+    pub(crate) fn from_lists(names: Vec<String>, sets: Vec<Vec<u32>>) -> Option<Self> {
+        let is_valid = |set: &Vec<u32>| {
+            set.is_sorted_by(|a, b| a < b) && set.iter().all(|&n| (n as usize) < names.len())
+        };
+        let lookup: HashMap<Vec<u32>, u32> = sets.iter().cloned().zip(0..).collect();
+        let distinct_names: HashSet<&String> = names.iter().collect();
+        let is_consistent = sets.first().is_some_and(Vec::is_empty)
+            && sets.iter().all(is_valid)
+            && lookup.len() == sets.len()
+            && distinct_names.len() == names.len()
+            && names.iter().all(|name| is_tag_name(name));
+        is_consistent.then_some(Self {
+            names,
+            sets,
+            lookup,
+        })
+    }
+
+    pub(crate) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    pub(crate) fn sets(&self) -> &[Vec<u32>] {
+        &self.sets
+    }
+
     fn name(&mut self, name: &str) -> u32 {
         let index = self.names.iter().position(|n| n == name);
         index.unwrap_or_else(|| {
@@ -68,6 +95,10 @@ fn is_name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '-' | '.')
 }
 
+fn is_tag_name(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(is_name_char)
+}
+
 /// Turns any text into a valid tag name, for names that come from files.
 pub fn to_tag_name(text: &str) -> Option<String> {
     let name: String = text
@@ -88,7 +119,7 @@ impl Mesh {
     }
 
     fn change_tag(&mut self, selection: &Selection, tag: &str, add: bool) -> Result<(), TagError> {
-        if tag.is_empty() || !tag.chars().all(is_name_char) {
+        if !is_tag_name(tag) {
             return Err(TagError::InvalidName(tag.to_owned()));
         }
         selection.check_mesh(self)?;

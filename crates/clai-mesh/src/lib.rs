@@ -6,6 +6,7 @@ mod geometry;
 mod id;
 mod mesh;
 mod normals;
+mod parts;
 pub mod primitives;
 mod select;
 mod tags;
@@ -18,6 +19,7 @@ pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};
 pub use normals::SMOOTH_ANGLE;
+pub use parts::{Parts, PartsError};
 pub use select::{Element, Measurement, Selection, SelectionError};
 pub use tags::{QueryError, TagError, TagQuery, matches_pattern, to_tag_name};
 
