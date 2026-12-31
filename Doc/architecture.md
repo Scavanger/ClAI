@@ -53,6 +53,17 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.
 
+## Images
+
+`clai-render` draws a scene into an image in main memory, without a window.
+
+- One image shows one or more views. The six sides have no perspective and share one scale, so sizes can be compared. All other angles have perspective.
+- The camera moves as close as the content allows, and the shape of the image follows the shape of the content. Empty space in an image costs tokens but shows nothing.
+- Back sides of faces are red in every mode, which makes flipped faces visible.
+- Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
+- Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.
+- Tests compare images with `crates/clai-render/tests/images`. Adapters differ slightly, so a small share of the pixels may be different. After a wanted change, run `UPDATE_IMAGES=1 cargo test -p clai-render` and look at the new images.
+
 ## Files
 
 `clai-io` turns objects into bytes and back. It does not open files itself, apart from `FileAccess`, which decides whether a script may use a path.

@@ -1,0 +1,234 @@
+//! Compares rendered images with the reference images in `tests/images`.
+//!
+//! Every graphics adapter draws a little differently, so small differences are allowed.
+//! Images that differ too much are written to `target/render-tests`. Run the tests with
+//! `UPDATE_IMAGES=1` to replace the reference images, and look at them afterwards.
+
+use clai_mesh::glam::{DQuat, DVec2, DVec3, dvec3};
+use clai_mesh::{Element, Mesh, primitives};
+use clai_render::{Image, Mode, RenderError, Renderer, Shot, Target, View};
+use clai_scene::{NodeId, Scene, Transform};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+static RENDERER: LazyLock<Renderer> = LazyLock::new(|| Renderer::new().unwrap());
+
+fn add(scene: &mut Scene, name: &str, mesh: Mesh, at: DVec3) -> NodeId {
+    let id = scene.add(name, Some(Arc::new(mesh))).unwrap();
+    let transform = Transform {
+        translation: at,
+        ..Transform::IDENTITY
+    };
+    scene.set_transform(id, transform).unwrap();
+    id
+}
+
+/// A box with a cylinder on top and a sphere next to it.
+fn shapes() -> Scene {
+    let mut scene = Scene::new();
+    let block = primitives::cuboid(dvec3(1.0, 0.6, 0.6), [1; 3]).unwrap();
+    add(&mut scene, "block", block, dvec3(0.0, 0.3, 0.0));
+    let post = primitives::cylinder(0.12, 0.5, 24, 1, true).unwrap();
+    add(&mut scene, "post", post, dvec3(-0.3, 0.85, 0.0));
+    let ball = primitives::sphere(0.2, 24, 12).unwrap();
+    add(&mut scene, "ball", ball, dvec3(0.75, 0.2, 0.25));
+    scene
+}
+
+fn shot(views: &[View], mode: Mode) -> Shot {
+    Shot {
+        views: views.to_vec(),
+        mode,
+        size: 256,
+        ..Shot::default()
+    }
+}
+
+fn read_png(path: &Path) -> Option<Image> {
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut rgb).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgb);
+    Some(Image {
+        width: info.width,
+        height: info.height,
+        pixels: rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
+            .collect(),
+    })
+}
+
+/// Largest share of pixels that may look different. Edges fall between other pixels on
+/// other adapters.
+const MAX_DIFFERENT: f64 = 0.01;
+/// Difference of a colour value from which on a pixel counts as different.
+const TOLERANCE: u8 = 24;
+
+fn compare(name: &str, image: &Image) {
+    let file = format!("{name}.png");
+    let expected_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images");
+    let expected_path = expected_path.join(&file);
+    if std::env::var_os("UPDATE_IMAGES").is_some() {
+        std::fs::write(&expected_path, image.to_png().unwrap()).unwrap();
+        return;
+    }
+    let expected = read_png(&expected_path);
+    let problem = match &expected {
+        None => "there is no reference image".to_owned(),
+        Some(e) if (e.width, e.height) != (image.width, image.height) => format!(
+            "the size is {}x{} instead of {}x{}",
+            image.width, image.height, e.width, e.height
+        ),
+        Some(expected) => {
+            let pairs = expected.pixels.chunks(4).zip(image.pixels.chunks(4));
+            let is_different = |(a, b): &(&[u8], &[u8])| {
+                let mut channels = a[..3].iter().zip(&b[..3]);
+                channels.any(|(a, b)| a.abs_diff(*b) > TOLERANCE)
+            };
+            let count = pairs.filter(is_different).count();
+            let share = count as f64 / f64::from(image.width * image.height);
+            if share <= MAX_DIFFERENT {
+                return;
+            }
+            format!("{:.1} % of the pixels are different", 100.0 * share)
+        }
+    };
+    let directory: PathBuf = [env!("CARGO_MANIFEST_DIR"), "../../target/render-tests"]
+        .iter()
+        .collect();
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join(&file), image.to_png().unwrap()).unwrap();
+    if expected.is_some() {
+        let copy = directory.join(format!("{name}-expected.png"));
+        std::fs::copy(&expected_path, copy).unwrap();
+    }
+    let adapter = RENDERER.description();
+    panic!("{name} on {adapter}: {problem}, see target/render-tests");
+}
+
+fn check(name: &str, scene: &Scene, shot: &Shot) {
+    compare(name, &RENDERER.render(scene, shot).unwrap());
+}
+
+#[test]
+fn clay() {
+    check("clay", &shapes(), &shot(&[View::PERSPECTIVE], Mode::Clay));
+}
+
+#[test]
+fn wire() {
+    check("wire", &shapes(), &shot(&[View::PERSPECTIVE], Mode::Wire));
+}
+
+#[test]
+fn mirrored_and_turned_objects_show_their_outside() {
+    let mut scene = Scene::new();
+    let block = primitives::cuboid(DVec3::ONE, [1; 3]).unwrap();
+    let id = add(&mut scene, "block", block, DVec3::ZERO);
+    let plain = RENDERER.render(&scene, &Shot::default()).unwrap();
+    let transform = Transform {
+        scale: dvec3(-1.0, 1.0, 1.0),
+        rotation: DQuat::from_rotation_y(std::f64::consts::PI),
+        ..Transform::IDENTITY
+    };
+    scene.set_transform(id, transform).unwrap();
+    let mirrored = RENDERER.render(&scene, &Shot::default()).unwrap();
+    let middle = |image: &Image| image.pixel(image.width / 2, image.height / 2);
+    assert_eq!(middle(&plain), middle(&mirrored));
+}
+
+#[test]
+fn back_sides_are_red() {
+    let mut scene = Scene::new();
+    let sheet = primitives::grid(DVec2::ONE, [1; 2]).unwrap();
+    add(&mut scene, "sheet", sheet, DVec3::ZERO);
+    let middle = |view| {
+        let image = RENDERER.render(&scene, &shot(&[view], Mode::Clay)).unwrap();
+        image.pixel(image.width / 2, image.height / 2)
+    };
+    let [r, g, b] = middle(View::Bottom);
+    assert!(r > 2 * g && r > 2 * b, "{r} {g} {b}");
+    let [r, g, _] = middle(View::Top);
+    assert!(r < 2 * g, "{r} {g}");
+}
+
+#[test]
+fn focus_fills_the_image() {
+    let scene = shapes();
+    let ball = scene.find("ball").unwrap();
+    let close = Shot {
+        focus: vec![Target {
+            object: ball,
+            selection: None,
+        }],
+        ..shot(&[View::Front], Mode::Clay)
+    };
+    let image = RENDERER.render(&scene, &close).unwrap();
+    // The ball has the width of the image without the margin
+    let y = image.height / 2;
+    let background = image.pixel(0, 2);
+    assert_eq!(image.pixel(image.width - 3, y), background);
+    assert_ne!(image.pixel(image.width - image.width / 14, y), background);
+
+    let block = scene.find("block").unwrap();
+    let mesh = scene.mesh(block).unwrap();
+    let front = mesh.select(Element::Face, &"front".parse().unwrap());
+    let part = Shot {
+        focus: vec![Target {
+            object: block,
+            selection: Some(front),
+        }],
+        ..shot(&[View::Front], Mode::Clay)
+    };
+    let image = RENDERER.render(&scene, &part).unwrap();
+    let aspect = f64::from(image.width) / f64::from(image.height);
+    assert!((aspect - 1.0 / 0.6).abs() < 0.02, "{aspect}");
+}
+
+#[test]
+fn problems_are_reported() {
+    let render = |scene: &Scene, shot: &Shot| RENDERER.render(scene, shot).unwrap_err();
+    let empty = render(&Scene::new(), &Shot::default());
+    assert!(matches!(empty, RenderError::Empty));
+    let mut scene = Scene::new();
+    scene.add("group", None).unwrap();
+    assert!(matches!(
+        render(&scene, &Shot::default()),
+        RenderError::Empty
+    ));
+
+    let mut shot = Shot {
+        size: 4000,
+        ..Shot::default()
+    };
+    let scene = shapes();
+    assert_eq!(
+        render(&scene, &shot).to_string(),
+        "the size must be from 64 to 2048"
+    );
+    shot.size = 64;
+    shot.views.clear();
+    assert!(matches!(render(&scene, &shot), RenderError::Views));
+    let shot = Shot {
+        objects: Some(Vec::new()),
+        ..Shot::default()
+    };
+    assert!(matches!(render(&scene, &shot), RenderError::Empty));
+}
+
+#[test]
+fn extreme_sizes_can_be_drawn() {
+    for scale in [1e-4, 1e5] {
+        let mut scene = Scene::new();
+        let block = primitives::cuboid(DVec3::splat(scale), [1; 3]).unwrap();
+        // Far away from the origin single precision would not be enough
+        add(&mut scene, "block", block, DVec3::splat(3e3 * scale));
+        let image = RENDERER.render(&scene, &Shot::default()).unwrap();
+        let middle = image.pixel(image.width / 2, image.height / 2);
+        assert_ne!(middle, image.pixel(0, 0), "{scale}");
+    }
+}

@@ -1,46 +1,55 @@
 //! Access to a graphics adapter without a window.
 
+use wgpu::{RequestAdapterError, RequestDeviceError};
+
 /// Error while opening or using a graphics adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum GpuError {
     #[error("no graphics adapter found (on Linux, install a Vulkan driver such as Mesa): {0}")]
-    NoAdapter(wgpu::RequestAdapterError),
+    NoAdapter(RequestAdapterError),
     #[error("the graphics adapter could not be opened: {0}")]
-    NoDevice(#[from] wgpu::RequestDeviceError),
+    NoDevice(RequestDeviceError),
+    #[error("drawing on the graphics adapter failed: {0}")]
+    Draw(wgpu::Error),
     #[error("reading an image back from the graphics adapter failed: {0}")]
     Readback(String),
 }
 
 /// An open graphics device for offscreen work.
 pub struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     info: wgpu::AdapterInfo,
 }
 
 impl Gpu {
-    /// Opens the default adapter, or a software adapter if there is no other.
+    /// Opens the default adapter, or a software adapter if that does not work.
     pub fn headless() -> Result<Self, GpuError> {
         pollster::block_on(async {
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
             );
-            let adapter = match instance.request_adapter(&Default::default()).await {
-                Ok(adapter) => adapter,
-                Err(_) => instance
-                    .request_adapter(&wgpu::RequestAdapterOptions {
-                        force_fallback_adapter: true,
-                        ..Default::default()
-                    })
-                    .await
-                    .map_err(GpuError::NoAdapter)?,
-            };
-            let (device, queue) = adapter.request_device(&Default::default()).await?;
-            Ok(Self {
-                device,
-                queue,
-                info: adapter.get_info(),
-            })
+            match Self::open(&instance, false).await {
+                Ok(gpu) => Ok(gpu),
+                // The first error says more about the problem
+                Err(error) => Self::open(&instance, true).await.map_err(|_| error),
+            }
+        })
+    }
+
+    async fn open(instance: &wgpu::Instance, software: bool) -> Result<Self, GpuError> {
+        let options = wgpu::RequestAdapterOptions {
+            force_fallback_adapter: software,
+            ..Default::default()
+        };
+        let adapter = instance.request_adapter(&options).await;
+        let adapter = adapter.map_err(GpuError::NoAdapter)?;
+        let opened = adapter.request_device(&Default::default()).await;
+        let (device, queue) = opened.map_err(GpuError::NoDevice)?;
+        Ok(Self {
+            device,
+            queue,
+            info: adapter.get_info(),
         })
     }
 
@@ -49,61 +58,55 @@ impl Gpu {
         format!("{} ({})", self.info.name, self.info.backend)
     }
 
-    /// Fills a small offscreen image with one colour and returns its first pixel.
-    pub fn render_solid(&self, color: wgpu::Color) -> Result<[u8; 4], GpuError> {
-        const SIZE: u32 = 4;
-        const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let extent = wgpu::Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: 1,
-        };
+    /// Runs code that uses the device and returns errors that wgpu would otherwise answer
+    /// with a panic, for example when the memory is used up.
+    pub(crate) fn checked<T>(&self, work: impl FnOnce() -> T) -> Result<T, GpuError> {
+        use wgpu::ErrorFilter::{Internal, OutOfMemory, Validation};
 
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("solid"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("solid readback"),
-            size: u64::from(ROW * SIZE),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let scopes = [Validation, OutOfMemory, Internal].map(|f| self.device.push_error_scope(f));
+        let result = work();
+        let mut first = None;
+        // Scopes have to be closed in reverse order
+        for scope in scopes.into_iter().rev() {
+            first = first.or(pollster::block_on(scope.pop()));
+        }
+        match first {
+            Some(error) => Err(GpuError::Draw(error)),
+            None => Ok(result),
+        }
+    }
 
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("solid"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(color),
-                    store: wgpu::StoreOp::Store,
+    /// Copies a texture with four bytes per pixel to the main memory after running the
+    /// other commands of the encoder.
+    pub(crate) fn read_back(
+        &self,
+        mut encoder: wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+    ) -> Result<Vec<u8>, GpuError> {
+        let row = texture.width() * 4;
+        let padded_row = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.checked(|| {
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readback"),
+                size: u64::from(padded_row) * u64::from(texture.height()),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded_row),
+                        rows_per_image: None,
+                    },
                 },
-            })],
-            ..Default::default()
-        }));
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(ROW),
-                    rows_per_image: None,
-                },
-            },
-            extent,
-        );
-        self.queue.submit([encoder.finish()]);
+                texture.size(),
+            );
+            self.queue.submit([encoder.finish()]);
+            buffer
+        })?;
 
         let (sender, receiver) = std::sync::mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
@@ -119,6 +122,7 @@ impl Gpu {
             .map_err(|e| readback(&e))?
             .map_err(|e| readback(&e))?;
         let data = buffer.get_mapped_range(..).map_err(|e| readback(&e))?;
-        Ok([data[0], data[1], data[2], data[3]])
+        let rows = data.chunks_exact(padded_row as usize);
+        Ok(rows.flat_map(|r| &r[..row as usize]).copied().collect())
     }
 }

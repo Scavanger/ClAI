@@ -1,26 +1,109 @@
 //! Renderer for headless images and the preview window.
 
-pub mod gpu;
+mod camera;
+mod gpu;
+mod image;
+mod model;
+mod renderer;
 
+pub use camera::{UnknownView, View};
 pub use gpu::{Gpu, GpuError};
+pub use image::Image;
+pub use renderer::Renderer;
+
+use clai_mesh::{Mesh, Selection, SelectionError, glam::DVec3, primitives};
+use clai_scene::{NodeId, Scene, SceneError};
+use std::ops::RangeInclusive;
+use std::sync::Arc;
+
+/// How surfaces are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Shaded in one colour, with lines at sharp edges.
+    #[default]
+    Clay,
+    /// All edges.
+    Wire,
+}
+
+/// Something that should fill the image.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub object: NodeId,
+    /// A part of its mesh. Without it, the object and everything below it.
+    pub selection: Option<Selection>,
+}
+
+/// What an image shows.
+#[derive(Clone, Debug)]
+pub struct Shot {
+    /// One image contains all of them side by side.
+    pub views: Vec<View>,
+    pub mode: Mode,
+    /// The objects to draw, all if `None`.
+    pub objects: Option<Vec<NodeId>>,
+    /// Fills the image, everything if empty.
+    pub focus: Vec<Target>,
+    /// The image has about `size` x `size` pixels. Its shape follows the content.
+    pub size: u32,
+}
+
+impl Shot {
+    pub const SIZES: RangeInclusive<u32> = 64..=2048;
+    pub const MAX_VIEWS: usize = 9;
+}
+
+impl Default for Shot {
+    fn default() -> Self {
+        Self {
+            views: vec![View::PERSPECTIVE],
+            mode: Mode::default(),
+            objects: None,
+            focus: Vec::new(),
+            size: 800,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error("there is nothing to show, no object has faces")]
+    Empty,
+    #[error("the size must be from {} to {}", Shot::SIZES.start(), Shot::SIZES.end())]
+    Size,
+    #[error("an image can show 1 to {} views", Shot::MAX_VIEWS)]
+    Views,
+    #[error(transparent)]
+    Scene(#[from] SceneError),
+    #[error(transparent)]
+    Selection(#[from] SelectionError),
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+}
 
 /// Renders a small image without a window. Used by `clai doctor`.
 pub fn self_check() -> Result<String, String> {
-    let gpu = Gpu::headless().map_err(|e| e.to_string())?;
-    let pixel = gpu
-        .render_solid(wgpu::Color {
-            r: 1.0,
-            g: 0.0,
-            b: 0.0,
-            a: 1.0,
-        })
-        .map_err(|e| e.to_string())?;
-    if pixel == [255, 0, 0, 255] {
-        Ok(gpu.description())
-    } else {
-        Err(format!(
-            "{} rendered {pixel:?} instead of red",
-            gpu.description()
-        ))
+    let cube: Mesh = primitives::cuboid(DVec3::ONE, [1; 3]).map_err(|e| e.to_string())?;
+    let mut scene = Scene::new();
+    let added = scene.add("cube", Some(Arc::new(cube)));
+    added.map_err(|e| e.to_string())?;
+    let renderer = Renderer::new().map_err(|e| e.to_string())?;
+    let shot = Shot {
+        size: 64,
+        ..Shot::default()
+    };
+    let image = renderer.render(&scene, &shot);
+    let image = image.map_err(|e| format!("{}: {e}", renderer.description()))?;
+    if image.pixel(0, 0) == image.pixel(image.width / 2, image.height / 2) {
+        return Err(format!("{} drew nothing", renderer.description()));
+    }
+    Ok(renderer.description())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn self_check_passes() {
+        super::self_check().unwrap();
     }
 }

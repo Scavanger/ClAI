@@ -27,6 +27,7 @@ glam = { version = "0.34", default-features = false, features = ["std", "f64"] }
 gltf = { version = "1.4", default-features = false, features = ["names"] }
 manifold3d = { version = "0.5.1", default-features = false }
 mlua = { version = "0.12", features = ["luau"] }
+png = "0.18"
 pollster = "1"
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }

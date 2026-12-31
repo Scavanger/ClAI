@@ -15,6 +15,7 @@ workspace = true
 clai-mesh.workspace = true
 clai-scene.workspace = true
 clai-texture.workspace = true
+png.workspace = true
 pollster.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
