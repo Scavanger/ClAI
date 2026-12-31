@@ -433,6 +433,59 @@ fn edges_and_vertices_can_be_bevelled() {
 }
 
 #[test]
+fn parts_can_be_moved_and_objects_deformed() {
+    let printed = output(
+        r#"
+        -- Selections move in the scene, also if the object is turned and scaled
+        local crate = box("crate", {1, 1, 1, at = {5, 0, 0}}):rotate({0, 0, 90}):scale(2)
+        local up = crate:faces("right")
+        print(up:center(), up:move({0, 1, 0}):center(), crate:bounds().size)
+        print(up:scale(0.5):size(), up:scale({1, 1, 0}, {5, 0, -1}):bounds())
+        local lid = box("lid", 1):faces("top")
+        print(lid:rotate({0, 0, 90}, {0.5, 0.5, 0}):center())
+        local hill = grid("hill", {4, 4, seg = 4}):verts({near = {0, 0, 0}})
+        hill:move({0, 1, 0}, {falloff = 2})
+        print(get("hill"):verts({y = {0.4, 0.6}}), get("hill"):bounds().size.y)
+
+        local pipe = cylinder("pipe", {r = 0.1, h = 3, seg = 8, hseg = 30}):rotate({90, 0, 0})
+        print(pipe:bend(180):faces("top"):normal(), pipe:faces("bottom"):center())
+        -- The length counts, not the scale of the object
+        local arch = box("arch", {0.1, 1, 0.1, seg = {1, 32, 1}}):scale(1, math.pi, 1)
+        arch:bend(180, {toward = {0, 0, 1}})
+        print(arch:faces("top"):center() - arch:faces("bottom"):center())
+        local bar = box("bar", {1, 0.2, 0.2, seg = {10, 1, 1}}):twist(90, {axis = "x"})
+        print(bar:faces("right"):edges():count(), bar:stats().closed)
+        print(box("leg", 1):taper(0.5, {range = {0.5, 1}}):faces("top"):size())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{5, 1, 0} {5, 2, 0} {2, 3, 2}",
+            "1 {center={5, 2, -1}, max={5.5, 2, -1}, min={4.5, 2, -1}, size={1, 0, 0}}",
+            "{0.5, 0, 0}",
+            "4 vertices of hill 1",
+            "{0, 0, -1} {0, 0, -1.5}",
+            "{0, 0, 2}",
+            "4 true",
+            "0.25",
+        ]
+    );
+    let report = try_run(&mut Scene::new(), r#"box("a", 1):bend(45)"#).unwrap();
+    assert_eq!(
+        report.warnings,
+        [
+            "bend: a has no edges between both ends and stays angular, add some with seg, hseg or \
+          loop_cut first"
+        ]
+    );
+    assert_eq!(
+        failure(r#"box("a", 1):bend(45, {toward = {0, 1, 0}})"#),
+        "test.luau:1: bend: the object cannot bend in the direction of its axis"
+    );
+}
+
+#[test]
 fn faces_can_be_divided() {
     let printed = output(
         r#"
@@ -626,7 +679,7 @@ fn errors_explain_what_to_do() {
         ),
         (
             "box('a', 1):explode(1)",
-            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, bend, twist, taper",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -837,6 +890,8 @@ fn docs_find_topics_and_functions() {
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));
+    let help = docs::lookup("selection:rotate()").unwrap();
+    assert!(help.starts_with("selection:rotate(degrees, [around], {falloff=0}) -> selection\n"));
     // Objects and selections both have it
     assert_eq!(
         docs::lookup("faces").unwrap().matches("Example:").count(),

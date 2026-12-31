@@ -1181,7 +1181,7 @@ Cuts the mesh open along edges, or separates faces from the others, without movi
 
 ```lua
 local chest = box("chest", 1)
-print(chest:faces("top"):split(), chest:stats().closed)
+chest:faces("top"):split():move({0, 0.2, 0})
 ```
 
 ### triangulate
@@ -1211,6 +1211,123 @@ Joins pairs of triangles with the same tags to quads, for example after an impor
 ```lua
 local crate = box("crate", 1)
 crate:faces():triangulate():to_quads()
+```
+
+### move
+
+```
+selection:move(by, {falloff=0}) -> selection
+```
+
+Moves the selected part. The faces around it stretch, use extrude to add new ones.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `by` | {x, y, z} | required | distance along each axis of the scene |
+| `falloff` | number | `0` | distance up to which vertices nearby follow, less the farther away they are |
+
+```lua
+local roof = box("roof", {4, 1, 6, seg = {2, 1, 1}})
+roof:edges({near = {0, 0.5, 0}}):move({0, 1.5, 0})
+local ground = grid("ground", {10, 10, seg = 40})
+ground:verts({near = {2, 0, 1}}):move({0, 1, 0}, {falloff = 3})
+```
+
+### rotate
+
+```
+selection:rotate(degrees, [around], {falloff=0}) -> selection
+```
+
+Turns the selected part around the axes of the scene.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `degrees` | {x, y, z} | required | degrees around X, then Y, then Z |
+| `around` | {x, y, z} |  | fixed point in the scene, the centre of the selection if missing |
+| `falloff` | number | `0` | distance up to which vertices nearby follow, less the farther away they are |
+
+```lua
+local chest = box("chest", 1)
+chest:faces("top"):rotate({0, 0, 10})
+```
+
+### scale
+
+```
+selection:scale(factor, [around], {falloff=0}) -> selection
+```
+
+Scales the selected part along the axes of the scene. A factor of 0 makes it flat.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `factor` | {x, y, z} or number | required | factor for each axis or for all |
+| `around` | {x, y, z} |  | fixed point in the scene, the centre of the selection if missing |
+| `falloff` | number | `0` | distance up to which vertices nearby follow, less the farther away they are |
+
+```lua
+local vase = cylinder("vase", {r = 0.1, h = 0.4, seg = 24, hseg = 8})
+vase:edges({y = {0.09, 0.11}}):scale({0.5, 1, 0.5}, {falloff = 0.15})
+local rock = sphere("rock", {r = 0.5, at = {1, 0, 0}})
+rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})
+```
+
+### bend
+
+```
+object:bend(degrees, {[toward], axis="y", [range]}) -> object
+```
+
+Bends the object along one of its own axes. The lower end stays where it is. It needs enough edges across to become round.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `degrees` | number | required | angle between both ends |
+| `toward` | {x, y, z} |  | own direction to which the upper end goes, +X if missing, +Y for the axis x |
+| `axis` | "x" or "y" or "z" | `"y"` | own axis from the lower to the upper end |
+| `range` | {from, to} |  | part of the length that changes its shape, {0, 1} if missing |
+
+```lua
+local pipe = cylinder("pipe", {r = 0.05, h = 1, seg = 16, hseg = 12})
+pipe:bend(90)
+box("arch", {0.2, 3, 0.4, seg = {1, 24, 1}}):bend(180, {toward = {0, 0, 1}})
+```
+
+### twist
+
+```
+object:twist(degrees, {axis="y", [range]}) -> object
+```
+
+Turns the upper end of the object around one of its own axes. It needs enough edges across to become round.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `degrees` | number | required | angle between both ends |
+| `axis` | "x" or "y" or "z" | `"y"` | own axis from the lower to the upper end |
+| `range` | {from, to} |  | part of the length that changes its shape, {0, 1} if missing |
+
+```lua
+box("bar", {0.05, 1, 0.05, seg = {1, 30, 1}}):twist(360, {range = {0.2, 0.8}})
+```
+
+### taper
+
+```
+object:taper(factor, {axis="y", [range]}) -> object
+```
+
+Makes the object thinner or thicker towards the upper end of one of its own axes.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `factor` | number | required | size of the upper end compared with now |
+| `axis` | "x" or "y" or "z" | `"y"` | own axis from the lower to the upper end |
+| `range` | {from, to} |  | part of the length that changes its shape, {0, 1} if missing |
+
+```lua
+box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)
 ```
 
 ## files

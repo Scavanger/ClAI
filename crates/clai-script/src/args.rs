@@ -42,10 +42,14 @@ pub fn read(func: &Func, values: &[Value], scene: &Scene) -> Result<Args, Fail> 
 
 /// Whether an optional value was left out before the options, as in `edges({sharp = 30})`.
 fn options_follow(func: &Func, param: &Param, rest: &[Value]) -> bool {
-    !func.options.groups.is_empty()
-        && param.default != Default::Required
-        && !param.kind.takes_table()
-        && matches!(rest, [Value::Table(_)])
+    let [Value::Table(table)] = rest else {
+        return false;
+    };
+    if func.options.groups.is_empty() || param.default == Default::Required {
+        return false;
+    }
+    let is_option = |option: &Param| table.contains_key(option.name).unwrap_or(false);
+    !param.kind.takes_table() || (table.raw_len() == 0 && func.options.iter().any(is_option))
 }
 
 /// Three separate numbers where a vector is expected, as in `move(0, 1, 0)`.

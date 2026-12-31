@@ -1,10 +1,13 @@
 //! Functions that change the shape of the selected part of a mesh.
 
+use super::shapes::rotation;
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::format::number;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
-use clai_mesh::glam::DVec3;
-use clai_mesh::{Bevel, Direction, EditError, Element, Keep, Mesh, Path, Raised, Selection};
+use clai_mesh::glam::{DAffine3, DVec2, DVec3};
+use clai_mesh::{
+    Bevel, Deform, Direction, EditError, Element, Keep, Mesh, Motion, Path, Raised, Selection,
+};
 use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
@@ -17,6 +20,36 @@ pub const TOPIC: Topic = Topic {
 const PLANE: &[Param] = &[
     Param::required("point", Kind::Vec3, "any point on the plane"),
     Param::required("normal", Kind::Vec3, "direction perpendicular to it"),
+];
+
+const AROUND: Param = Param::optional(
+    "around",
+    Kind::Vec3,
+    "fixed point in the scene, the centre of the selection if missing",
+);
+
+const FALLOFF: Options = Options {
+    list: None,
+    groups: &[&[Param::with(
+        "falloff",
+        Kind::Num,
+        Default::Num(0.0),
+        "distance up to which vertices nearby follow, less the farther away they are",
+    )]],
+};
+
+const ALONG: &[Param] = &[
+    Param::with(
+        "axis",
+        Kind::Choice(&["x", "y", "z"]),
+        Default::Text("y"),
+        "own axis from the lower to the upper end",
+    ),
+    Param::optional(
+        "range",
+        Kind::Range,
+        "part of the length that changes its shape, {0, 1} if missing",
+    ),
 ];
 
 /// More would be a mistake in the script.
@@ -397,7 +430,7 @@ top:inset(0.02):extrude(-0.1)"#,
         doc: "Cuts the mesh open along edges, or separates faces from the others, without moving \
               anything. Returns the same selection.",
         example: r#"local chest = box("chest", 1)
-print(chest:faces("top"):split(), chest:stats().closed)"#,
+chest:faces("top"):split():move({0, 0.2, 0})"#,
         run: |call| {
             select(call, |mesh, selection| {
                 mesh.split(selection)?;
@@ -435,6 +468,137 @@ crate:faces():triangulate():to_quads()"#,
             select(call, |mesh, faces| mesh.join_triangles(faces, angle))
         },
     },
+    Func {
+        on: On::Selection,
+        name: "move",
+        params: &[Param::required(
+            "by",
+            Kind::Vec3,
+            "distance along each axis of the scene",
+        )],
+        options: FALLOFF,
+        returns: "selection",
+        doc: "Moves the selected part. The faces around it stretch, use extrude to add new ones.",
+        example: r#"local roof = box("roof", {4, 1, 6, seg = {2, 1, 1}})
+roof:edges({near = {0, 0.5, 0}}):move({0, 1.5, 0})
+local ground = grid("ground", {10, 10, seg = 40})
+ground:verts({near = {2, 0, 1}}):move({0, 1, 0}, {falloff = 3})"#,
+        run: |call| {
+            let by = call.args.get("by")?;
+            move_by(call, |_| Motion::Move(by))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "rotate",
+        params: &[
+            Param::required("degrees", Kind::Vec3, "degrees around X, then Y, then Z"),
+            AROUND,
+        ],
+        options: FALLOFF,
+        returns: "selection",
+        doc: "Turns the selected part around the axes of the scene.",
+        example: r#"local chest = box("chest", 1)
+chest:faces("top"):rotate({0, 0, 10})"#,
+        run: |call| {
+            let turn = rotation(call.args.get("degrees")?);
+            move_by(call, |around| Motion::Rotate { turn, around })
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "scale",
+        params: &[
+            Param::required("factor", Kind::Size3, "factor for each axis or for all"),
+            AROUND,
+        ],
+        options: FALLOFF,
+        returns: "selection",
+        doc: "Scales the selected part along the axes of the scene. A factor of 0 makes it flat.",
+        example: r#"local vase = cylinder("vase", {r = 0.1, h = 0.4, seg = 24, hseg = 8})
+vase:edges({y = {0.09, 0.11}}):scale({0.5, 1, 0.5}, {falloff = 0.15})
+local rock = sphere("rock", {r = 0.5, at = {1, 0, 0}})
+rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})"#,
+        run: |call| {
+            let factor = call.args.get("factor")?;
+            move_by(call, |around| Motion::Scale { factor, around })
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "bend",
+        params: &[Param::required(
+            "degrees",
+            Kind::Num,
+            "angle between both ends",
+        )],
+        options: Options {
+            list: None,
+            groups: &[
+                &[Param::optional(
+                    "toward",
+                    Kind::Vec3,
+                    "own direction to which the upper end goes, +X if missing, +Y for the axis x",
+                )],
+                ALONG,
+            ],
+        },
+        returns: "object",
+        doc: "Bends the object along one of its own axes. The lower end stays where it is. It \
+              needs enough edges across to become round.",
+        example: r#"local pipe = cylinder("pipe", {r = 0.05, h = 1, seg = 16, hseg = 12})
+pipe:bend(90)
+box("arch", {0.2, 3, 0.4, seg = {1, 24, 1}}):bend(180, {toward = {0, 0, 1}})"#,
+        run: |call| {
+            let angle = call.args.get("degrees")?;
+            let toward = call.args.opt("toward")?;
+            deform(call, "bend", |axis| Deform::Bend {
+                angle,
+                toward: toward.unwrap_or(if axis == DVec3::X { DVec3::Y } else { DVec3::X }),
+            })
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "twist",
+        params: &[Param::required(
+            "degrees",
+            Kind::Num,
+            "angle between both ends",
+        )],
+        options: Options {
+            list: None,
+            groups: &[ALONG],
+        },
+        returns: "object",
+        doc: "Turns the upper end of the object around one of its own axes. It needs enough \
+              edges across to become round.",
+        example: r#"box("bar", {0.05, 1, 0.05, seg = {1, 30, 1}}):twist(360, {range = {0.2, 0.8}})"#,
+        run: |call| {
+            let angle = call.args.get("degrees")?;
+            deform(call, "twist", |_| Deform::Twist(angle))
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "taper",
+        params: &[Param::required(
+            "factor",
+            Kind::Num,
+            "size of the upper end compared with now",
+        )],
+        options: Options {
+            list: None,
+            groups: &[ALONG],
+        },
+        returns: "object",
+        doc: "Makes the object thinner or thicker towards the upper end of one of its own axes.",
+        example: r#"box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)"#,
+        run: |call| {
+            let factor = call.args.get("factor")?;
+            deform(call, "", |_| Deform::Taper(factor))
+        },
+    },
 ];
 
 /// Edits the mesh of the selection in scene coordinates.
@@ -469,4 +633,51 @@ fn raise(
     let parts = [raised.caps, raised.walls];
     let parts = parts.map(|selection| Ret::Selection(Selected { object, selection }));
     Ok(Ret::Several(parts.into()))
+}
+
+/// Moves the selected part. The motion gets the point that stays where it is.
+fn move_by(call: &mut Call, motion: impl FnOnce(DVec3) -> Motion) -> Result<Ret, Fail> {
+    let around = call.args.opt("around");
+    let falloff = call.args.get("falloff")?;
+    select(call, |mesh, selection| {
+        let around = match around {
+            Ok(Some(around)) => around,
+            _ => {
+                let measured = mesh.measure(selection, &DAffine3::IDENTITY)?;
+                measured.map_or(DVec3::ZERO, |measured| measured.center)
+            }
+        };
+        mesh.move_by(selection, motion(around), falloff)?;
+        Ok(selection.clone())
+    })
+}
+
+/// Deforms an object along one of its own axes. The name is for a warning if the object has
+/// too few vertices for a round shape.
+fn deform(call: &mut Call, name: &str, shape: impl FnOnce(DVec3) -> Deform) -> Result<Ret, Fail> {
+    let object = call.object()?;
+    let axis = match call.args.get::<String>("axis")?.as_str() {
+        "x" => DVec3::X,
+        "z" => DVec3::Z,
+        _ => DVec3::Y,
+    };
+    let range = call.args.opt::<DVec2>("range")?;
+    let range = range.map_or([0.0, 1.0], |range| range.to_array());
+    // The own axes, but the size in the scene
+    let world = call.state.scene.world(object)?;
+    let size = world.to_scale_rotation_translation().0;
+    let mesh = call.state.scene.mesh_mut(object)?;
+    let is_round = name.is_empty() || mesh.has_sections(axis);
+    mesh.edit_in(&DAffine3::from_scale(size), |mesh| {
+        mesh.deform(axis, range, shape(axis))
+    })?;
+    if !is_round {
+        let object = call.state.scene.node(object)?.name();
+        let warning = format!(
+            "{name}: {object} has no edges between both ends and stays angular, add some with \
+             seg, hseg or loop_cut first"
+        );
+        call.state.warnings.push(warning);
+    }
+    Ok(Ret::Object(object))
 }

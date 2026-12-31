@@ -20,7 +20,8 @@ mod walk;
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
 pub use edit::{
-    Bevel, Bevelled, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS, Path, PlaneCut, Raised,
+    Bevel, Bevelled, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS, Motion, Path,
+    PlaneCut, Raised,
 };
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;

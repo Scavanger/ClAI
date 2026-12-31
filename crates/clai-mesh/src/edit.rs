@@ -8,6 +8,7 @@
 
 mod bevel;
 mod cut;
+mod deform;
 mod draft;
 mod extrude;
 mod join;
@@ -19,6 +20,7 @@ use glam::DAffine3;
 
 pub use bevel::{Bevel, Bevelled, MAX_BEVEL_SEGMENTS};
 pub use cut::{Keep, PlaneCut};
+pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
 
 /// Why an operation is not possible.
