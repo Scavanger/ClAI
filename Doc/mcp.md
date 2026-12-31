@@ -65,7 +65,7 @@ Ask your agent for something simple:
 
 | Option | Meaning |
 |---|---|
-| `--dir <DIR>` | Working directory. All paths are relative to it. Default: the directory in which the client starts the server. The agent can ask for it with the `status` action of the `session` tool. |
+| `--dir <DIR>` | Working directory. All paths are relative to it. Default: the directory in which the client starts the server; for Claude Code that is the directory in which you started Claude Code. The agent can ask for it with the `status` action of the `session` tool. |
 | `--allow <DIR>` | Another directory the agent may read and write. Can be repeated. |
 | `--time-limit <SECONDS>` | Time after which a script is stopped. Default: 30. |
 
