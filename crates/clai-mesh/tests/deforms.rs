@@ -92,6 +92,7 @@ fn bending_keeps_the_length() {
     let bend = Deform::Bend {
         angle: 90.0,
         toward: DVec3::X,
+        is_centered: false,
     };
     mesh.deform(DVec3::Y, [0.0, 1.0], bend).unwrap();
     counts(&mesh);
@@ -114,6 +115,7 @@ fn bending_keeps_the_length() {
     let bend = Deform::Bend {
         angle: -180.0,
         toward: dvec3(0.0, 5.0, 1.0),
+        is_centered: false,
     };
     mesh.deform(DVec3::Y, [0.5, 0.75], bend).unwrap();
     let end = center(&mesh, &faces(&mesh, "top"));
@@ -124,11 +126,25 @@ fn bending_keeps_the_length() {
     );
     let bottom = center(&mesh, &faces(&mesh, "bottom"));
     assert!(bottom.distance(-DVec3::Y) < 1e-12);
+    // Both ends move by the same amount
+    let mut mesh = rod();
+    let bend = Deform::Bend {
+        angle: 60.0,
+        toward: DVec3::X,
+        is_centered: true,
+    };
+    mesh.deform(DVec3::Y, [0.0, 1.0], bend).unwrap();
+    let ends = ["top", "bottom"].map(|tag| center(&mesh, &faces(&mesh, tag)));
+    let radius = 2.0 / (PI / 3.0);
+    let expected = dvec3(radius * (1.0 - (PI / 6.0).cos()), radius / 2.0, 0.0);
+    assert!(ends[0].distance(expected) < 1e-9, "{}", ends[0]);
+    assert!(ends[1].distance(expected * dvec3(1.0, -1.0, 1.0)) < 1e-9);
     // All the way round, the ends meet
     let mut mesh = rod();
     let bend = Deform::Bend {
         angle: 360.0,
         toward: DVec3::Z,
+        is_centered: false,
     };
     mesh.deform(DVec3::Y, [0.0, 1.0], bend).unwrap();
     let ends = ["top", "bottom"].map(|tag| center(&mesh, &faces(&mesh, tag)));
@@ -176,6 +192,7 @@ fn twist_and_taper() {
             Deform::Bend {
                 angle: 10.0,
                 toward: DVec3::Y,
+                is_centered: false,
             },
             "the object cannot bend",
         ),

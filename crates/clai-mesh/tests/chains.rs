@@ -185,6 +185,7 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
             _ => Deform::Bend {
                 angle: step.direction[0] * 90.0,
                 toward: DVec3::X,
+                is_centered: false,
             },
         };
         mesh.deform(DVec3::Y, [0.0, step.size], deform)?;

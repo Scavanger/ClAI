@@ -18,8 +18,13 @@ pub enum Motion {
 /// A change of a whole mesh along one of its axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Deform {
-    /// Bends the upper end towards a direction, by an angle in degrees.
-    Bend { angle: f64, toward: DVec3 },
+    /// Bends the upper end towards a direction, by an angle in degrees. If it is centred, the
+    /// middle of the bend stays where it is and both ends move.
+    Bend {
+        angle: f64,
+        toward: DVec3,
+        is_centered: bool,
+    },
     /// Turns the upper end around the axis, by an angle in degrees.
     Twist(f64),
     /// Scales the upper end across the axis.
@@ -101,7 +106,11 @@ impl Mesh {
         let base = center + axis * (bottom + (top - bottom) * from - center.dot(axis));
 
         let place: Box<dyn Fn(DVec3) -> DVec3> = match deform {
-            Deform::Bend { angle, toward } => {
+            Deform::Bend {
+                angle,
+                toward,
+                is_centered,
+            } => {
                 let Some(toward) = toward.reject_from_normalized(axis).try_normalize() else {
                     return refuse("the object cannot bend in the direction of its axis");
                 };
@@ -110,15 +119,20 @@ impl Mesh {
                     return Ok(());
                 }
                 let radius = length / angle;
-                Box::new(move |p| {
-                    let p = p - base;
+                let bend = move |p: DVec3| {
                     let (along, side) = (p.dot(axis), p.dot(toward));
                     let inside = along.clamp(0.0, length);
                     let (sin, cos) = (inside / radius).sin_cos();
                     let line = axis * (radius * sin) + toward * (radius * (1.0 - cos));
                     let (ahead, across) = (axis * cos + toward * sin, toward * cos - axis * sin);
                     let rest = p - axis * along - toward * side;
-                    base + line + ahead * (along - inside) + across * side + rest
+                    line + ahead * (along - inside) + across * side + rest
+                };
+                let middle = axis * (length / 2.0);
+                let back = DQuat::from_axis_angle(axis.cross(toward), -angle / 2.0);
+                Box::new(move |p| match is_centered {
+                    true => base + middle + back * (bend(p - base) - bend(middle)),
+                    false => base + bend(p - base),
                 })
             }
             Deform::Twist(angle) => Box::new(move |p| {

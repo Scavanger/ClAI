@@ -20,6 +20,12 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   "!*" without tags.
 - Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
 - Edges between two sides: crate:faces("top"):edges() * crate:faces("front"):edges()
+- Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
+  crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}})
+- Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
+  bridge or bevel. Selections stay valid, so steps can be chained:
+  crate:faces("front"):inset(0.05):extrude(-0.02)
+- Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
 
 ## shapes
@@ -1276,15 +1282,16 @@ rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})
 ### bend
 
 ```
-object:bend(degrees, {[toward], axis="y", [range]}) -> object
+object:bend(degrees, {[toward], center=false, axis="y", [range]}) -> object
 ```
 
-Bends the object along one of its own axes. The lower end stays where it is. It needs enough edges across to become round.
+Bends the object along one of its own axes. It needs enough edges across to become round.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `degrees` | number | required | angle between both ends |
 | `toward` | {x, y, z} |  | own direction to which the upper end goes, +X if missing, +Y for the axis x |
+| `center` | true or false | `false` | keep the middle in place instead of the lower end, so that both ends move |
 | `axis` | "x" or "y" or "z" | `"y"` | own axis from the lower to the upper end |
 | `range` | {from, to} |  | part of the length that changes its shape, {0, 1} if missing |
 

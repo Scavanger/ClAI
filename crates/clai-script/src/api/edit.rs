@@ -535,26 +535,36 @@ rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})"#,
         options: Options {
             list: None,
             groups: &[
-                &[Param::optional(
-                    "toward",
-                    Kind::Vec3,
-                    "own direction to which the upper end goes, +X if missing, +Y for the axis x",
-                )],
+                &[
+                    Param::optional(
+                        "toward",
+                        Kind::Vec3,
+                        "own direction to which the upper end goes, +X if missing, +Y for the axis x",
+                    ),
+                    Param::with(
+                        "center",
+                        Kind::Bool,
+                        Default::Bool(false),
+                        "keep the middle in place instead of the lower end, so that both ends move",
+                    ),
+                ],
                 ALONG,
             ],
         },
         returns: "object",
-        doc: "Bends the object along one of its own axes. The lower end stays where it is. It \
-              needs enough edges across to become round.",
+        doc: "Bends the object along one of its own axes. It needs enough edges across to become \
+              round.",
         example: r#"local pipe = cylinder("pipe", {r = 0.05, h = 1, seg = 16, hseg = 12})
 pipe:bend(90)
 box("arch", {0.2, 3, 0.4, seg = {1, 24, 1}}):bend(180, {toward = {0, 0, 1}})"#,
         run: |call| {
             let angle = call.args.get("degrees")?;
             let toward = call.args.opt("toward")?;
+            let is_centered = call.args.get("center")?;
             deform(call, "bend", |axis| Deform::Bend {
                 angle,
                 toward: toward.unwrap_or(if axis == DVec3::X { DVec3::Y } else { DVec3::X }),
+                is_centered,
             })
         },
     },
