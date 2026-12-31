@@ -1,0 +1,16 @@
+[package]
+name = "clai-uv"
+description = "UV unwrapping, packing and UV analysis."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clai-mesh.workspace = true
+clai-xatlas.workspace = true

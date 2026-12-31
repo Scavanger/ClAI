@@ -1,0 +1,34 @@
+# Native dependencies and CI
+
+## Libraries
+
+| Library | Used through | Crate |
+|---|---|---|
+| Luau | `mlua` | `clai-script` |
+| Manifold | `manifold3d`, without its `parallel` feature | `clai-mesh` |
+| ufbx (read only) | `ufbx` | `clai-io` |
+| xatlas | vendored source in `crates/clai-xatlas/vendor` | `clai-uv` |
+
+- Building needs a C++ compiler, CMake and Git. The first build needs internet access because Manifold is cloned from GitHub.
+- libclang must not become a build requirement. That is why xatlas is vendored with handwritten declarations: the existing Rust wrappers run bindgen during the build. If you change `ffi.rs`, compare it with `vendor/xatlas_c.h`. Do not edit the vendored files.
+- `unsafe` is denied in the workspace. Only wrapper crates for native code may allow it.
+- Every native library has a `self_check` that `clai doctor` runs. Add one for each new library.
+
+## Static linking on Windows
+
+The executable must run without the Visual C++ redistributable. `.cargo/config.toml` selects the static C++ runtime for Rust and for crates built with `cc`, and passes `cmake/runtime.cmake` to CMake projects. Every native dependency has to use the same runtime; mixing them can cause linker errors. To check the result, list the DLLs of the release build with `dumpbin -dependents`: only Windows system libraries may appear.
+
+## Version constraints
+
+- `wgpu` must have the same major version as the one `egui` depends on (30 for egui 0.38), because the preview window shares the renderer.
+- The Rust version is pinned in `rust-toolchain.toml`.
+- Third-party crates must have a permissive license from the list in `deny.toml`. Extend that list only with other permissive licenses.
+
+## CI
+
+`.github/workflows/ci.yml` runs format, clippy and `cargo-deny` on Linux, and builds and tests on Windows, Linux and macOS.
+
+- The Linux runners have no graphics adapter, so CI installs lavapipe, Mesa's software Vulkan driver.
+- The "Protect main" ruleset on GitHub requires every CI job by name. Update it when you add or rename a job, otherwise a failure does not block a merge. Do not replace this with one summary job that checks `needs.*.result`: that let a macOS job through that never got a runner.
+- Sometimes GitHub has no free macOS runner and cancels the job after about 15 minutes without any steps. Rerun it with `gh run rerun <id> --failed`.
+- Actions are pinned to commit hashes, with the version as a comment.

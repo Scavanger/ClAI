@@ -1,0 +1,20 @@
+[package]
+name = "clai-render"
+description = "Renderer for headless images and the preview window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clai-mesh.workspace = true
+clai-scene.workspace = true
+clai-texture.workspace = true
+pollster.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true

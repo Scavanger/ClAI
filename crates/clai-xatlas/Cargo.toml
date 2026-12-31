@@ -1,0 +1,18 @@
+[package]
+name = "clai-xatlas"
+description = "Safe wrapper around the vendored xatlas library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[build-dependencies]
+cc.workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "clai-mesh"
+description = "Half-edge mesh kernel: attributes, tags, selections, operations and analysis."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+manifold3d.workspace = true

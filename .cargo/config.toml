@@ -1,0 +1,7 @@
+# Link the C++ runtime statically on Windows, so the executable runs without the
+# Visual C++ redistributable. CMake projects are told the same through the toolchain file.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+CMAKE_TOOLCHAIN_FILE = { value = "cmake/runtime.cmake", relative = true }

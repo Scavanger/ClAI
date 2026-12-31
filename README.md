@@ -15,6 +15,24 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 NURBS and CAD features are out of scope.
 
+## Building
+
+You need Rust (the version in `rust-toolchain.toml` is installed automatically by rustup), a C++ compiler, CMake and Git. The first build downloads and compiles the native libraries, so it needs internet access and takes a few minutes.
+
+```sh
+cargo build --release
+cargo run --release -p clai -- doctor
+```
+
+`clai doctor` runs each bundled library once and opens the graphics adapter. All lines should start with `ok`. On Linux without a graphics card, install a software Vulkan driver such as Mesa's lavapipe (`mesa-vulkan-drivers` on Debian and Ubuntu).
+
+## Documentation
+
+- [Requirements](Doc/requirements.md)
+- [Architecture](Doc/architecture.md)
+
+**Coding agents:** read [Doc/Agents/AGENTS.md](Doc/Agents/AGENTS.md) before you change anything in this repository.
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
