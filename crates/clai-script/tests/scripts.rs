@@ -175,6 +175,19 @@ fn transforms_work_as_documented() {
 }
 
 #[test]
+fn new_objects_fit_below_any_parent() {
+    let printed = output(
+        r#"
+        local arm = box("arm", 1):rotate({0, 0, 30}):scale({3, 1, 1})
+        local hand = box("hand", {1, rot = {0, 0, 45}, at = {1, 0, 0}, parent = arm})
+        print(hand:position(), hand:parent():name())
+        print(select(2, pcall(function() hand:unparent() end)) ~= nil)
+        "#,
+    );
+    assert_eq!(printed, ["{1, 0, 0} arm", "true"]);
+}
+
+#[test]
 fn vectors_keep_the_written_numbers() {
     let mut scene = Scene::new();
     try_run(&mut scene, r#"box("a", 1):position(vec(0.1, 0.2, -1e-3))"#).unwrap();

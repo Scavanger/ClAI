@@ -157,14 +157,13 @@ impl Importer<'_> {
             None => None,
         };
         let id = self.scene.add(&name, mesh).map_err(IoError::new)?;
-        self.scene.set_parent(id, parent).map_err(IoError::new)?;
         let transform = transform(node).unwrap_or_else(|| {
             let warning = format!("{name}: skewed or flat transform ignored");
             self.result.warnings.push(warning);
             Transform::IDENTITY
         });
         self.scene
-            .set_transform(id, transform)
+            .attach(id, parent, transform)
             .map_err(IoError::new)?;
         Ok(id)
     }

@@ -402,10 +402,7 @@ fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
     };
     let scene = &mut call.state.scene;
     let id = scene.add(&name, mesh.map(Arc::new))?;
-    if let Some(parent) = call.args.opt("parent")? {
-        scene.set_parent(id, Some(parent))?;
-    }
-    scene.set_transform(id, transform)?;
+    scene.attach(id, call.args.opt("parent")?, transform)?;
     Ok(Ret::Object(id))
 }
 

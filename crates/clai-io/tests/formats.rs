@@ -309,6 +309,24 @@ fn parts_of_a_scene_keep_their_place() {
     assert!(export(&empty, &[], Format::Obj, "a.obj").is_err());
 }
 
+#[test]
+fn gltf_keeps_objects_below_skewing_parents() {
+    let mut scene = sample();
+    let [parent, child] = ["crate", "post"].map(|name| scene.find(name).unwrap());
+    let set = |scene: &mut Scene, id, rotation, scale| {
+        let transform = Transform {
+            rotation,
+            scale,
+            ..Transform::IDENTITY
+        };
+        scene.set_transform(id, transform).unwrap();
+    };
+    set(&mut scene, parent, DQuat::IDENTITY, dvec3(3.0, 1.0, 1.0));
+    set(&mut scene, child, DQuat::from_rotation_z(0.5), DVec3::ONE);
+    let (copy, _) = read(&write(&scene, "a.glb")).unwrap();
+    assert_same_shape(&scene, &copy);
+}
+
 /// One triangle with quantized points, embedded data and a required extension that only
 /// concerns the looks.
 const EMBEDDED: &str = r#"{

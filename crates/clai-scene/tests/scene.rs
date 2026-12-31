@@ -101,6 +101,13 @@ fn skewed_transforms_are_refused() {
     let error = SceneError::Skewed("child".to_owned());
     assert_eq!(scene.set_parent(child, Some(parent)), Err(error));
 
+    // With a given transform there is nothing to calculate
+    let new = scene.add("new", cube()).unwrap();
+    scene.attach(new, Some(parent), tilted).unwrap();
+    assert_eq!(scene.node(new).unwrap().transform(), tilted);
+    assert!(scene.attach(parent, Some(new), tilted).is_err());
+    scene.remove(new).unwrap();
+
     // As the message suggests
     scene.apply_transform(parent).unwrap();
     scene.set_parent(child, Some(parent)).unwrap();

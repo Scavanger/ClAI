@@ -226,30 +226,46 @@ impl Scene {
     /// Changes the parent of a node without moving it in the scene.
     pub fn set_parent(&mut self, id: NodeId, parent: Option<NodeId>) -> Result<(), SceneError> {
         let node = self.node(id)?;
-        let name = || node.name.to_string();
-        let mut above = parent;
-        while let Some(ancestor) = above {
-            if ancestor == id {
-                return Err(SceneError::Cycle {
-                    child: name(),
-                    parent: self.node(parent.unwrap_or(id))?.name.to_string(),
-                });
-            }
-            above = self.node(ancestor)?.parent;
+        self.check_parent(id, parent)?;
+        if node.parent == parent {
+            return Ok(());
         }
         let parent_world = match parent {
             Some(parent) => self.world(parent)?,
             None => DAffine3::IDENTITY,
         };
-        let transform = if node.parent == parent {
-            node.transform
-        } else {
-            Transform::from_affine(&(parent_world.inverse() * self.world(id)?))
-                .ok_or_else(|| SceneError::Skewed(name()))?
-        };
-        let node = self.node_mut(id)?;
-        node.parent = parent;
-        node.transform = transform;
+        let transform = Transform::from_affine(&(parent_world.inverse() * self.world(id)?))
+            .ok_or_else(|| SceneError::Skewed(node.name.to_string()))?;
+        self.attach(id, parent, transform)
+    }
+
+    /// Sets parent and transform relative to it at once. Unlike [`Scene::set_parent`] this
+    /// also works below parents that skew the node.
+    pub fn attach(
+        &mut self,
+        id: NodeId,
+        parent: Option<NodeId>,
+        transform: Transform,
+    ) -> Result<(), SceneError> {
+        self.check_parent(id, parent)?;
+        self.set_transform(id, transform)?;
+        self.node_mut(id)?.parent = parent;
+        Ok(())
+    }
+
+    /// A node must not end up below itself.
+    fn check_parent(&self, id: NodeId, parent: Option<NodeId>) -> Result<(), SceneError> {
+        let mut above = parent;
+        while let Some(ancestor) = above {
+            let node = self.node(ancestor)?;
+            if ancestor == id {
+                return Err(SceneError::Cycle {
+                    child: node.name.to_string(),
+                    parent: self.node(parent.unwrap_or(id))?.name.to_string(),
+                });
+            }
+            above = node.parent;
+        }
         Ok(())
     }
 
