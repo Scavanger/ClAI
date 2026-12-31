@@ -1,0 +1,8 @@
+# Build output
+/target
+
+# Local working plan, intentionally not tracked
+/PLAN.md
+
+# Machine-specific settings
+.claude/settings.local.json
