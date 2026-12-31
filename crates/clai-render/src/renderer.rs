@@ -4,7 +4,8 @@ use crate::camera::{Camera, View};
 use crate::gpu::{Gpu, GpuError};
 use crate::image::Image;
 use crate::model::{Grid, LINE_SIZE, Model, VERTEX_SIZE};
-use crate::{RenderError, Shot};
+use crate::overlay::{self, Area};
+use crate::{Mode, RenderError, Shot};
 use clai_mesh::glam::DVec2;
 use std::num::NonZeroU64;
 use wgpu::util::DeviceExt;
@@ -63,6 +64,15 @@ impl Layout {
             height: (side / aspect.sqrt()).round() as u32,
         }
     }
+
+    fn area(&self, tile: &Tile) -> Area {
+        Area {
+            x: tile.x as i32,
+            y: tile.y as i32,
+            width: self.width as i32,
+            height: self.height as i32,
+        }
+    }
 }
 
 impl Renderer {
@@ -96,12 +106,17 @@ impl Renderer {
         let layout = Layout::new(shot.views.len(), shot.size, content);
         let grid = model.grid();
         let tiles = arrange(&shot.views, &model, grid.as_ref(), &layout);
-        let pixels = self.draw(&model, grid.as_ref(), &tiles, &layout)?;
-        Ok(Image {
+        let pixels = self.draw(&model, grid.as_ref(), &tiles, &layout, shot.mode)?;
+        let mut image = Image {
             width: layout.columns * layout.width,
             height: layout.rows * layout.height,
             pixels,
-        })
+        };
+        annotate(&mut image, &tiles, &layout, grid.as_ref());
+        if layout.area(&tiles[0]).has_labels() {
+            overlay::legend(&mut image, &model.legend, BACKGROUND);
+        }
+        Ok(image)
     }
 
     fn draw(
@@ -110,6 +125,7 @@ impl Renderer {
         grid: Option<&Grid>,
         tiles: &[Tile],
         layout: &Layout,
+        mode: Mode,
     ) -> Result<Vec<u8>, GpuError> {
         let device = &self.gpu.device;
         let size = wgpu::Extent3d {
@@ -151,7 +167,7 @@ impl Renderer {
             let triangles = buffers("triangles", &model.triangles, 3 * VERTEX_SIZE);
             let edges = buffers("edges", &model.lines, LINE_SIZE);
             let ground = buffers("grid", grid.map_or(&[], |g| &g.lines), LINE_SIZE);
-            let (views, stride) = self.bind_views(tiles, layout);
+            let (views, stride) = self.bind_views(tiles, layout, mode);
 
             let mut encoder = device.create_command_encoder(&Default::default());
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -206,14 +222,14 @@ impl Renderer {
     }
 
     /// The data of all tiles in one buffer, and the distance between two of them.
-    fn bind_views(&self, tiles: &[Tile], layout: &Layout) -> (wgpu::BindGroup, u32) {
+    fn bind_views(&self, tiles: &[Tile], layout: &Layout, mode: Mode) -> (wgpu::BindGroup, u32) {
         let device = &self.gpu.device;
         let alignment = device.limits().min_uniform_buffer_offset_alignment;
         let stride = (VIEW_SIZE as u32).next_multiple_of(alignment);
         let mut bytes = Vec::with_capacity(tiles.len() * stride as usize);
         for (i, tile) in tiles.iter().enumerate() {
             bytes.resize(i * stride as usize, 0);
-            put_view(&mut bytes, tile, layout);
+            put_view(&mut bytes, tile, layout, mode);
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("views"),
@@ -239,7 +255,7 @@ impl Renderer {
 /// Size of `View` in the shader.
 const VIEW_SIZE: usize = 2 * 64 + 8 * 4;
 
-fn put_view(bytes: &mut Vec<u8>, tile: &Tile, layout: &Layout) {
+fn put_view(bytes: &mut Vec<u8>, tile: &Tile, layout: &Layout, mode: Mode) {
     let camera = &tile.camera;
     let mut put = |value: f64| bytes.extend((value as f32).to_le_bytes());
     for matrix in [camera.view_matrix(), camera.projection_matrix()] {
@@ -250,7 +266,31 @@ fn put_view(bytes: &mut Vec<u8>, tile: &Tile, layout: &Layout) {
     put(camera.near());
     put(camera.pixel(layout.height));
     bytes.extend(u32::from(tile.view.has_perspective()).to_le_bytes());
-    bytes.extend([0; 12]);
+    let mode: u32 = match mode {
+        Mode::Clay | Mode::Wire => 0,
+        Mode::Tags => 1,
+        Mode::Normals => 2,
+    };
+    bytes.extend(mode.to_le_bytes());
+    bytes.extend([0; 8]);
+}
+
+/// Labels the views.
+fn annotate(image: &mut Image, tiles: &[Tile], layout: &Layout, grid: Option<&Grid>) {
+    overlay::borders(image, tiles.iter().map(|tile| layout.area(tile)));
+    for tile in tiles {
+        let area = layout.area(tile);
+        if !area.has_labels() {
+            continue;
+        }
+        overlay::name(image, area, &tile.view.to_string());
+        overlay::axes(image, area, tile.view.axes());
+        if !tile.view.has_perspective() {
+            overlay::scale(image, area, tile.camera.pixel(layout.height));
+        } else if let Some(grid) = grid.filter(|_| tile.view.shows_ground()) {
+            overlay::grid(image, area, grid.spacing);
+        }
+    }
 }
 
 /// Places the cameras. Views without perspective share one scale.

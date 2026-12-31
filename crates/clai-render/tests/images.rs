@@ -125,6 +125,42 @@ fn wire() {
 }
 
 #[test]
+fn sheet() {
+    let mut shot = shot(
+        &[View::PERSPECTIVE, View::Front, View::Right, View::Top],
+        Mode::Clay,
+    );
+    shot.size = 560;
+    check("sheet", &shapes(), &shot);
+}
+
+#[test]
+fn tags() {
+    let mut scene = shapes();
+    let block = scene.find("block").unwrap();
+    let mesh = scene.mesh_mut(block).unwrap();
+    let right = mesh.select(Element::Face, &"right".parse().unwrap());
+    mesh.add_tag(&right, "panel").unwrap();
+    let sheet = primitives::grid(DVec2::ONE, [2; 2]).unwrap();
+    add(&mut scene, "sheet", sheet, dvec3(-1.2, 0.01, 0.0));
+    let mut shot = shot(&[View::PERSPECTIVE], Mode::Tags);
+    shot.size = 320;
+    check("tags", &scene, &shot);
+}
+
+#[test]
+fn normals() {
+    let mut scene = shapes();
+    let ball = scene.find("ball").unwrap();
+    scene.mesh_mut(ball).unwrap().flip();
+    check(
+        "normals",
+        &scene,
+        &shot(&[View::PERSPECTIVE], Mode::Normals),
+    );
+}
+
+#[test]
 fn mirrored_and_turned_objects_show_their_outside() {
     let mut scene = Scene::new();
     let block = primitives::cuboid(DVec3::ONE, [1; 3]).unwrap();
@@ -142,18 +178,17 @@ fn mirrored_and_turned_objects_show_their_outside() {
 }
 
 #[test]
-fn back_sides_are_red() {
+fn back_sides_are_striped_in_red() {
     let mut scene = Scene::new();
     let sheet = primitives::grid(DVec2::ONE, [1; 2]).unwrap();
     add(&mut scene, "sheet", sheet, DVec3::ZERO);
-    let middle = |view| {
+    let has_red = |view| {
         let image = RENDERER.render(&scene, &shot(&[view], Mode::Clay)).unwrap();
-        image.pixel(image.width / 2, image.height / 2)
+        let mut pixels = (0..8).map(|i| image.pixel(image.width / 2 + i, image.height / 2));
+        pixels.any(|[r, g, b]| r / 2 > g && r / 2 > b)
     };
-    let [r, g, b] = middle(View::Bottom);
-    assert!(r > 2 * g && r > 2 * b, "{r} {g} {b}");
-    let [r, g, _] = middle(View::Top);
-    assert!(r < 2 * g, "{r} {g}");
+    assert!(has_red(View::Bottom));
+    assert!(!has_red(View::Top));
 }
 
 #[test]

@@ -4,6 +4,7 @@ mod camera;
 mod gpu;
 mod image;
 mod model;
+mod overlay;
 mod renderer;
 
 pub use camera::{UnknownView, View};
@@ -24,6 +25,10 @@ pub enum Mode {
     Clay,
     /// All edges.
     Wire,
+    /// One colour for each tag, with a legend below the image.
+    Tags,
+    /// Directions as colours: red for +X, green for +Y and blue for +Z.
+    Normals,
 }
 
 /// Something that should fill the image.

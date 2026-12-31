@@ -41,19 +41,33 @@ fn surface_vertex(
     return out;
 }
 
-const BACK_SIDE = vec3(0.80, 0.16, 0.20);
+const TAGS = 1u;
+const NORMALS = 2u;
 
 @fragment
 fn surface_fragment(in: Surface, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
     let normal = normalize(in.normal) * select(-1.0, 1.0, is_front);
-    let color = to_linear(select(BACK_SIDE, in.color.rgb, is_front));
+    var color = in.color.rgb;
+    if !is_front {
+        // Stripes, because in some modes a plain colour could have another meaning
+        let stripe = fract((in.position.x + in.position.y) / 8.0) < 0.5;
+        color = select(vec3(0.95, 0.45, 0.45), vec3(0.80, 0.12, 0.16), stripe);
+    } else if view.mode == NORMALS {
+        return vec4(to_linear(normal * 0.5 + 0.5), 1.0);
+    }
+    color = to_linear(color);
 
     // The light moves with the camera, so every view is lit well
     let seen = (view.view * vec4(normal, 0.0)).xyz;
     let key = max(dot(seen, normalize(vec3(-0.45, 0.75, 0.6))), 0.0);
     let fill = max(dot(seen, normalize(vec3(0.7, 0.0, 0.7))), 0.0);
     let sky = 0.5 + 0.5 * normal.y;
-    return vec4(color * (0.2 + 0.14 * sky + 0.74 * key + 0.1 * fill), 1.0);
+    var light = 0.2 + 0.14 * sky + 0.74 * key + 0.1 * fill;
+    if view.mode == TAGS {
+        // Colours have to look like those in the legend
+        light = 0.65 + 0.35 * light;
+    }
+    return vec4(color * light, 1.0);
 }
 
 struct Line {
