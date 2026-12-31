@@ -19,7 +19,9 @@ mod walk;
 
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
-pub use edit::{Direction, EditError, Keep, Path, PlaneCut, Raised};
+pub use edit::{
+    Bevel, Bevelled, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS, Path, PlaneCut, Raised,
+};
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};

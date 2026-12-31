@@ -1093,6 +1093,26 @@ local frame = box("frame", {1, 1, 0.1})
 frame:faces("front | back"):inset(0.1):bridge()
 ```
 
+### bevel
+
+```
+selection:bevel(width, {seg=1, profile=0.5}) -> selection
+```
+
+Replaces edges or vertices by narrow faces, tagged bevel, which also get the tags of the edge. A width that does not fit is reduced, with a warning. Returns the new faces. Bevel all edges that meet at a corner in one call.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `width` | number | required | distance of the new edges from the old ones |
+| `seg` | whole number | `1` | number of faces across, 1 for a flat bevel, 4 or more look round |
+| `profile` | number | `0.5` | 0.5 is round, 0.25 flat, 1 keeps the old corner, less than 0.25 is hollow |
+
+```lua
+local crate = box("crate", 1)
+crate:edges({sharp = 30}):bevel(0.02, {seg = 3})
+box("table", {1, 0.04, 1}):faces("top"):outline():bevel(0.01)
+```
+
 ### loop_cut
 
 ```

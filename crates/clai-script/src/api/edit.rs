@@ -1,9 +1,10 @@
 //! Functions that change the shape of the selected part of a mesh.
 
 use crate::call::{Call, Fail, Ret, Selected};
+use crate::format::number;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::DVec3;
-use clai_mesh::{Direction, EditError, Element, Keep, Mesh, Path, Raised, Selection};
+use clai_mesh::{Bevel, Direction, EditError, Element, Keep, Mesh, Path, Raised, Selection};
 use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
@@ -229,6 +230,60 @@ frame:faces("front | back"):inset(0.1):bridge()"#,
         run: |call| {
             let rows: u32 = call.args.get("seg")?;
             select(call, |mesh, selection| mesh.bridge(selection, rows.max(1)))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "bevel",
+        params: &[Param::required(
+            "width",
+            Kind::Num,
+            "distance of the new edges from the old ones",
+        )],
+        options: Options {
+            list: None,
+            groups: &[&[
+                Param::with(
+                    "seg",
+                    Kind::Int,
+                    Default::Int(1),
+                    "number of faces across, 1 for a flat bevel, 4 or more look round",
+                ),
+                Param::with(
+                    "profile",
+                    Kind::Num,
+                    Default::Num(0.5),
+                    "0.5 is round, 0.25 flat, 1 keeps the old corner, less than 0.25 is hollow",
+                ),
+            ]],
+        },
+        returns: "selection",
+        doc: "Replaces edges or vertices by narrow faces, tagged bevel, which also get the tags \
+              of the edge. A width that does not fit is reduced, with a warning. Returns the new \
+              faces. Bevel all edges that meet at a corner in one call.",
+        example: r#"local crate = box("crate", 1)
+crate:edges({sharp = 30}):bevel(0.02, {seg = 3})
+box("table", {1, 0.04, 1}):faces("top"):outline():bevel(0.01)"#,
+        run: |call| {
+            let shape = Bevel {
+                width: call.args.get("width")?,
+                segments: call.args.get("seg")?,
+                profile: call.args.get("profile")?,
+            };
+            let (object, bevelled) = edit(call, |mesh, selection| mesh.bevel(selection, shape))?;
+            if bevelled.width < shape.width {
+                let name = call.state.scene.node(object)?.name();
+                let warning = format!(
+                    "bevel: only a width of {} fits on {name}, not {}",
+                    number(bevelled.width),
+                    number(shape.width)
+                );
+                call.state.warnings.push(warning);
+            }
+            Ok(Ret::Selection(Selected {
+                object,
+                selection: bevelled.faces,
+            }))
         },
     },
     Func {

@@ -1,7 +1,7 @@
 //! Shading normals.
 
 use crate::attr::{Domain, NORMAL};
-use crate::id::{EdgeId, HalfId};
+use crate::id::{EdgeId, FaceId, HalfId};
 use crate::mesh::Mesh;
 use glam::DVec3;
 
@@ -31,8 +31,11 @@ impl Mesh {
     /// Calculates normals that are smooth across edges up to an angle in degrees.
     pub fn smooth_normals(&self, max_angle: f64) -> Vec<DVec3> {
         let mut face_normals = vec![DVec3::ZERO; self.face_half.len()];
+        let mut areas = vec![0.0; self.face_half.len()];
         for f in self.faces() {
-            face_normals[f.index()] = self.face_normal(f);
+            let vector = self.face_area_vector(f);
+            face_normals[f.index()] = vector.normalize_or_zero();
+            areas[f.index()] = vector.length();
         }
         let normal = |h: HalfId| self.face(h).map(|f| face_normals[f.index()]);
         let limit = smooth_limit(max_angle);
@@ -51,9 +54,11 @@ impl Mesh {
             let start = corners.iter().position(|&h| !is_smooth(h));
             corners.rotate_left(start.map_or(0, |i| i + 1));
             for group in corners.chunk_by(|&h, _| is_smooth(h)) {
+                // Large faces count more, so that they look flat next to a narrow bevel
+                let weight = |h: HalfId, f: FaceId| areas[f.index()] * self.corner_angle(h);
                 let sum: DVec3 = group
                     .iter()
-                    .filter_map(|&h| Some(normal(h)? * self.corner_angle(h)))
+                    .filter_map(|&h| Some(normal(h)? * weight(h, self.face(h)?)))
                     .sum();
                 let smooth = sum.try_normalize();
                 for &h in group {

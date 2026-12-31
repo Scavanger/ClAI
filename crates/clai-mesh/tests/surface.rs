@@ -1,7 +1,7 @@
 //! Tests of triangulation and normals.
 
 use clai_mesh::glam::{DVec3, dvec3};
-use clai_mesh::{Domain, Element, FaceId, Mesh, Polygons, attr, primitives};
+use clai_mesh::{Bevel, Domain, Element, FaceId, Mesh, Polygons, attr, primitives};
 use proptest::prelude::*;
 use std::f64::consts::TAU;
 
@@ -113,6 +113,26 @@ fn round_shapes_are_smooth_and_edges_sharp() {
     let expected = DVec3::ONE.normalize();
     for h in cube.vert_halves(corner.unwrap()) {
         assert!(round[h.index()].distance(expected) < 1e-12);
+    }
+}
+
+#[test]
+fn large_faces_look_flat_next_to_a_bevel() {
+    let mut mesh = primitives::cuboid(DVec3::ONE, [1, 1, 1]).unwrap();
+    let edges = mesh.select_all(Element::Edge);
+    let shape = Bevel {
+        width: 0.01,
+        segments: 3,
+        profile: 0.5,
+    };
+    mesh.bevel(&edges, shape).unwrap();
+    let normals = mesh.corner_normals();
+    let large = mesh.faces().filter(|&f| mesh.face_area(f) > 0.5);
+    let corners: Vec<_> = large.flat_map(|f| mesh.face_halves(f)).collect();
+    assert_eq!(corners.len(), 24);
+    for h in corners {
+        let normal = mesh.face_normal(mesh.face(h).unwrap());
+        assert!(normals[h.index()].dot(normal) > 0.9999);
     }
 }
 

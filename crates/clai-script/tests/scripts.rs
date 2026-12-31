@@ -397,6 +397,42 @@ fn selected_parts_can_be_edited() {
 }
 
 #[test]
+fn edges_and_vertices_can_be_bevelled() {
+    let printed = output(
+        r#"
+        local crate = box("crate", {2, 1, 1})
+        crate:edges():tag("wood")
+        print(crate:edges():bevel(0.1, {seg = 4}), crate:tags().faces.wood, crate:stats().closed)
+        local dice = box("dice", {1, 1, 1, at = {3, 0, 0}})
+        print(dice:verts():bevel(0.2), dice:edges({sharp = 30}))
+        -- The width is measured in the scene
+        local slab = box("slab", {1, 1, 1, at = {6, 0, 0}}):scale(4, 1, 1)
+        slab:faces("top"):outline():bevel(0.25)
+        print(slab:faces("top & !bevel"):size())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "144 faces of crate 48 true",
+            "8 faces of dice 36 edges of dice",
+            "1.75"
+        ]
+    );
+    let source = r#"print(box("a", 1):edges():bevel(3))"#;
+    let report = try_run(&mut Scene::new(), source).unwrap();
+    assert_eq!(report.log, ["20 faces of a"]);
+    assert_eq!(
+        report.warnings,
+        ["bevel: only a width of 0.495 fits on a, not 3"]
+    );
+    assert_eq!(
+        failure(r#"box("a", 1):faces():bevel(0.1)"#),
+        "test.luau:1: bevel: select edges or vertices"
+    );
+}
+
+#[test]
 fn faces_can_be_divided() {
     let printed = output(
         r#"
