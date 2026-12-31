@@ -66,6 +66,24 @@ impl TagSets {
         set.iter().map(|&n| self.names[n as usize].as_str())
     }
 
+    /// The set with one more name.
+    pub(crate) fn with(&mut self, set: u32, name: &str) -> u32 {
+        let name = self.name(name);
+        self.change(set, name, true)
+    }
+
+    /// The set of all names that both sets contain.
+    pub(crate) fn common(&mut self, a: u32, b: u32) -> u32 {
+        let other = self.sets[b as usize].clone();
+        let mut set = a;
+        for name in self.sets[a as usize].clone() {
+            if other.binary_search(&name).is_err() {
+                set = self.change(set, name, false);
+            }
+        }
+        set
+    }
+
     /// The set that also contains the name, or no longer contains it.
     fn change(&mut self, set: u32, name: u32, add: bool) -> u32 {
         let mut names = self.sets[set as usize].clone();

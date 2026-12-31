@@ -89,6 +89,20 @@ macro_rules! attr_types {
                 }
             }
 
+            /// Sets the entry `to` to the entry `from` of another list of the same type.
+            fn copy_from(&mut self, source: &Self, from: usize, to: usize) {
+                match (self, source) {
+                    $((Values::$variant(a), Values::$variant(b)) => a[to] = b[from],)*
+                    _ => {}
+                }
+            }
+
+            fn copy(&mut self, from: usize, to: usize) {
+                match self {
+                    $(Values::$variant(v) => v[to] = v[from]),*
+                }
+            }
+
             /// Used memory in bytes.
             fn byte_size(&self) -> usize {
                 match self {
@@ -204,6 +218,20 @@ impl Layers {
         self.len = len;
         for (_, values) in &mut self.layers {
             values.resize(len);
+        }
+    }
+
+    /// Sets every layer's entry `to` to its entry `from`.
+    pub(crate) fn copy(&mut self, from: usize, to: usize) {
+        for (_, values) in &mut self.layers {
+            values.copy(from, to);
+        }
+    }
+
+    /// Like [`Layers::copy`], but reads from an earlier state of the same layers.
+    pub(crate) fn copy_from(&mut self, source: &Self, from: usize, to: usize) {
+        for ((_, values), (_, source)) in self.layers.iter_mut().zip(&source.layers) {
+            values.copy_from(source, from, to);
         }
     }
 

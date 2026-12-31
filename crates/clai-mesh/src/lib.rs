@@ -2,6 +2,7 @@
 
 pub mod attr;
 mod build;
+mod edit;
 mod filter;
 mod geometry;
 mod id;
@@ -18,6 +19,7 @@ mod walk;
 
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
+pub use edit::{Direction, EditError, Path, Raised};
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};

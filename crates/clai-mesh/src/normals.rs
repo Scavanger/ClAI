@@ -80,7 +80,7 @@ impl Mesh {
     }
 
     /// Angle between the two edges of a corner in radians.
-    fn corner_angle(&self, h: HalfId) -> f64 {
+    pub(crate) fn corner_angle(&self, h: HalfId) -> f64 {
         let point = self.point(self.start(h));
         let next = self.point(self.end(h)) - point;
         let previous = self.point(self.start(self.prev(h))) - point;

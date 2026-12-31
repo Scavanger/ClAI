@@ -314,6 +314,89 @@ fn selections_can_be_filtered() {
 }
 
 #[test]
+fn selected_parts_can_be_edited() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        -- Lengths do not depend on the scale of the object
+        local crate = box("crate", {1, 1, 1, at = {0, 1, 0}}):scale({2, 1, 1})
+        local front = crate:faces("front")
+        local cap, walls = front:inset(0.1):extrude(-0.05)
+        cap:tag("panel")
+        print(cap, walls, crate:faces("panel"):bounds().size, cap:center())
+        print(#front, #crate:faces("front"), #crate:faces("rim"), #crate:faces("wall"))
+        local up, side = crate:faces("top"):extrude(0.5, {dir = {1, 1, 0}})
+        print(up:center(), #side)
+        print(crate:faces("side & !front"):extrude(0.1, {each = true}))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "1 face of crate 4 faces of crate {1.8, 0.8, 0} {0, 1, 0.45}",
+            "1 5 4 4",
+            "{0.353553, 1.85355, 0} 4",
+            "3 faces of crate 12 faces of crate",
+        ]
+    );
+    assert_eq!(report.changes, ["+ crate 32v 30f, closed"]);
+
+    let printed = output(
+        r#"
+        local frame = box("frame", {1, 1, 0.1})
+        print(frame:faces("front | back"):inset(0.1):bridge(), frame:stats().closed)
+        local tray = box("tray", {1, 0.2, 1, seg = 2})
+        tray:faces("top"):delete()
+        print(tray:edges({border = true}), tray:edges({border = true}):fill())
+        print(tray:faces("bottom"):dissolve(), tray:stats().faces)
+        local roof = box("roof", 1)
+        print(roof:faces("top"):collapse():center(), roof:stats().tris)
+        local pipe = box("pipe", 0.1)
+        local tip = pipe:faces("top"):extrude_along({{0, 0.5, 0}, {0, 0.5, 1}}, {twist = 90, scale = 2})
+        print(tip:center(), tip:normal(), tip:size())
+        print(pipe:verts():merge(), pipe:verts():merge(0.11))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "4 faces of frame true",
+            "8 edges of tray 1 face of tray",
+            "1 face of tray 18",
+            "{0, 0.5, 0} 4",
+            "{0, 0.5, 1} {0, 0, 1} 0.04",
+            "0 vertices of pipe 2 vertices of pipe",
+        ]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):faces("top"):inset(0.7)"#,
+            "inset: the width must be smaller than 0.5 here",
+        ),
+        (
+            r#"box("a", 1):faces({x = {8, 9}}):extrude(1)"#,
+            "extrude: the selection is empty",
+        ),
+        (
+            r#"box("a", 1):edges():extrude(1)"#,
+            "extrude: this works on faces, not on edges",
+        ),
+        (
+            r#"box("a", 1):faces():extrude(1, {dir = {0, 1, 0}, each = true})"#,
+            "extrude: use either 'dir' or 'each'",
+        ),
+        (
+            r#"box("a", 1):faces("top"):bridge()"#,
+            "bridge: needs two separate lines of border edges or two groups of faces, got 1",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
 fn transforms_work_as_documented() {
     let printed = output(
         r#"

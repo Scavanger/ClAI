@@ -944,6 +944,151 @@ Measures the box around the elements.
 print(box("crate", 1):faces("top"):bounds().min.y)
 ```
 
+## edit
+
+Change the shape of selected parts. Lengths and directions are in scene coordinates. Selections stay valid after an edit, and parts of a face keep its tags.
+
+### extrude
+
+```
+selection:extrude(distance, {[dir], each=false}) -> selection, walls
+```
+
+Moves faces and connects them with their surroundings by new faces, tagged wall. Returns the moved faces and the walls.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `distance` | number | required | how far, negative to push the faces in |
+| `dir` | {x, y, z} |  | direction, along the normals if missing |
+| `each` | true or false | `false` | every face separately instead of connected faces together |
+
+```lua
+local crate = box("crate", 1)
+crate:faces("front"):inset(0.1):extrude(-0.05):tag("panel")
+local cap, walls = crate:faces("top"):extrude(0.2)
+walls:tag("rim")
+```
+
+### extrude_along
+
+```
+selection:extrude_along(points, {twist=0, scale=1}) -> selection, walls
+```
+
+Extrudes faces along a line, for handles, pipes and horns. The faces turn with the line. Returns the faces at the end and the walls.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, y, z} | required | scene coordinates that the centre of the faces moves through |
+| `twist` | number | `0` | turn from the start to the end in degrees |
+| `scale` | number | `1` | size at the end compared with the start |
+
+```lua
+local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
+local side = pot:faces("right", {near = {0.15, 0, 0}})
+local from = side:center()
+side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})
+```
+
+### inset
+
+```
+selection:inset(width, {depth=0, each=false}) -> selection, rim
+```
+
+Shrinks faces and surrounds them with new faces, tagged rim. Returns the inner faces and the rim.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `width` | number | required | width of the new faces |
+| `depth` | number | `0` | also moves the inner faces outwards, negative for inwards |
+| `each` | true or false | `false` | every face separately instead of connected faces together |
+
+```lua
+local door = box("door", {0.9, 2, 0.05})
+door:faces("front"):inset(0.12, {depth = -0.01}):inset(0.05):extrude(0.01)
+```
+
+### delete
+
+```
+selection:delete()
+```
+
+Deletes the faces, or all faces that touch the edges or vertices.
+
+```lua
+box("tray", {0.4, 0.05, 0.3}):faces("top"):delete()
+```
+
+### dissolve
+
+```
+selection:dissolve() -> selection
+```
+
+Joins the faces next to the edges, around the vertices or in the selection, without changing the shape. Returns the joined faces.
+
+```lua
+local crate = box("crate", {1, 1, 1, seg = 4})
+crate:faces("front"):dissolve()
+```
+
+### merge
+
+```
+selection:merge([distance]) -> selection
+```
+
+Joins vertices that are in the same place, for example after an import. Returns the joined vertices.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `distance` | number | `0.0001` | largest distance between vertices that become one |
+
+```lua
+local crate = box("crate", 1)
+print(#crate:verts():merge())
+```
+
+### collapse
+
+```
+selection:collapse() -> selection
+```
+
+Shrinks each connected part of the selection to one vertex in its middle. Returns these vertices.
+
+```lua
+box("roof", {4, 2, 3}):faces("top"):collapse()
+```
+
+### fill
+
+```
+selection:fill() -> selection
+```
+
+Closes the holes that the edges belong to with new faces, tagged fill. Returns them.
+
+```lua
+local pipe = cylinder("pipe", {r = 0.1, h = 1, caps = false})
+pipe:edges({border = true}):fill()
+```
+
+### bridge
+
+```
+selection:bridge() -> selection
+```
+
+Connects two holes with new faces, tagged bridge. For edges, select the borders of both holes. Two groups of faces are removed first, which cuts a tunnel or joins two parts. Returns the new faces.
+
+```lua
+local frame = box("frame", {1, 1, 0.1})
+frame:faces("front | back"):inset(0.1):bridge()
+```
+
 ## files
 
 Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.

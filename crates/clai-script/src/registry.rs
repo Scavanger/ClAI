@@ -173,6 +173,7 @@ pub static TOPICS: &[Topic] = &[
     crate::api::scene::TOPIC,
     crate::api::object::TOPIC,
     crate::api::selection::TOPIC,
+    crate::api::edit::TOPIC,
     crate::api::files::TOPIC,
 ];
 

@@ -238,7 +238,7 @@ impl Mesh {
         self.vert_halves(a).find(|&h| self.end(h) == b)
     }
 
-    fn cycle(
+    pub(crate) fn cycle(
         &self,
         first: HalfId,
         step: impl Fn(&Self, HalfId) -> HalfId,
@@ -506,12 +506,12 @@ impl Mesh {
         self.corner_attrs.gather(&sources);
     }
 
-    fn link(&mut self, from: HalfId, to: HalfId) {
+    pub(crate) fn link(&mut self, from: HalfId, to: HalfId) {
         self.halves[from.index()].next = to.0;
         self.halves[to.index()].prev = from.0;
     }
 
-    fn push_edge(&mut self, a: VertId, b: VertId) -> HalfId {
+    pub(crate) fn push_edge(&mut self, a: VertId, b: VertId) -> HalfId {
         assert!(self.halves.len() + 2 < MAX_SLOTS, "too many edges");
         let h = HalfId(self.halves.len() as u32);
         for vert in [a, b] {
@@ -559,7 +559,7 @@ impl Mesh {
     }
 
     /// Lets the vertex refer to a half-edge without a face, if it has one.
-    fn prefer_border(&mut self, v: VertId) {
+    pub(crate) fn prefer_border(&mut self, v: VertId) {
         let border = self.vert_halves(v).find(|&h| self.face(h).is_none());
         if let Some(h) = border {
             self.vert_half[v.index()] = h.0;
