@@ -59,7 +59,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           npm ci --prefix tools/gltf-check --ignore-scripts
-          mkdir target/exported && cd target/exported
+          # The build cache may contain files of an earlier run
+          rm -rf target/exported
+          mkdir target/exported
+          cd target/exported
           for script in ../../examples/*.luau; do
             cargo run -p clai --locked -- run "$script"
           done
