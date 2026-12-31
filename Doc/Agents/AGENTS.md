@@ -19,7 +19,7 @@ Read as needed:
 ## Git
 
 - One branch (`m<number>-<name>`) and one pull request per milestone, one commit and push per finished task. The pull request starts as a draft.
-- `main` is protected: changes need a pull request with a green `CI passed` check. Merge only after the user has tested the milestone, then tag `v<version>`.
+- `main` is protected: changes need a pull request in which the lint job and the test jobs of all three platforms are green. Merge only after the user has tested the milestone, then tag `v<version>`.
 - A new push cancels the CI run that is still going for the same pull request. Wait for it if you need its result.
 - The repository is public. Before pushing, check that commits contain no private data, local paths or secrets, and that the author address is a GitHub noreply address.
 

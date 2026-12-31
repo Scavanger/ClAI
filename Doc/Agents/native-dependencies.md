@@ -29,5 +29,6 @@ The executable must run without the Visual C++ redistributable. `.cargo/config.t
 `.github/workflows/ci.yml` runs format, clippy and `cargo-deny` on Linux, and builds and tests on Windows, Linux and macOS.
 
 - The Linux runners have no graphics adapter, so CI installs lavapipe, Mesa's software Vulkan driver.
-- `CI passed` is the only check required by branch protection. A new job must be added to its `needs` list, otherwise its failure does not block a merge.
+- The "Protect main" ruleset on GitHub requires every CI job by name. Update it when you add or rename a job, otherwise a failure does not block a merge. Do not replace this with one summary job that checks `needs.*.result`: that let a macOS job through that never got a runner.
+- Sometimes GitHub has no free macOS runner and cancels the job after about 15 minutes without any steps. Rerun it with `gh run rerun <id> --failed`.
 - Actions are pinned to commit hashes, with the version as a comment.

@@ -16,6 +16,8 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
 
+# Branch protection of main requires each of these jobs by name. After renaming or
+# adding one, update the "Protect main" ruleset on GitHub as well.
 jobs:
   lint:
     name: Lint
@@ -53,15 +55,3 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
       - run: cargo run -p clai --locked -- doctor
-
-  # Single check that branch protection can require, whatever the matrix contains
-  passed:
-    name: CI passed
-    if: always()
-    needs: [lint, test]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check results of all jobs
-        env:
-          OK: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
-        run: test "$OK" = "true"
