@@ -81,10 +81,16 @@ The window shows the model while the agent works on it. Ask the agent to open it
 | Drag with the left button | Turn |
 | Drag with the right or middle button, or with Shift and the left button | Move |
 | Mouse wheel, or pinch on a trackpad | Zoom to the pointer |
+| Click an object, or its name in the list | Select it and show its size, tags and other details |
+| Click the background, or `Esc` | Select nothing |
 | Double-click an object | Show it as large as possible |
-| `F`, or double-click the background | Show everything |
+| Double-click the background | Show everything |
+| `F` | Show the selected object, or everything if none is selected |
+| `1`, `2`, `3`, `4` | Clay, wireframe, tags, normals |
 
-While the agent works, the camera keeps the whole model in view until you move or zoom. `F` turns that on again.
+The bar at the top has buttons for the same modes and for the directions to look from. The list on the left hides and shows objects. This only affects the window, not the model, the images of the agent or exported files.
+
+While the agent works, the camera keeps the whole model in view until you move or zoom. Showing everything turns that on again.
 
 ## Problems
 

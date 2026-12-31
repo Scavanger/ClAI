@@ -25,7 +25,7 @@ pub enum View {
     },
 }
 
-const NAMED: [(&str, View); 7] = [
+pub(crate) const NAMED: [(&str, View); 7] = [
     ("persp", View::PERSPECTIVE),
     ("front", View::Front),
     ("back", View::Back),

@@ -281,6 +281,37 @@ pub fn points_of(scene: &Scene, target: &Target, origin: DVec3) -> Result<Vec<DV
     Ok(points)
 }
 
+/// The edges of a box around an object and everything below it. The box is turned like the
+/// object.
+pub fn outline(scene: &Scene, object: NodeId, origin: DVec3) -> Result<Vec<u8>, RenderError> {
+    const STYLE: LineStyle = ([240, 112, 16, 255], 2.0);
+    let target = Target {
+        object,
+        selection: None,
+    };
+    let points = points_of(scene, &target, origin)?;
+    let world = DAffine3::from_translation(-origin) * scene.world(object)?;
+    let to_object = world.inverse();
+    let mut lines = Vec::new();
+    if let Some(bounds) = Bounds::of(points.iter().map(|&p| to_object.transform_point3(p))) {
+        let ends = [bounds.min, bounds.max];
+        for axis in 0..3 {
+            let (next, last) = ((axis + 1) % 3, (axis + 2) % 3);
+            for (i, j) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let line = [0, 1].map(|end: usize| {
+                    let mut corner = DVec3::ZERO;
+                    corner[axis] = ends[end][axis];
+                    corner[next] = ends[i][next];
+                    corner[last] = ends[j][last];
+                    world.transform_point3(corner)
+                });
+                put_line(&mut lines, line[0], line[1], STYLE, 2.0 * SURFACE_LIFT);
+            }
+        }
+    }
+    Ok(lines)
+}
+
 pub struct Grid {
     pub spacing: f64,
     pub corners: [DVec3; 4],

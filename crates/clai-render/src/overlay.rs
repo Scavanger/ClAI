@@ -104,7 +104,7 @@ pub fn grid(image: &mut Image, area: Area, spacing: f64) {
     plate(image, [x, y], &text);
 }
 
-fn meters(value: f64) -> String {
+pub fn meters(value: f64) -> String {
     let decimals = -(value * 1.001).log10().floor();
     format!("{value:.*} m", decimals.max(0.0) as usize)
 }

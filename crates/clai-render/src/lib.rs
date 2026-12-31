@@ -55,6 +55,15 @@ pub struct Shot {
     pub size: u32,
 }
 
+impl Mode {
+    pub(crate) const ALL: [(&str, Mode); 4] = [
+        ("Clay", Mode::Clay),
+        ("Wire", Mode::Wire),
+        ("Tags", Mode::Tags),
+        ("Normals", Mode::Normals),
+    ];
+}
+
 impl Shot {
     pub const SIZES: RangeInclusive<u32> = 64..=2048;
     pub const MAX_VIEWS: usize = 9;

@@ -23,6 +23,7 @@ pub struct Drawing {
     triangles: Buffers,
     edges: Buffers,
     ground: Buffers,
+    marks: Buffers,
 }
 
 impl Drawing {
@@ -33,7 +34,13 @@ impl Drawing {
             triangles: triangles.into_iter().map(|(b, n)| (b, 3 * n)).collect(),
             edges: upload(device, &model.lines, LINE_SIZE),
             ground: upload(device, grid.map_or(&[], |g| &g.lines), LINE_SIZE),
+            marks: Buffers::new(),
         }
+    }
+
+    /// Replaces the lines that are drawn above the model.
+    pub fn set_marks(&mut self, device: &wgpu::Device, lines: &[u8]) {
+        self.marks = upload(device, lines, LINE_SIZE);
     }
 }
 
@@ -161,7 +168,7 @@ impl Painter {
             }
             pass.set_pipeline(&self.lines);
             let ground = drawing.ground.iter().filter(|_| eye.shows_ground);
-            for (buffer, count) in ground.chain(&drawing.edges) {
+            for (buffer, count) in ground.chain(&drawing.edges).chain(&drawing.marks) {
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..4, 0..*count);
             }

@@ -102,7 +102,8 @@ Operations live in `src/edit/` and follow common rules:
 - The window draws only after input or changes. While nothing happens it needs no computing time.
 - The camera keeps the whole model in view until the user pans or zooms. After that it stays where the user has put it, whatever the agent does.
 - An error of the window closes it and is written to the error output. Nothing else depends on the window.
-- `viewer.rs` handles input and controls, and `screen.rs` draws into any image. Neither of them knows the window, so tests run them without a display and send them events. `window.rs` connects them with winit.
+- Hidden and selected objects are remembered by name, so they stay the same when the scene is replaced by a similar one. They belong to the window and never change the scene.
+- `viewer.rs` handles input and controls, `objects.rs` prepares the list and the numbers, and `screen.rs` draws into any image. None of them knows the window, so tests run them without a display and send them events. `window.rs` connects them with winit.
 
 ## Files
 

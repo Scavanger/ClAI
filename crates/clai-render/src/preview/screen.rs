@@ -125,26 +125,33 @@ impl Screen {
 
     /// Moves the model to the graphics device if it has changed.
     fn update(&mut self, viewer: &mut Viewer) -> bool {
-        let Some(model) = viewer.rebuild() else {
-            return false;
-        };
-        self.drawing = model.map_or(Drawing::default(), |(model, grid)| {
-            Drawing::new(&self.gpu.device, &model, grid.as_ref())
-        });
-        true
+        let device = &self.gpu.device;
+        let model = viewer.rebuild();
+        let has_changed = model.is_some();
+        if let Some(model) = model {
+            self.drawing = model.map_or(Drawing::default(), |(model, grid)| {
+                Drawing::new(device, &model, grid.as_ref())
+            });
+        }
+        let marks = viewer.marks();
+        if let Some(lines) = &marks {
+            self.drawing.set_marks(device, lines);
+        }
+        has_changed || marks.is_some()
     }
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::*;
-    use crate::Image;
+    use crate::camera::NAMED;
+    use crate::{Image, Mode};
     use clai_mesh::glam::{DVec3, dvec3};
     use clai_mesh::primitives;
     use clai_scene::{Scene, Transform};
     use egui::{
-        Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase,
-        Vec2, pos2,
+        Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+        TouchPhase, Vec2, pos2,
     };
     use std::sync::Arc;
 
@@ -171,9 +178,9 @@ pub mod tests {
             display
         }
 
-        fn draw(&mut self, events: Vec<Event>) -> Image {
-            self.time += 0.1;
-            let input = RawInput {
+        fn input(&mut self, events: Vec<Event>) -> RawInput {
+            self.time += 1.0 / 60.0;
+            RawInput {
                 screen_rect: Some(Rect::from_min_size(
                     Pos2::ZERO,
                     Vec2::new(SIZE[0] as f32, SIZE[1] as f32),
@@ -181,7 +188,11 @@ pub mod tests {
                 time: Some(self.time),
                 events,
                 ..RawInput::default()
-            };
+            }
+        }
+
+        fn draw(&mut self, events: Vec<Event>) -> Image {
+            let input = self.input(events);
             let gpu = self.screen.gpu.clone();
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
@@ -210,21 +221,64 @@ pub mod tests {
 
         /// Presses a button at one position and releases it at another one.
         fn drag(&mut self, button: PointerButton, from: Pos2, to: Pos2) -> Image {
-            let press = |pos, pressed| Event::PointerButton {
-                pos,
-                button,
-                pressed,
-                modifiers: Modifiers::NONE,
-            };
-            self.draw(vec![Event::PointerMoved(from)]);
-            self.draw(vec![press(from, true)]);
-            self.draw(vec![Event::PointerMoved(to)]);
-            self.draw(vec![press(to, false)])
+            for events in dragging(button, from, to) {
+                self.draw(events);
+            }
+            self.draw(Vec::new())
         }
 
         fn click(&mut self, at: Pos2) -> Image {
             self.drag(PointerButton::Primary, at, at)
         }
+
+        /// Clicks without drawing, which is much faster. Nothing can be drawn afterwards.
+        fn click_unseen(&mut self, at: Pos2) {
+            for events in dragging(PointerButton::Primary, at, at) {
+                let input = self.input(events);
+                let context = self.viewer.ctx.clone();
+                let mut output = context.run_ui(input, |ui| self.viewer.ui(ui));
+                output.textures_delta.set.drain();
+                output.textures_delta.free.drain();
+                self.viewer.rebuild();
+            }
+        }
+
+        fn press(&mut self, key: Key) -> Image {
+            let event = |pressed| Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            self.draw(vec![event(true), event(false)])
+        }
+
+        /// Where the ball is, which is at the right end of the model.
+        fn ball(&mut self) -> Pos2 {
+            let image = self.draw(Vec::new());
+            let [_, _, right, _] = model_area(&image).unwrap();
+            let column = right - 12;
+            let is_ball = |y: &u32| is_clay(image.pixel(column, *y));
+            let rows: Vec<u32> = (0..SIZE[1]).filter(is_ball).collect();
+            pos2(column as f32, rows[rows.len() / 2] as f32)
+        }
+    }
+
+    /// The events of some frames in a row.
+    fn dragging(button: PointerButton, from: Pos2, to: Pos2) -> [Vec<Event>; 4] {
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        [
+            vec![Event::PointerMoved(from)],
+            vec![press(from, true)],
+            vec![Event::PointerMoved(to)],
+            vec![press(to, false)],
+        ]
     }
 
     /// A box on the left and a small ball on the right.
@@ -246,9 +300,12 @@ pub mod tests {
         scene
     }
 
+    fn is_clay([r, g, b]: [u8; 3]) -> bool {
+        r > g.saturating_add(12) && g > b.saturating_add(8)
+    }
+
     /// The smallest rectangle around everything with the colour of clay.
     fn model_area(image: &Image) -> Option<[u32; 4]> {
-        let is_clay = |[r, g, b]: [u8; 3]| r > g.saturating_add(12) && g > b.saturating_add(8);
         let mut area: Option<[u32; 4]> = None;
         for y in 0..image.height {
             for x in 0..image.width {
@@ -266,8 +323,9 @@ pub mod tests {
         let mut display = Display::new(scene());
         let image = display.draw(Vec::new());
         let [left, top, right, bottom] = model_area(&image).unwrap();
-        let width = f64::from(right - left) / f64::from(SIZE[0]);
-        let height = f64::from(bottom - top) / f64::from(SIZE[1]);
+        let area = display.viewer.area;
+        let width = (right - left) as f32 / area.width();
+        let height = (bottom - top) as f32 / area.height();
         assert!(width.max(height) > 0.6, "{width} {height}");
     }
 
@@ -286,7 +344,7 @@ pub mod tests {
         let mut display = Display::new(scene());
         let before = display.draw(Vec::new());
         let area = model_area(&before).unwrap();
-        let center = pos2(450.0, 300.0);
+        let center = display.viewer.area.center();
 
         // Panning moves everything by the same distance as the pointer
         let to = center + Vec2::new(60.0, 0.0);
@@ -325,32 +383,113 @@ pub mod tests {
 
         display.viewer.show(grown.clone());
         let [_, top, _, bottom] = model_area(&display.draw(Vec::new())).unwrap();
-        assert!(top > 5 && bottom < SIZE[1] - 5, "{top} {bottom}");
+        let limits = display.viewer.area.shrink(5.0).y_range();
+        assert!(top as f32 > limits.min && (bottom as f32) < limits.max);
 
         display.viewer.show(scene());
         assert!(display.draw(Vec::new()) == first);
-        let center = pos2(450.0, 300.0);
+        let center = display.viewer.area.center();
         display.drag(PointerButton::Middle, center, center + Vec2::new(0.0, 20.0));
         display.viewer.show(grown);
         // The tower is cut off, because the camera stays where the user has put it
-        assert!(model_area(&display.draw(Vec::new())).unwrap()[1] < 5);
+        let [_, top, _, _] = model_area(&display.draw(Vec::new())).unwrap();
+        assert!(top as f32 <= limits.min);
+        // Until the user wants to see everything again
+        let [_, top, _, _] = model_area(&display.press(Key::F)).unwrap();
+        assert!(top as f32 > limits.min);
     }
 
     #[test]
-    fn a_double_click_shows_one_object() {
+    fn objects_can_be_selected_and_shown_alone() {
         let mut display = Display::new(scene());
-        let [_, _, right, _] = model_area(&display.draw(Vec::new())).unwrap();
-        // The ball is at the right end of the model
-        let image = display.draw(Vec::new());
-        let column = right - 15;
-        let row = (0..SIZE[1]).find(|&y| {
-            let [r, _, b] = image.pixel(column, y);
-            r > b.saturating_add(30)
-        });
-        let at = pos2(column as f32, row.unwrap() as f32 + 6.0);
-        display.click(at);
-        display.click(at);
+        let ball = display.ball();
+        display.click(ball);
+        assert_eq!(display.viewer.selected.as_deref(), Some("ball"));
+
+        // The camera is behind the second click of a double click
+        display.click(ball);
         let [_, top, _, bottom] = model_area(&display.draw(Vec::new())).unwrap();
-        assert!(bottom - top > SIZE[1] * 7 / 10, "{top} {bottom}");
+        let share = (bottom - top) as f32 / display.viewer.area.height();
+        assert!(share > 0.7, "{share}");
+
+        let corner = display.viewer.area.right_top() + Vec2::new(-5.0, 5.0);
+        display.press(Key::F);
+        display.click(corner);
+        assert_eq!(display.viewer.selected, None);
+    }
+
+    #[test]
+    fn hidden_objects_are_not_drawn() {
+        let mut display = Display::new(scene());
+        let first = display.draw(Vec::new());
+        let ball = display.ball();
+        display.viewer.set_hidden("ball", true);
+        let image = display.draw(Vec::new());
+        assert!(!is_clay(image.pixel(ball.x as u32, ball.y as u32)));
+        display.click(ball);
+        assert_eq!(display.viewer.selected, None);
+
+        // It stays hidden when the scene changes
+        let mut changed = scene();
+        changed.add("group", None).unwrap();
+        display.viewer.show(changed);
+        display.viewer.set_hidden("block", true);
+        assert_eq!(model_area(&display.draw(Vec::new())), None);
+        for name in ["ball", "block"] {
+            display.viewer.set_hidden(name, false);
+        }
+        display.viewer.show(scene());
+        display.draw(vec![Event::PointerGone]);
+        assert_eq!(model_area(&display.draw(Vec::new())), model_area(&first));
+    }
+
+    #[test]
+    fn keys_choose_the_mode() {
+        let mut display = Display::new(scene());
+        for (key, mode, has_clay) in [
+            (Key::Num2, Mode::Wire, false),
+            (Key::Num3, Mode::Tags, false),
+            (Key::Num4, Mode::Normals, false),
+            (Key::Num1, Mode::Clay, true),
+        ] {
+            let image = display.press(key);
+            assert_eq!(display.viewer.mode(), mode);
+            let middle = display.viewer.area.center() - Vec2::new(150.0, 0.0);
+            let color = image.pixel(middle.x as u32, middle.y as u32);
+            assert_eq!(is_clay(color), has_clay, "{mode:?}: {color:?}");
+        }
+    }
+
+    #[test]
+    fn the_panels_react_to_clicks() {
+        let mut display = Display::new(scene());
+        display.draw(Vec::new());
+        let area = display.viewer.area;
+        // Down the column of the checkboxes until one of them is hit
+        let mut hit = None;
+        let mut y = area.top();
+        while hit.is_none() && y < area.bottom() {
+            display.click_unseen(pos2(18.0, y));
+            hit = display.viewer.is_any_hidden().then_some(y);
+            y += 6.0;
+        }
+        let y = hit.expect("no checkbox was hit");
+        display.click_unseen(pos2(18.0, y));
+        assert!(!display.viewer.is_any_hidden());
+
+        // Along the bar at the top, whose buttons choose modes first and then directions
+        let mut modes = Vec::new();
+        let mut views = Vec::new();
+        let mut x = 4.0;
+        while x < 760.0 {
+            display.click_unseen(pos2(x, area.top() / 2.0));
+            modes.push(display.viewer.mode());
+            views.push(display.viewer.view());
+            x += 8.0;
+        }
+        modes.dedup();
+        views.dedup();
+        assert_eq!(modes, Mode::ALL.map(|(_, mode)| mode));
+        assert_eq!(views, NAMED.map(|(_, view)| view));
     }
 }
