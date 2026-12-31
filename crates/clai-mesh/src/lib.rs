@@ -5,6 +5,8 @@ mod build;
 mod geometry;
 mod id;
 mod mesh;
+mod select;
+mod tags;
 mod validate;
 
 pub use attr::Domain;
@@ -12,6 +14,8 @@ pub use build::{BuildError, Built, Polygons, Repairs};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};
+pub use select::{Element, Measurement, Selection, SelectionError};
+pub use tags::{QueryError, TagError, TagQuery, matches_pattern, to_tag_name};
 
 /// Vector types used in the public functions of this crate.
 pub use glam;

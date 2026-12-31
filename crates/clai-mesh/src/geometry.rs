@@ -42,6 +42,27 @@ impl Bounds {
     }
 }
 
+/// Area vector (see [`Mesh::face_area_vector`]) and centre of the surface of a polygon.
+pub(crate) fn polygon_center(points: &[DVec3]) -> (DVec3, DVec3) {
+    let origin = points[0];
+    let triangles = || {
+        points[1..].windows(2).map(|w| {
+            let (a, b) = (w[0] - origin, w[1] - origin);
+            (a.cross(b) / 2.0, (a + b) / 3.0)
+        })
+    };
+    let area_vector: DVec3 = triangles().map(|t| t.0).sum();
+    let normal = area_vector.normalize_or_zero();
+    let area = area_vector.length();
+    let center = if area > 0.0 {
+        // Triangles outside a concave polygon count negatively
+        origin + triangles().map(|(v, c)| c * v.dot(normal)).sum::<DVec3>() / area
+    } else {
+        points.iter().sum::<DVec3>() / points.len() as f64
+    };
+    (area_vector, center)
+}
+
 impl Mesh {
     /// `None` if the mesh has no vertices.
     pub fn bounds(&self) -> Option<Bounds> {
@@ -71,12 +92,10 @@ impl Mesh {
         self.face_area_vector(f).length()
     }
 
-    /// Average of the corners.
+    /// Centre of the surface.
     pub fn face_center(&self, f: FaceId) -> DVec3 {
-        let (sum, count) = self.face_verts(f).fold((DVec3::ZERO, 0.0), |(sum, n), v| {
-            (sum + self.point(v), n + 1.0)
-        });
-        sum / count
+        let points: Vec<DVec3> = self.face_verts(f).map(|v| self.point(v)).collect();
+        polygon_center(&points).1
     }
 
     pub fn edge_length(&self, e: EdgeId) -> f64 {

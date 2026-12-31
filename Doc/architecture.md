@@ -32,4 +32,6 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Half-edges are stored in pairs, so edge `i` owns the half-edges `2i` and `2i + 1`. A half-edge with a face is also that face's corner at the vertex where it starts; corner attributes are indexed by half-edge.
 - At most two faces meet at an edge, and all faces around a vertex can be reached from each other by walking around it. A vertex may lie on several borders, but two closed surfaces never share one. `Mesh::from_polygons` cuts other input open and reports it.
 - Removed elements leave gaps, so indices stay valid while a script runs. `Mesh::compact` closes the gaps afterwards.
-- `Mesh::validate` checks all of this. Tests call it after every operation.
+- Every element stores one number for all its tags: the index of a tag combination in a table of the mesh. Operations carry tags over by copying it.
+- A `Selection` remembers for which layout of the mesh it was made, so using it after a rebuild is an error instead of a wrong result.
+- `Mesh::validate` checks the structure. Tests call it after every operation.

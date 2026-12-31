@@ -2,7 +2,9 @@
 
 use crate::attr::{Domain, Layers};
 use crate::id::{EdgeId, FaceId, HalfId, MAX_SLOTS, NONE, REMOVED, VertId};
+use crate::tags::TagSets;
 use glam::DVec3;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Half {
@@ -22,7 +24,7 @@ pub(crate) struct Half {
 ///
 /// Removing elements leaves gaps, so indices of the remaining elements stay valid until
 /// [`Mesh::compact`] is called.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Mesh {
     pub(crate) points: Vec<DVec3>,
     /// A half-edge that starts at the vertex, one without a face if there is any.
@@ -36,6 +38,13 @@ pub struct Mesh {
     pub(crate) corner_attrs: Layers,
     pub(crate) edge_attrs: Layers,
     pub(crate) face_attrs: Layers,
+    pub(crate) tag_sets: TagSets,
+    /// Index of the tag set of each element.
+    pub(crate) vert_tags: Vec<u32>,
+    pub(crate) edge_tags: Vec<u32>,
+    pub(crate) face_tags: Vec<u32>,
+    /// Changes when indices get a new meaning. Selections remember it.
+    pub(crate) layout: u64,
 }
 
 /// Why [`Mesh::add_face`] refused a face.
@@ -54,7 +63,36 @@ pub enum AddFaceError {
     Entangled(VertId),
 }
 
+fn new_layout() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl Default for Mesh {
+    fn default() -> Self {
+        Self {
+            points: Vec::new(),
+            vert_half: Vec::new(),
+            halves: Vec::new(),
+            face_half: Vec::new(),
+            removed_verts: 0,
+            removed_edges: 0,
+            removed_faces: 0,
+            vert_attrs: Layers::default(),
+            corner_attrs: Layers::default(),
+            edge_attrs: Layers::default(),
+            face_attrs: Layers::default(),
+            tag_sets: TagSets::default(),
+            vert_tags: Vec::new(),
+            edge_tags: Vec::new(),
+            face_tags: Vec::new(),
+            layout: new_layout(),
+        }
+    }
+}
+
 impl Mesh {
+    /// A mesh without elements.
     pub fn new() -> Self {
         Self::default()
     }
@@ -222,7 +260,7 @@ impl Mesh {
         assert!(self.points.len() < MAX_SLOTS, "too many vertices");
         self.points.push(point);
         self.vert_half.push(NONE);
-        self.vert_attrs.resize(self.points.len());
+        self.resize_layers();
         VertId(self.points.len() as u32 - 1)
     }
 
@@ -284,7 +322,7 @@ impl Mesh {
         assert!(self.face_half.len() < MAX_SLOTS, "too many faces");
         let face = FaceId(self.face_half.len() as u32);
         self.face_half.push(halves[0].0);
-        self.face_attrs.resize(self.face_half.len());
+        self.resize_layers();
 
         for i in 0..n {
             let j = (i + 1) % n;
@@ -406,6 +444,13 @@ impl Mesh {
         self.corner_attrs.gather(&halves);
         self.edge_attrs.gather(&edges);
         self.face_attrs.gather(&faces);
+        let gather = |list: &mut Vec<u32>, kept: &[u32]| {
+            *list = kept.iter().map(|&i| list[i as usize]).collect();
+        };
+        gather(&mut self.vert_tags, &verts);
+        gather(&mut self.edge_tags, &edges);
+        gather(&mut self.face_tags, &faces);
+        self.layout = new_layout();
         self.removed_verts = 0;
         self.removed_edges = 0;
         self.removed_faces = 0;
@@ -453,9 +498,20 @@ impl Mesh {
                 face: NONE,
             });
         }
-        self.corner_attrs.resize(self.halves.len());
-        self.edge_attrs.resize(self.halves.len() / 2);
+        self.resize_layers();
         h
+    }
+
+    /// Adds entries for new elements to the attribute layers and tag lists.
+    pub(crate) fn resize_layers(&mut self) {
+        let (verts, halves, faces) = (self.points.len(), self.halves.len(), self.face_half.len());
+        self.vert_attrs.resize(verts);
+        self.corner_attrs.resize(halves);
+        self.edge_attrs.resize(halves / 2);
+        self.face_attrs.resize(faces);
+        self.vert_tags.resize(verts, 0);
+        self.edge_tags.resize(halves / 2, 0);
+        self.face_tags.resize(faces, 0);
     }
 
     /// Unlinks an edge that has no faces. Its vertices may end up without edges.

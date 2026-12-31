@@ -24,8 +24,11 @@ impl Mesh {
                 && self.vert_attrs.is_consistent(self.points.len())
                 && self.corner_attrs.is_consistent(self.halves.len())
                 && self.edge_attrs.is_consistent(edges)
-                && self.face_attrs.is_consistent(self.face_half.len()),
-            || "a layer has the wrong length".to_owned(),
+                && self.face_attrs.is_consistent(self.face_half.len())
+                && self.vert_tags.len() == self.points.len()
+                && self.edge_tags.len() == edges
+                && self.face_tags.len() == self.face_half.len(),
+            || "a layer or tag list has the wrong length".to_owned(),
         )?;
         ensure(
             self.verts().count() == self.vert_count()

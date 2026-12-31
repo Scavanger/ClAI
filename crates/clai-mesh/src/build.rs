@@ -471,10 +471,7 @@ impl Corners {
             halves,
             ..Mesh::default()
         };
-        mesh.vert_attrs.resize(mesh.points.len());
-        mesh.corner_attrs.resize(mesh.halves.len());
-        mesh.edge_attrs.resize(mesh.halves.len() / 2);
-        mesh.face_attrs.resize(mesh.face_half.len());
+        mesh.resize_layers();
         (mesh, half_of)
     }
 }
