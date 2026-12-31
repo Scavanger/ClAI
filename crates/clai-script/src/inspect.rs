@@ -3,10 +3,12 @@
 use crate::api::shapes::degrees;
 use crate::args;
 use crate::call::Fail;
-use crate::format::{Entry, list, number, summary, vector, without_numbers};
+use crate::format::{Entry, list, more, names, number, share, summary, vector, without_numbers};
 use clai_mesh::glam::{DAffine3, DVec3};
 use clai_mesh::{Bounds, Domain, Element, Mesh, Selection, TagQuery};
-use clai_scene::{NodeId, Scene};
+use clai_scene::{Node, NodeId, Scene};
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const MAX_LINES: usize = 50;
 const MAX_TAGS: usize = 40;
@@ -55,7 +57,7 @@ fn extent(bounds: Bounds) -> String {
     format!("size {size}, from {min} to {max}")
 }
 
-/// All objects of a scene with one line each. Children are indented.
+/// All objects of a scene. Children are indented.
 pub fn scene(scene: &Scene) -> String {
     if scene.is_empty() {
         return "the scene is empty".to_owned();
@@ -68,40 +70,96 @@ pub fn scene(scene: &Scene) -> String {
         header.push_str(&format!(", {}", extent(bounds)));
     }
 
-    let mut entries = Vec::new();
-    // The next object last, with its depth
-    let mut open: Vec<(NodeId, usize)> = Vec::new();
-    open.extend(scene.children(None).into_iter().rev().map(|id| (id, 0)));
-    while let Some((id, depth)) = open.pop() {
-        let children = scene.children(Some(id));
-        open.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
-        let Ok(node) = scene.node(id) else {
-            continue;
-        };
-        let size = match size_of(scene, id) {
-            Some(size) => format!(", {}", vector(size)),
-            None => String::new(),
-        };
-        let parent = node.parent().and_then(|parent| scene.node(parent).ok());
-        entries.push(Entry {
-            prefix: "  ".repeat(depth),
-            name: node.name(),
-            text: summary(node) + &size,
-            scope: parent.map_or(String::new(), |parent| without_numbers(parent.name())),
-        });
-    }
-    let mut lines = list(&entries, MAX_LINES);
-    lines.insert(0, header);
+    let mut lines = vec![header];
+    lines.extend(tree(scene));
     lines.join("\n")
 }
 
-/// Size of an object, or of everything in a group.
+type Named<'a> = (NodeId, &'a Node);
+
+/// Objects that differ only in the numbers of their names share a line if everything below
+/// them is the same as well. Then only the children of the first one are listed.
+fn tree(scene: &Scene) -> Vec<String> {
+    let mut children: HashMap<Option<NodeId>, Vec<Named>> = HashMap::new();
+    for (id, node) in scene.iter() {
+        children.entry(node.parent()).or_default().push((id, node));
+    }
+    let below = |id| children.get(&id).map_or(&[][..], Vec::as_slice);
+
+    // Parents before their children. A recursion could need too much stack
+    let mut order: Vec<Named> = below(None).to_vec();
+    let mut next = 0;
+    while next < order.len() {
+        order.extend(below(Some(order[next].0)));
+        next += 1;
+    }
+    let mut texts: HashMap<NodeId, String> = HashMap::new();
+    let mut hashes: HashMap<NodeId, u64> = HashMap::new();
+    for &(id, node) in order.iter().rev() {
+        let size = size_of(scene, id).map(|size| format!(", {}", vector(size)));
+        let text = summary(node) + &size.unwrap_or_default();
+        let mut hasher = DefaultHasher::new();
+        without_numbers(node.name()).hash(&mut hasher);
+        text.hash(&mut hasher);
+        for (child, _) in below(Some(id)) {
+            hashes.get(child).hash(&mut hasher);
+        }
+        hashes.insert(id, hasher.finish());
+        texts.insert(id, text);
+    }
+
+    let mut lines = Vec::new();
+    let mut shown = 0;
+    // The next line last, with its depth and the number of objects like the first one
+    let mut open: Vec<(Vec<Named>, usize, usize)> = Vec::new();
+    let roots = shared(below(None), &hashes).into_iter().rev();
+    open.extend(roots.map(|nodes| (nodes, 0, 1)));
+    while let Some((nodes, depth, times)) = open.pop() {
+        if lines.len() == MAX_LINES {
+            lines.push(more(scene.len() - shown));
+            break;
+        }
+        let times = times * nodes.len();
+        shown += times;
+        let (id, first) = nodes[0];
+        let last = nodes[nodes.len() - 1].1;
+        let names = names(first.name(), last.name(), nodes.len());
+        let text = texts.get(&id).map_or("", String::as_str);
+        lines.push(format!("{}{names} {text}", "  ".repeat(depth)));
+        let children = shared(below(Some(id)), &hashes).into_iter().rev();
+        open.extend(children.map(|nodes| (nodes, depth + 1, times)));
+    }
+    lines
+}
+
+/// Puts equal siblings together.
+fn shared<'a>(siblings: &[Named<'a>], hashes: &HashMap<NodeId, u64>) -> Vec<Vec<Named<'a>>> {
+    let groups = share(siblings.iter().map(|(id, _)| hashes.get(id)));
+    let nodes = |members: Vec<usize>| members.into_iter().map(|i| siblings[i]).collect();
+    groups.into_iter().map(nodes).collect()
+}
+
+/// Size of an object along its own axes. A group is as large as everything in it.
 fn size_of(scene: &Scene, id: NodeId) -> Option<DVec3> {
-    let ids = match scene.node(id).ok()?.mesh() {
-        Some(_) => vec![id],
-        None => scene.subtree(id).ok()?,
-    };
-    Some(scene.bounds(ids).ok()??.size())
+    let world = scene.world(id).ok()?;
+    let (scale, _, _) = world.to_scale_rotation_translation();
+    if let Some(mesh) = scene.node(id).ok()?.mesh() {
+        return Some(mesh.bounds()?.size() * scale.abs());
+    }
+    let mut result: Option<Bounds> = None;
+    for below in scene.subtree(id).ok()? {
+        let Ok(mesh) = scene.mesh(below) else {
+            continue;
+        };
+        let to_group = world.inverse() * scene.world(below).ok()?;
+        let points = mesh
+            .verts()
+            .map(|v| to_group.transform_point3(mesh.point(v)));
+        if let Some(bounds) = Bounds::of(points) {
+            result = Some(result.map_or(bounds, |r| r.union(bounds)));
+        }
+    }
+    Some(result?.size() * scale.abs())
 }
 
 /// Everything worth knowing about one object. Measures are in scene coordinates.
@@ -142,10 +200,9 @@ pub fn object(scene: &Scene, id: NodeId) -> Result<String, String> {
         .iter()
         .filter_map(|&child| scene.node(child).ok())
         .map(|child| Entry {
-            prefix: "  ".to_owned(),
+            prefix: "  ",
             name: child.name(),
             text: summary(child),
-            scope: String::new(),
         })
         .collect();
     if !children.is_empty() {

@@ -1,0 +1,79 @@
+# Setup for MCP clients
+
+ClAI works with every client that can start a local MCP server over standard input and output.
+
+## 1. Install
+
+Download a [release](https://github.com/Scavanger/ClAI/releases) or [build it](../README.md#building). Put `clai` into a directory of your `PATH`, or write its full path wherever this guide says `clai`. Then check that everything works:
+
+```sh
+clai doctor
+```
+
+## 2. Register the server
+
+**Claude Code**
+
+```sh
+claude mcp add --scope user clai -- clai mcp
+```
+
+`--scope user` makes it available in all your projects. Without it, only the current project gets it.
+
+**Codex**
+
+```sh
+codex mcp add clai -- clai mcp
+```
+
+**Claude Desktop** starts servers outside of your projects, so tell ClAI where it may work. Add this to `claude_desktop_config.json`, which is in `%APPDATA%\Claude` on Windows and in `~/Library/Application Support/Claude` on macOS:
+
+```json
+{
+  "mcpServers": {
+    "clai": {
+      "command": "clai",
+      "args": ["mcp", "--dir", "C:/Users/me/Models"]
+    }
+  }
+}
+```
+
+**Other clients** mostly use the same JSON entry in a file of their own; see their documentation for its name. Some also want `"type": "stdio"`.
+
+Restart the client afterwards.
+
+## 3. Install the skill
+
+The skill teaches an agent how to work with ClAI: in which order to proceed, what to check and how to save tokens. The server works without it, but the results are better with it.
+
+| Client | Command |
+|---|---|
+| Claude Code | `clai skill --out ~/.claude/skills` (in PowerShell `clai skill --out "$HOME\.claude\skills"`) |
+| Others with support for skills | `clai skill --out <their skill directory>` |
+| All others | `clai skill` prints the text, for example for the instructions of a project |
+
+Repeat this after each update of ClAI.
+
+## 4. Try it
+
+Ask your agent for something simple:
+
+> Build a wooden stool with ClAI, show it to me and export it as stool.glb.
+
+## Options of `clai mcp`
+
+| Option | Meaning |
+|---|---|
+| `--dir <DIR>` | Working directory. All paths are relative to it. Default: the directory in which the client starts the server. The agent can ask for it with the `status` action of the `session` tool. |
+| `--allow <DIR>` | Another directory the agent may read and write. Can be repeated. |
+| `--time-limit <SECONDS>` | Time after which a script is stopped. Default: 30. |
+
+The agent can read and write models and projects in the working directory and the allowed directories, and nothing else. It can replace files there, so do not choose a directory with files you cannot lose.
+
+## Problems
+
+- **"started in '/', choose a working directory with --dir":** the client starts servers in the root of the file system. Add `--dir`.
+- **The client does not find `clai`:** many clients do not use the `PATH` of your terminal. Write the full path. In JSON, write `/` or `\\` instead of `\` in Windows paths.
+- **No images:** run `clai doctor`. On Linux without a graphics card, install a software Vulkan driver (`mesa-vulkan-drivers` on Debian and Ubuntu). Everything except images works without it.
+- **The scene is gone:** it lives in the running server. Ask the agent to save a project before you close the client.

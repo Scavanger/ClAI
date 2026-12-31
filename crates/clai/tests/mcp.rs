@@ -255,10 +255,11 @@ fn a_session_can_be_undone_and_saved() {
     client.session(json!({"action": "new"}));
     assert_eq!(client.text("inspect", json!({})), "the scene is empty");
     client.session(json!({"action": "undo"}));
-    assert_eq!(
-        client.session(json!({"action": "status"})),
-        "2 objects, 2 undo steps, 1 redo steps, checkpoints: first"
-    );
+    let status = client.session(json!({"action": "status"}));
+    let expected = "2 objects, 2 undo steps, 1 redo steps\ncheckpoints: first\nworking directory: ";
+    assert!(status.starts_with(expected), "{status}");
+    let name = directory.path().file_name().unwrap().to_str().unwrap();
+    assert!(status.ends_with(name) && !status.contains('?'), "{status}");
 
     // Another session must not replace it by accident
     let mut other = Client::start(directory.path());

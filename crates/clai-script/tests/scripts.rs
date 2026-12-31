@@ -130,10 +130,8 @@ fn scenes_and_objects_can_be_inspected() {
     assert!(lines[0].starts_with("8 objects, "), "{text}");
     assert_eq!(lines[1], "crate 8v 6f, closed, {1, 0.6, 0.6}");
     assert!(lines[2].starts_with("  knob1 .. knob5 (5x) "), "{text}");
-    assert!(
-        lines[3].starts_with("sheet 4v 1f, open, {1, 0, 2}"),
-        "{text}"
-    );
+    // Sizes do not depend on the rotation
+    assert_eq!(lines[3], "sheet 4v 1f, open, {2, 0, 1}");
     assert_eq!(lines[4], "empty group");
 
     let object = |name: &str| {
@@ -159,6 +157,25 @@ fn scenes_and_objects_can_be_inspected() {
         object("crat").unwrap_err(),
         "there is no object named 'crat', did you mean 'crate'?"
     );
+
+    // Equal groups share their lines
+    let source = r#"
+        for i = 1, 40 do
+            local lamp = group("lamp" .. i, {}, {at = {i, 0, 0}, rot = {0, 7 * i, 0}})
+            box("lamp" .. i .. "_foot", {0.2, 0.1, 0.2 + i // 40, parent = lamp})
+            for j = 1, 3 do sphere("bulb" .. i .. "_" .. j, {r = 0.1, parent = lamp}) end
+        end
+        for i = 1, 60 do box("size" .. i, i) end
+    "#;
+    let mut lamps = Scene::new();
+    try_run(&mut lamps, source).unwrap();
+    let text = inspect::scene(&lamps);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[1], "lamp1 .. lamp39 (39x) group, {0.2, 0.2, 0.2}");
+    assert_eq!(lines[2], "  lamp1_foot 8v 6f, closed, {0.2, 0.1, 0.2}");
+    assert!(lines[3].starts_with("  bulb1_1 .. bulb1_3 (3x) "), "{text}");
+    assert!(lines[4].starts_with("lamp40 group"), "{text}");
+    assert_eq!(lines[51..], ["... and 16 more objects"]);
 
     let crate_ = scene.find("crate").unwrap();
     let part = |query: &str| inspect::find_part(&scene, crate_, query);
@@ -569,6 +586,9 @@ fn docs_find_topics_and_functions() {
     assert_eq!(error, "nothing found for 'cube', did you mean 'box'?");
     let two = docs::lookup("box, sphere").unwrap();
     assert!(two.contains("box(name,") && two.contains("sphere(name,"));
+    // What several functions have in common is explained once
+    assert_eq!(two.matches("  parent: object").count(), 1);
+    assert_eq!(two.matches("  r: number").count(), 1);
     // Words that are no names are searched in the descriptions
     let found = docs::lookup("write objects file").unwrap();
     assert!(found.starts_with("export(path, [objects]) - "), "{found}");

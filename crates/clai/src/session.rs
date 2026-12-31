@@ -199,8 +199,11 @@ impl Session {
             false => checkpoints.join(", "),
         };
         let objects = self.history.scene().len();
+        let directory = self.files().map(FileAccess::base).unwrap_or_default();
         format!(
-            "{objects} objects, {undo} undo steps, {redo} redo steps, checkpoints: {checkpoints}"
+            "{objects} objects, {undo} undo steps, {redo} redo steps\n\
+             checkpoints: {checkpoints}\n\
+             working directory: {directory}"
         )
     }
 

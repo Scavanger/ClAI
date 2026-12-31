@@ -94,9 +94,16 @@ pub fn lookup(query: &str) -> Result<String, String> {
     if words.is_empty() {
         return Ok(index());
     }
-    let found: Option<Vec<String>> = words.iter().map(|word| entry(word)).collect();
-    if let Some(found) = found {
-        return Ok(found.join("\n"));
+    let mut texts: Vec<String> = Vec::new();
+    let mut found: Vec<&'static Func> = Vec::new();
+    if words
+        .iter()
+        .all(|word| add_entry(word, &mut texts, &mut found))
+    {
+        if !found.is_empty() {
+            texts.push(describe(&found));
+        }
+        return Ok(texts.join("\n"));
     }
     if let [word] = words[..] {
         let names = TOPICS.iter().map(|t| t.name).chain(funcs().map(|f| f.name));
@@ -112,21 +119,22 @@ pub fn lookup(query: &str) -> Result<String, String> {
     })
 }
 
-/// Help for one topic or function.
-fn entry(word: &str) -> Option<String> {
+/// Adds the help for one topic or function. Returns whether it exists.
+fn add_entry(word: &str, texts: &mut Vec<String>, found: &mut Vec<&'static Func>) -> bool {
     let name = word.trim_end_matches("()");
     let name = name.rsplit([':', '.']).next().unwrap_or(name);
     if name == "basics" {
-        return Some(BASICS.to_owned());
+        texts.push(BASICS.to_owned());
+        return true;
     }
-    let mut parts: Vec<String> = Vec::new();
+    let before = found.len();
     if let Some(topic) = TOPICS.iter().find(|topic| topic.name == name) {
-        parts.push(format!("{}\n", topic.doc));
-        parts.extend(topic.funcs.iter().map(describe));
+        texts.push(format!("{}\n", topic.doc));
+        found.extend(topic.funcs);
     } else {
-        parts.extend(funcs().filter(|f| f.name == name).map(describe));
+        found.extend(funcs().filter(|f| f.name == name));
     }
-    (!parts.is_empty()).then(|| parts.join("\n"))
+    found.len() > before
 }
 
 const MAX_RESULTS: usize = 10;
@@ -136,7 +144,7 @@ fn search(words: &[&str]) -> Option<String> {
     let words: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
     let mut found: Vec<(usize, &Func)> = funcs()
         .map(|func| {
-            let text = describe(func).to_lowercase();
+            let text = describe(&[func]).to_lowercase();
             let count = words.iter().filter(|w| text.contains(w.as_str())).count();
             (count, func)
         })
@@ -151,19 +159,39 @@ fn search(words: &[&str]) -> Option<String> {
     Some(lines.collect())
 }
 
-fn describe(func: &Func) -> String {
-    let mut text = format!("{}\n  {}\n", signature(func), func.doc);
-    for param in func.params.iter().chain(func.options.iter()) {
-        text.push_str(&format!(
-            "  {}: {} - {}\n",
-            param.name,
-            param.kind.label(),
-            param.doc
+fn params(func: &Func) -> impl Iterator<Item = &'static Param> + use<> {
+    func.params.iter().chain(func.options.iter())
+}
+
+/// Explains functions. Parameters that several of them have in common are explained once.
+fn describe(funcs: &[&Func]) -> String {
+    let line =
+        |param: &Param| format!("  {}: {} - {}\n", param.name, param.kind.label(), param.doc);
+    let mut common: Vec<&Param> = Vec::new();
+    for (i, func) in funcs.iter().enumerate() {
+        let others = || funcs[..i].iter().flat_map(|other| params(other));
+        let repeated = params(func).filter(|&p| !common.contains(&p) && others().any(|o| o == p));
+        let repeated: Vec<&Param> = repeated.collect();
+        common.extend(repeated);
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if !common.is_empty() {
+        let lines: String = common.iter().map(|param| line(param)).collect();
+        parts.push(format!(
+            "Parameters, unless a function explains its own:\n{lines}"
         ));
     }
-    let example = func.example.replace('\n', "\n    ");
-    text.push_str(&format!("  Example:\n    {example}\n"));
-    text
+    for func in funcs {
+        let own = params(func).filter(|param| !common.contains(param));
+        let own: String = own.map(line).collect();
+        let example = func.example.replace('\n', "\n    ");
+        parts.push(format!(
+            "{}\n  {}\n{own}  Example:\n    {example}\n",
+            signature(func),
+            func.doc
+        ));
+    }
+    parts.join("\n")
 }
 
 /// The complete reference as Markdown, stored in `Doc/api.md`.
@@ -189,7 +217,7 @@ fn topic_markdown(topic: &Topic) -> String {
             signature(func),
             func.doc
         ));
-        let params: Vec<&Param> = func.params.iter().chain(func.options.iter()).collect();
+        let params: Vec<&Param> = params(func).collect();
         if !params.is_empty() {
             text.push_str("\n| Name | Value | Default | Meaning |\n|---|---|---|---|\n");
         }

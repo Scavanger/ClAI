@@ -91,6 +91,29 @@ fn docs_show_help() {
 }
 
 #[test]
+fn the_skill_can_be_installed_and_its_scripts_run() {
+    let directory = Directory::new("skill");
+    let printed = clai(directory.path(), &["skill"]);
+    let text = String::from_utf8(printed.stdout).unwrap();
+    assert!(text.starts_with("---\nname: clai\ndescription: "));
+    for _ in 0..2 {
+        let output = clai(directory.path(), &["skill", "--out", "skills"]);
+        assert!(output.status.success());
+    }
+    let installed = directory.path().join("skills/clai/SKILL.md");
+    assert_eq!(std::fs::read_to_string(installed).unwrap(), text);
+
+    let blocks = text.split("```lua\n").skip(1);
+    let scripts: Vec<&str> = blocks.filter_map(|b| b.split("```").next()).collect();
+    assert!(!scripts.is_empty());
+    for script in scripts {
+        std::fs::write(directory.path().join("skill.luau"), script).unwrap();
+        let output = clai(directory.path(), &["run", "skill.luau"]);
+        assert!(output.status.success(), "{:?}", lines(&output.stderr));
+    }
+}
+
+#[test]
 fn examples_run() {
     let directory = Directory::new("examples");
     let mut count = 0;

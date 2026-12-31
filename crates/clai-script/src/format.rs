@@ -8,6 +8,7 @@ use clai_mesh::{Element, Mesh};
 use clai_scene::{Change, Node, NodeId, Scene};
 use mlua::{Table, Value as Luau};
 use std::collections::HashMap;
+use std::hash::Hash;
 
 /// Up to six significant digits, enough for the sizes of real things.
 pub fn number(n: f64) -> String {
@@ -128,60 +129,65 @@ fn table(table: &Table, scene: &Scene, depth: usize) -> String {
 /// One object in a list.
 pub struct Entry<'a> {
     /// Stands before the name.
-    pub prefix: String,
+    pub prefix: &'a str,
     pub name: &'a str,
     /// Stands after the name.
     pub text: String,
-    /// Only entries with the same value may share a line.
-    pub scope: String,
 }
 
 /// Fewer entries are written one by one.
 const MIN_SHARED: usize = 3;
 
+/// Puts entries with the same key together, in the order of the first ones. Returns their
+/// indices.
+pub fn share<K: Hash + Eq>(keys: impl IntoIterator<Item = K>) -> Vec<Vec<usize>> {
+    let mut shared: HashMap<K, Vec<usize>> = HashMap::new();
+    for (i, key) in keys.into_iter().enumerate() {
+        shared.entry(key).or_default().push(i);
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for members in shared.into_values() {
+        if members.len() < MIN_SHARED {
+            groups.extend(members.into_iter().map(|i| vec![i]));
+        } else {
+            groups.push(members);
+        }
+    }
+    groups.sort_unstable();
+    groups
+}
+
+/// The names of objects that share a line, for example `bolt1 .. bolt40 (40x)`.
+pub fn names(first: &str, last: &str, count: usize) -> String {
+    match count {
+        1 => first.to_owned(),
+        _ => format!("{first} .. {last} ({count}x)"),
+    }
+}
+
 /// Writes one line for each entry. Entries that differ only in the numbers of their names
 /// share a line, for example `+ bolt1 .. bolt40 (40x) 32v 18f, closed`.
 pub fn list(entries: &[Entry], max_lines: usize) -> Vec<String> {
-    let mut shared: HashMap<(&str, String, &str, &str), Vec<usize>> = HashMap::new();
-    for (i, entry) in entries.iter().enumerate() {
-        let key = (
-            &*entry.prefix,
-            without_numbers(entry.name),
-            &*entry.text,
-            &*entry.scope,
-        );
-        shared.entry(key).or_default().push(i);
-    }
-    let mut lines: Vec<&[usize]> = Vec::new();
-    for members in shared.values() {
-        match members.len() {
-            0..MIN_SHARED => lines.extend(members.chunks(1)),
-            _ => lines.push(members),
-        }
-    }
-    lines.sort_unstable();
-    let mut texts: Vec<String> = lines
-        .iter()
-        .take(max_lines)
-        .map(|members| {
-            let first = &entries[members[0]];
-            let names = match members[..] {
-                [_] => first.name.to_owned(),
-                [.., last] => {
-                    let (last, count) = (entries[last].name, members.len());
-                    format!("{} .. {last} ({count}x)", first.name)
-                }
-                [] => String::new(),
-            };
-            let line = format!("{}{names} {}", first.prefix, first.text);
-            line.trim_end().to_owned()
-        })
-        .collect();
-    let rest: usize = lines.iter().skip(max_lines).map(|m| m.len()).sum();
+    let keys = entries.iter();
+    let groups = share(keys.map(|e| (e.prefix, without_numbers(e.name), &*e.text)));
+    let lines = groups.iter().take(max_lines).map(|members| {
+        let first = &entries[members[0]];
+        let last = &entries[members[members.len() - 1]];
+        let names = names(first.name, last.name, members.len());
+        let line = format!("{}{names} {}", first.prefix, first.text);
+        line.trim_end().to_owned()
+    });
+    let mut lines: Vec<String> = lines.collect();
+    let rest: usize = groups.iter().skip(max_lines).map(Vec::len).sum();
     if rest > 0 {
-        texts.push(format!("... and {rest} more objects"));
+        lines.push(more(rest));
     }
-    texts
+    lines
+}
+
+/// Ends a list that is too long.
+pub fn more(objects: usize) -> String {
+    format!("... and {objects} more objects")
 }
 
 /// A name in which every number is replaced by the same character.
@@ -240,10 +246,9 @@ fn change<'a>(change: &Change<'a>) -> Entry<'a> {
         }
     };
     Entry {
-        prefix: sign.to_owned(),
+        prefix: sign,
         name,
         text,
-        scope: String::new(),
     }
 }
 

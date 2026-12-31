@@ -88,7 +88,7 @@ pub enum Default {
     Zero3,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Param {
     pub name: &'static str,
     pub kind: Kind,

@@ -63,6 +63,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Problems an agent can solve are tool results with `isError`, because clients hide protocol errors from the agent.
 - Replies name only what changed. Objects whose names differ only in their numbers share a line (`+ bolt1 .. bolt40 (40x) 32v 18f, closed`), as do objects in `inspect`.
 - Only calls that change the scene are undo steps. `save` refuses to replace a project that was not opened or saved in the same session, unless the agent asks for it.
+- `skills/clai/SKILL.md` tells agents how to proceed and is part of the program (`clai skill`). It explains no single functions, because `docs` does. Tests run the scripts in it.
 - The working directory limits which files an agent can reach. Some clients start servers in the root of the file system, so the server refuses to start there without `--dir`.
 - `crates/clai/tests/mcp.rs` starts the finished program like a client and checks replies, images, errors and token budgets.
 

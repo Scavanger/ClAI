@@ -4,7 +4,9 @@ A headless polygon mesh modeller for AI agents, written in Rust. The name plays 
 
 ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and video through a small built-in MCP interface. It has no graphical interface apart from an optional preview window.
 
-> **Status:** early development. Scripts can build models from basic shapes and export them. Editing tools, images and the MCP server follow next.
+![A stone well with a wooden roof, rendered by ClAI](Doc/images/well.png)
+
+> **Status:** early development. Agents can build models from basic shapes, look at them and export them. Tools for editing meshes, such as bevel and extrude, follow next.
 
 ## Goals
 
@@ -15,9 +17,26 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 NURBS and CAD features are out of scope.
 
-## Usage
+## Usage with an agent
 
-ClAI builds models with [Luau](https://luau.org) scripts:
+```sh
+claude mcp add --scope user clai -- clai mcp    # registers ClAI in Claude Code
+clai skill --out ~/.claude/skills               # teaches Claude how to use it
+```
+
+Then ask for a model, for example: *Build a wooden stool with ClAI, show it to me and export it as stool.glb.* The [setup guide](Doc/mcp.md) covers other clients and all options.
+
+| Tool | Purpose |
+|---|---|
+| `run` | Runs a script that edits the scene, and shows the result on request |
+| `view` | Renders one image with one or more labelled views, as clay, wireframe, tags or normals |
+| `inspect` | Lists the objects or measures one of them |
+| `docs` | Explains script functions |
+| `session` | Undo, redo, checkpoints and `.clai` project files |
+
+## Scripts
+
+Models are built with [Luau](https://luau.org) scripts. They also run without an agent:
 
 ```lua
 local crate = box("crate", {1, 0.6, 0.6, anchor = "bottom"})
@@ -36,7 +55,7 @@ clai docs box           # explains one of them
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
 - Files can be imported and exported as glTF (`.glb`, `.gltf`) and OBJ. More formats will follow.
-- [examples/lighthouse.luau](examples/lighthouse.luau) is a larger example.
+- [examples/lighthouse.luau](examples/lighthouse.luau) and [examples/well.luau](examples/well.luau) (see the image above) are larger examples.
 
 ## Building
 
@@ -51,6 +70,7 @@ cargo run --release -p clai -- doctor
 
 ## Documentation
 
+- [Setup for MCP clients](Doc/mcp.md)
 - [Requirements](Doc/requirements.md)
 - [Architecture](Doc/architecture.md)
 - [Script reference](Doc/api.md)
