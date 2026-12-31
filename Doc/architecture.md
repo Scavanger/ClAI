@@ -77,7 +77,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Names of views, axes, scale and legend are drawn into the finished image on the CPU.
 - Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.
-- Tests compare images with `crates/clai-render/tests/images`. Adapters differ slightly, so a small share of the pixels may be different. After a wanted change, run `UPDATE_IMAGES=1 cargo test -p clai-render` and look at the new images.
+- Tests compare images with `crates/clai-render/tests/images`. Adapters differ slightly, so a small share of the pixels may be different. CI runs them on all three platforms and keeps the images of failed comparisons as artifacts. After a wanted change, run `UPDATE_IMAGES=1 cargo test -p clai-render` and look at the new images.
 
 ## Files
 
