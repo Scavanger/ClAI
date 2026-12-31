@@ -567,55 +567,97 @@ print(box("crate", 1):tags().faces.side)
 ### faces
 
 ```
-object:faces([query]) -> selection
+object:faces([query], {[normal], within=30, [x], [y], [z], [border], [near]}) -> selection
 ```
 
-Selects faces by tag.
+Selects faces by tag, direction and place. All conditions have to be met.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `query` | text |  | tag or tag query, all if missing |
+| `normal` | {x, y, z} |  | direction the elements face |
+| `within` | number | `30` | largest angle to that direction in degrees |
+| `x` | {from, to} |  | elements that lie completely between |
+| `y` | {from, to} |  | the same for the height |
+| `z` | {from, to} |  | the same for the depth |
+| `border` | true or false |  | whether they are on an open border |
+| `near` | {x, y, z} |  | only the one closest to this point |
 
 ```lua
 local crate = box("crate", {1, 1, 1, seg = 2})
-print(#crate:faces("side & !front"))
+print(#crate:faces("side & !front"), #crate:faces({normal = {0, 1, 0}}))
 ```
 
 ### edges
 
 ```
-object:edges([query]) -> selection
+object:edges([query], {[sharp], [normal], within=30, [x], [y], [z], [border], [near]}) -> selection
 ```
 
-Selects edges by tag. The edges of tagged faces are faces(query):edges().
+Selects edges by tag, angle, direction and place. The edges of tagged faces are faces(query):edges().
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `query` | text |  | tag or tag query, all if missing |
+| `sharp` | number |  | smallest angle in degrees between the two faces, 0 if they are flat |
+| `normal` | {x, y, z} |  | direction the elements face |
+| `within` | number | `30` | largest angle to that direction in degrees |
+| `x` | {from, to} |  | elements that lie completely between |
+| `y` | {from, to} |  | the same for the height |
+| `z` | {from, to} |  | the same for the depth |
+| `border` | true or false |  | whether they are on an open border |
+| `near` | {x, y, z} |  | only the one closest to this point |
 
 ```lua
-plane("sheet", 1):edges("front"):tag("fold")
+local crate = box("crate", {1, 1, 1, seg = 2})
+crate:edges({sharp = 30, y = {0.5, 0.5}}):tag("rim")
 ```
 
 ### verts
 
 ```
-object:verts([query]) -> selection
+object:verts([query], {[normal], within=30, [x], [y], [z], [border], [near]}) -> selection
 ```
 
-Selects vertices by tag. The vertices of tagged faces are faces(query):verts().
+Selects vertices by tag, direction and place. The vertices of tagged faces are faces(query):verts().
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `query` | text |  | tag or tag query, all if missing |
+| `normal` | {x, y, z} |  | direction the elements face |
+| `within` | number | `30` | largest angle to that direction in degrees |
+| `x` | {from, to} |  | elements that lie completely between |
+| `y` | {from, to} |  | the same for the height |
+| `z` | {from, to} |  | the same for the depth |
+| `border` | true or false |  | whether they are on an open border |
+| `near` | {x, y, z} |  | only the one closest to this point |
 
 ```lua
-print(#box("crate", 1):verts())
+print(#box("crate", 1):verts({x = {0, math.huge}}))
+```
+
+### raycast
+
+```
+object:raycast(from, direction) -> {face, point, normal, distance} or nil
+```
+
+Finds the first face of the object on a ray. The face is a selection.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `from` | {x, y, z} | required | start of the ray in scene coordinates |
+| `direction` | {x, y, z} | required | where it goes |
+
+```lua
+local ball = sphere("ball", {r = 1})
+local hit = ball:raycast({0.2, 5, 0}, {0, -1, 0})
+if hit then sphere("knob", {r = 0.1, at = hit.point}) end
 ```
 
 ## selection
 
-Tag and measure faces, edges and vertices. Positions are in scene coordinates.
+Tag, measure and combine faces, edges and vertices. Positions are in scene coordinates.
 
 ### tag
 
@@ -664,22 +706,48 @@ print(box("crate", 1):faces():count())
 ### faces
 
 ```
-selection:faces() -> selection
+selection:faces([query], {any=false, [normal], within=30, [x], [y], [z], [border], [near]}) -> selection
 ```
 
-Selects the faces whose edges or vertices are all selected.
+Selects the faces whose edges or vertices are all selected, or filters faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `query` | text |  | tag or tag query, all if missing |
+| `any` | true or false | `false` | also elements that are only partly selected |
+| `normal` | {x, y, z} |  | direction the elements face |
+| `within` | number | `30` | largest angle to that direction in degrees |
+| `x` | {from, to} |  | elements that lie completely between |
+| `y` | {from, to} |  | the same for the height |
+| `z` | {from, to} |  | the same for the depth |
+| `border` | true or false |  | whether they are on an open border |
+| `near` | {x, y, z} |  | only the one closest to this point |
 
 ```lua
-print(#box("crate", 1):faces("top"):verts():faces())
+local crate = box("crate", 1)
+print(#crate:faces("top"):verts():faces({any = true}))
 ```
 
 ### edges
 
 ```
-selection:edges() -> selection
+selection:edges([query], {any=false, [sharp], [normal], within=30, [x], [y], [z], [border], [near]}) -> selection
 ```
 
-Selects the edges of the faces, or the edges with both vertices selected.
+Selects the edges of the faces, or the edges with both vertices selected, or filters edges.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `query` | text |  | tag or tag query, all if missing |
+| `any` | true or false | `false` | also elements that are only partly selected |
+| `sharp` | number |  | smallest angle in degrees between the two faces, 0 if they are flat |
+| `normal` | {x, y, z} |  | direction the elements face |
+| `within` | number | `30` | largest angle to that direction in degrees |
+| `x` | {from, to} |  | elements that lie completely between |
+| `y` | {from, to} |  | the same for the height |
+| `z` | {from, to} |  | the same for the depth |
+| `border` | true or false |  | whether they are on an open border |
+| `near` | {x, y, z} |  | only the one closest to this point |
 
 ```lua
 local crate = box("crate", 1)
@@ -689,13 +757,141 @@ print(#(crate:faces("top"):edges() * crate:faces("front"):edges()))
 ### verts
 
 ```
-selection:verts() -> selection
+selection:verts([query], {[normal], within=30, [x], [y], [z], [border], [near]}) -> selection
 ```
 
-Selects the vertices of the faces or edges.
+Selects the vertices of the faces or edges, or filters vertices.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `query` | text |  | tag or tag query, all if missing |
+| `normal` | {x, y, z} |  | direction the elements face |
+| `within` | number | `30` | largest angle to that direction in degrees |
+| `x` | {from, to} |  | elements that lie completely between |
+| `y` | {from, to} |  | the same for the height |
+| `z` | {from, to} |  | the same for the depth |
+| `border` | true or false |  | whether they are on an open border |
+| `near` | {x, y, z} |  | only the one closest to this point |
 
 ```lua
 print(#box("crate", 1):faces("top"):verts())
+```
+
+### where
+
+```
+selection:where(test) -> selection
+```
+
+Keeps the elements for which a function returns true.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `test` | function | required | gets {center, normal, size} and the number of each element, returns true to keep it |
+
+```lua
+local ball = sphere("ball", {r = 1})
+ball:faces():where(function(f) return f.center.x > f.center.y end):tag("half")
+```
+
+### each
+
+```
+selection:each() -> list of selections
+```
+
+Splits the selection into one selection per element, for loops.
+
+```lua
+for i, face in box("crate", 1):faces("side"):each() do
+  sphere("knob" .. i, {r = 0.05, at = face:center()})
+end
+```
+
+### loop
+
+```
+selection:loop() -> selection
+```
+
+Continues each edge straight on in both directions, across vertices with four edges. Border edges follow the border.
+
+```lua
+local can = cylinder("can", {r = 0.1, h = 0.3, hseg = 3})
+can:edges({near = {0, 0.05, 0.1}}):loop():tag("ring")
+```
+
+### ring
+
+```
+selection:ring() -> selection
+```
+
+Continues each edge to the opposite edges of the quads next to it, like the rungs of a ladder.
+
+```lua
+print(#box("crate", 1):edges({near = {0.5, 0, 0.5}}):ring())
+```
+
+### grow
+
+```
+selection:grow([steps]) -> selection
+```
+
+Adds the neighbours, which are all elements that share a vertex.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `steps` | whole number | `1` | how often |
+
+```lua
+print(#sphere("ball", {r = 1}):faces("top"):grow(2))
+```
+
+### shrink
+
+```
+selection:shrink([steps]) -> selection
+```
+
+Removes the outermost elements, the opposite of grow.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `steps` | whole number | `1` | how often |
+
+```lua
+print(#sphere("ball", {r = 1}):faces("upper"):shrink(2))
+```
+
+### outline
+
+```
+selection:outline() -> selection
+```
+
+Selects the edges around the faces.
+
+```lua
+box("crate", {1, 1, 1, seg = 2}):faces("top"):outline():tag("rim")
+```
+
+### connected
+
+```
+selection:connected([angle]) -> selection
+```
+
+Adds everything that is connected with the selection.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `angle` | number | `180` | faces only spread across edges up to this angle |
+
+```lua
+local can = cylinder("can", {r = 0.1, h = 0.3})
+print(#can:faces({near = {0, 0, 0.1}}):connected(30))
 ```
 
 ### center

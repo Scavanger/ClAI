@@ -1,11 +1,12 @@
 //! Functions of objects.
 
 use super::bounds_fields;
+use super::selection::{EDGE_FILTERS, FILTERS, QUERY, filtered, query};
 use super::shapes::{degrees, rotation};
 use crate::call::{Call, Fail, Ret, Selected};
-use crate::registry::{Func, Kind, On, Options, Param, Topic, suggest};
+use crate::registry::{Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::DVec3;
-use clai_mesh::{Element, Mesh, TagQuery};
+use clai_mesh::{Element, Mesh, Selection};
 use clai_scene::Transform;
 
 pub const TOPIC: Topic = Topic {
@@ -13,12 +14,6 @@ pub const TOPIC: Topic = Topic {
     doc: "Move, measure and organise objects, and select parts of them.",
     funcs: FUNCS,
 };
-
-const QUERY: &[Param] = &[Param::optional(
-    "query",
-    Kind::Text,
-    "tag or tag query, all if missing",
-)];
 
 const FUNCS: &[Func] = &[
     Func {
@@ -318,32 +313,71 @@ print(#car:children())"#,
         on: On::Object,
         name: "faces",
         params: QUERY,
-        options: Options::NONE,
+        options: FILTERS,
         returns: "selection",
-        doc: "Selects faces by tag.",
+        doc: "Selects faces by tag, direction and place. All conditions have to be met.",
         example: r#"local crate = box("crate", {1, 1, 1, seg = 2})
-print(#crate:faces("side & !front"))"#,
+print(#crate:faces("side & !front"), #crate:faces({normal = {0, 1, 0}}))"#,
         run: |call| select(call, Element::Face),
     },
     Func {
         on: On::Object,
         name: "edges",
         params: QUERY,
-        options: Options::NONE,
+        options: EDGE_FILTERS,
         returns: "selection",
-        doc: "Selects edges by tag. The edges of tagged faces are faces(query):edges().",
-        example: r#"plane("sheet", 1):edges("front"):tag("fold")"#,
+        doc: "Selects edges by tag, angle, direction and place. The edges of tagged faces are \
+              faces(query):edges().",
+        example: r#"local crate = box("crate", {1, 1, 1, seg = 2})
+crate:edges({sharp = 30, y = {0.5, 0.5}}):tag("rim")"#,
         run: |call| select(call, Element::Edge),
     },
     Func {
         on: On::Object,
         name: "verts",
         params: QUERY,
-        options: Options::NONE,
+        options: FILTERS,
         returns: "selection",
-        doc: "Selects vertices by tag. The vertices of tagged faces are faces(query):verts().",
-        example: r#"print(#box("crate", 1):verts())"#,
+        doc: "Selects vertices by tag, direction and place. The vertices of tagged faces are \
+              faces(query):verts().",
+        example: r#"print(#box("crate", 1):verts({x = {0, math.huge}}))"#,
         run: |call| select(call, Element::Vert),
+    },
+    Func {
+        on: On::Object,
+        name: "raycast",
+        params: &[
+            Param::required("from", Kind::Vec3, "start of the ray in scene coordinates"),
+            Param::required("direction", Kind::Vec3, "where it goes"),
+        ],
+        options: Options::NONE,
+        returns: "{face, point, normal, distance} or nil",
+        doc: "Finds the first face of the object on a ray. The face is a selection.",
+        example: r#"local ball = sphere("ball", {r = 1})
+local hit = ball:raycast({0.2, 5, 0}, {0, -1, 0})
+if hit then sphere("knob", {r = 0.1, at = hit.point}) end"#,
+        run: |call| {
+            let object = call.object()?;
+            let (from, direction) = (call.args.get("from")?, call.args.get("direction")?);
+            if direction == DVec3::ZERO {
+                return Err(Fail::new("the direction must not be zero"));
+            }
+            let world = call.state.scene.world(object)?;
+            let mesh = call.state.scene.mesh(object)?;
+            let Some(hit) = mesh.raycast(from, direction, &world) else {
+                return Ok(Ret::Nothing);
+            };
+            let selection = Selection::of_faces(mesh, [hit.face]);
+            let fields = [
+                ("face", Ret::Selection(Selected { object, selection })),
+                ("point", Ret::Vec3(hit.point)),
+                ("normal", Ret::Vec3(hit.normal)),
+                ("distance", Ret::Num(hit.distance)),
+            ];
+            Ok(Ret::Fields(
+                fields.map(|(name, v)| (name.to_owned(), v)).into(),
+            ))
+        },
     },
 ];
 
@@ -385,40 +419,9 @@ fn stats(mesh: &Mesh) -> Ret {
 fn select(call: &mut Call, element: Element) -> Result<Ret, Fail> {
     let object = call.object()?;
     let mesh = call.state.scene.mesh(object)?;
-    let selection = match call.args.opt::<String>("query")? {
+    let selection = match query(call, object, element)? {
         None => mesh.select_all(element),
-        Some(text) => {
-            let query: TagQuery = text.parse()?;
-            check_names(mesh, element, &query, call.state.scene.node(object)?.name())?;
-            mesh.select(element, &query)
-        }
+        Some(query) => mesh.select(element, &query),
     };
-    Ok(Ret::Selection(Selected { object, selection }))
-}
-
-/// A misspelt tag would otherwise select nothing without a warning.
-fn check_names(mesh: &Mesh, element: Element, query: &TagQuery, object: &str) -> Result<(), Fail> {
-    let tags = |element| mesh.tag_counts(element).into_iter().map(|(tag, _)| tag);
-    for name in query.names() {
-        if tags(element).any(|tag| tag == name) {
-            continue;
-        }
-        let others = [Element::Face, Element::Edge, Element::Vert];
-        let hint = if let Some(meant) = suggest(name, tags(element)) {
-            format!(", did you mean '{meant}'?")
-        } else if let Some(other) = others.into_iter().find(|&e| tags(e).any(|tag| tag == name)) {
-            let (this, other) = (element.plural(), other.plural());
-            format!(", but {other} have it: {other}(\"{name}\"):{this}()")
-        } else {
-            let all: Vec<&str> = tags(element).take(20).collect();
-            match all.is_empty() {
-                true => format!(", its {} have no tags", element.plural()),
-                false => format!(", there is: {}", all.join(", ")),
-            }
-        };
-        return Err(Fail(format!(
-            "no {element} of '{object}' has the tag '{name}'{hint}"
-        )));
-    }
-    Ok(())
+    filtered(call, Selected { object, selection })
 }

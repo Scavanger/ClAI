@@ -49,6 +49,9 @@ pub enum Kind {
     Points,
     /// Lists of point numbers that start at 1.
     Corners,
+    /// Lowest and highest value. Both may be infinite.
+    Range,
+    Function,
 }
 
 impl Kind {
@@ -71,7 +74,17 @@ impl Kind {
             Kind::Objects => "list of objects".to_owned(),
             Kind::Points => "list of {x, y, z}".to_owned(),
             Kind::Corners => "list of faces, each a list of point numbers".to_owned(),
+            Kind::Range => "{from, to}".to_owned(),
+            Kind::Function => "function".to_owned(),
         }
+    }
+
+    /// Whether a table could be a value of this kind.
+    pub fn takes_table(self) -> bool {
+        !matches!(
+            self,
+            Kind::Num | Kind::Int | Kind::Bool | Kind::Text | Kind::Choice(_) | Kind::Function
+        )
     }
 }
 

@@ -1,8 +1,9 @@
 //! Sets of vertices, edges or faces.
 
-use crate::geometry::{Bounds, polygon_center};
+use crate::geometry::Bounds;
 use crate::id::{EdgeId, FaceId, VertId};
 use crate::mesh::Mesh;
+use crate::placed::{Part, Placed};
 use glam::{DAffine3, DVec3};
 use std::fmt;
 
@@ -54,6 +55,9 @@ pub enum SelectionError {
     DifferentMeshes,
     #[error("cannot combine {} with {}", .0.plural(), .1.plural())]
     DifferentElements(Element, Element),
+    /// The element that is needed and the one that was given.
+    #[error("this works on {}, not on {}", .0.plural(), .1.plural())]
+    WrongElement(Element, Element),
 }
 
 /// Position, direction and size of a selection.
@@ -145,6 +149,34 @@ impl Selection {
         })
     }
 
+    /// The elements at those positions of the list for which `keep` is true.
+    pub fn pick(&self, keep: impl Fn(usize) -> bool) -> Self {
+        let ids = self.ids.iter().enumerate();
+        Self {
+            element: self.element,
+            ids: ids.filter(|(i, _)| keep(*i)).map(|(_, &id)| id).collect(),
+            layout: self.layout,
+        }
+    }
+
+    /// One selection for each element.
+    pub fn each(&self) -> impl Iterator<Item = Self> {
+        self.ids.iter().map(|&id| Self {
+            element: self.element,
+            ids: vec![id],
+            layout: self.layout,
+        })
+    }
+
+    pub(crate) fn check_element(&self, mesh: &Mesh, needed: Element) -> Result<(), SelectionError> {
+        self.check_mesh(mesh)?;
+        if self.element == needed {
+            Ok(())
+        } else {
+            Err(SelectionError::WrongElement(needed, self.element))
+        }
+    }
+
     pub(crate) fn check_mesh(&self, mesh: &Mesh) -> Result<(), SelectionError> {
         if self.layout == mesh.layout {
             Ok(())
@@ -230,50 +262,22 @@ impl Mesh {
         transform: &DAffine3,
     ) -> Result<Option<Measurement>, SelectionError> {
         selection.check_mesh(self)?;
-        let point = |v: VertId| transform.transform_point3(self.point(v));
-        // Mirroring turns the calculated normals around
-        let side = transform.matrix3.determinant().signum();
-        let area_vector = |f: FaceId| {
-            let points: Vec<DVec3> = self.face_verts(f).map(point).collect();
-            let (area_vector, center) = polygon_center(&points);
-            (area_vector * side, center)
-        };
-        // Weight, centre and normal of each element
-        let parts: Vec<(f64, DVec3, DVec3)> = self
-            .existing(selection)
-            .map(|id| match selection.element {
-                Element::Face => {
-                    let (area_vector, center) = area_vector(FaceId(id as u32));
-                    (area_vector.length(), center, area_vector)
-                }
-                Element::Edge => {
-                    let e = EdgeId(id as u32);
-                    let [a, b] = self.edge_verts(e).map(point);
-                    let faces = self.edge_faces(e).into_iter().flatten();
-                    let normal = faces.map(|f| area_vector(f).0.normalize_or_zero()).sum();
-                    (a.distance(b), (a + b) / 2.0, normal)
-                }
-                Element::Vert => {
-                    let v = VertId(id as u32);
-                    let faces = self.vert_halves(v).filter_map(|h| self.face(h));
-                    let normal = faces.map(|f| area_vector(f).0.normalize_or_zero()).sum();
-                    (0.0, point(v), normal)
-                }
-            })
-            .collect();
+        let placed = Placed::new(self, transform);
+        let ids = self.existing(selection);
+        let parts: Vec<Part> = ids.map(|id| placed.part(selection.element, id)).collect();
         let verts = self.verts_of(selection)?;
-        let Some(bounds) = Bounds::of(verts.into_iter().map(point)) else {
+        let Some(bounds) = Bounds::of(verts.into_iter().map(|v| placed.point(v))) else {
             return Ok(None);
         };
-        let size: f64 = parts.iter().map(|p| p.0).sum();
+        let size: f64 = parts.iter().map(|p| p.size).sum();
         let center = if size > 0.0 {
-            parts.iter().map(|p| p.1 * p.0).sum::<DVec3>() / size
+            parts.iter().map(|p| p.center * p.size).sum::<DVec3>() / size
         } else {
-            parts.iter().map(|p| p.1).sum::<DVec3>() / parts.len() as f64
+            parts.iter().map(|p| p.center).sum::<DVec3>() / parts.len() as f64
         };
-        let normal: DVec3 = parts.iter().map(|p| p.2).sum();
+        let normal: DVec3 = parts.iter().map(|p| p.normal).sum();
         // What remains of a closed surface is only rounding
-        let scale: f64 = parts.iter().map(|p| p.2.length()).sum();
+        let scale: f64 = parts.iter().map(|p| p.normal.length()).sum();
         let normal = if normal.length() > 1e-9 * scale {
             normal.normalize_or_zero()
         } else {

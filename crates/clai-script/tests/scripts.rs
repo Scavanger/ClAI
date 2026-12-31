@@ -235,6 +235,85 @@ fn selections_can_be_combined_and_measured() {
 }
 
 #[test]
+fn selections_can_be_filtered() {
+    let printed = output(
+        r#"
+        local crate = box("crate", {2, 1, 1, seg = 2, at = {0, 0.5, 0}})
+        print(#crate:faces({normal = {0, 1, 0}}), #crate:faces("side", {normal = vec(0, 0, 1)}))
+        print(#crate:edges{sharp = 30}, #crate:verts({y = {1, math.huge}}))
+        print(crate:faces({near = {0.4, 2, 0.1}}):center())
+        local top = crate:faces("top")
+        print(#top:edges({sharp = 30}), #top:outline(), #top:edges({any = true, near = {0, 1, 0}}))
+        print(#top:verts():faces(), #top:verts():faces({any = true}), #top:faces("top & side"))
+        print(#top:grow(), #top:grow():shrink(), #top:connected(), #top:connected(30))
+        print(#crate:edges({near = {1, 0.75, 0.5}}):loop(), #crate:edges({near = {1, 0.75, 0.5}}):ring())
+
+        -- The function may use other functions and sees every element once
+        local seen = 0
+        local left = crate:faces():where(function(face, i)
+            seen += i
+            return face.center.x < 0 and face.normal.x == 0 and #get("crate"):faces() == 24
+        end)
+        print(#left, seen, left:bounds().max.x)
+        for i, face in left:each() do assert(#face == 1 and face:size() == 0.5) end
+        print(#left:each())
+
+        local hit = crate:raycast({0.5, 9, 0.2}, {0, -2, 0})
+        print(hit.face, hit.point, hit.normal, hit.distance)
+        print(crate:raycast({5, 9, 0}, {0, -1, 0}))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "4 4",
+            "24 9",
+            "{0.5, 1, 0.25}",
+            "8 8 1",
+            "4 12 0",
+            "12 4 24 4",
+            "2 8",
+            "8 300 0",
+            "8",
+            "1 face of crate {0.5, 1, 0.2} {0, 1, 0} 8",
+            "nil",
+        ]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):faces({sharp = 30})"#,
+            "faces: unknown option 'sharp', there is: normal, within, x, y, z, border, near",
+        ),
+        (
+            r#"box("a", 1):faces({x = {1, 0}})"#,
+            "faces: 'x': the smaller number comes first",
+        ),
+        (
+            r#"box("a", 1):faces({x = 1})"#,
+            "faces: 'x' must be {from, to}, got 1",
+        ),
+        (
+            r#"box("a", 1):faces():loop()"#,
+            "loop: this works on edges, not on faces",
+        ),
+        (
+            r#"box("a", 1):faces():where("top")"#,
+            "where: 'test' must be function, got \"top\"",
+        ),
+        (
+            r#"box("a", 1):faces():where(function(f) return f.middle.x > 0 end)"#,
+            "attempt to index nil with 'x'",
+        ),
+        (
+            r#"box("a", 1):raycast({0, 0, 0}, {0, 0, 0})"#,
+            "raycast: the direction must not be zero",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
 fn transforms_work_as_documented() {
     let printed = output(
         r#"
@@ -363,8 +442,16 @@ fn errors_explain_what_to_do() {
             "1: get: there is no object named 'crete', did you mean 'crate'?",
         ),
         (
-            "box('a', 1):extrude(1)",
-            "1: object has no function 'extrude', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts",
+            "box('a', 1):grow()",
+            "1: object has no function 'grow', but selections have it: object:faces():grow",
+        ),
+        (
+            "box('a', 1):faces():duplicate('b')",
+            "1: selection has no function 'duplicate', but objects have it",
+        ),
+        (
+            "box('a', 1):explode(1)",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
