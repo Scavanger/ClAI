@@ -5,6 +5,7 @@ mod build;
 mod geometry;
 mod id;
 mod mesh;
+pub mod primitives;
 mod select;
 mod tags;
 mod validate;
