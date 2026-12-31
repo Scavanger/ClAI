@@ -26,6 +26,13 @@ cargo run --release -p clai -- doctor
 
 `clai doctor` runs each bundled library once and opens the graphics adapter. All lines should start with `ok`. On Linux without a graphics card, install a software Vulkan driver such as Mesa's lavapipe (`mesa-vulkan-drivers` on Debian and Ubuntu).
 
+## Documentation
+
+- [Requirements](Doc/requirements.md)
+- [Architecture](Doc/architecture.md)
+
+**Coding agents:** read [Doc/Agents/AGENTS.md](Doc/Agents/AGENTS.md) before you change anything in this repository.
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.

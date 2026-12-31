@@ -1,0 +1,39 @@
+# Guide for coding agents
+
+Read this before changing code in this repository. It applies to every coding agent, whatever the tool. Agents that only want to *use* ClAI for modelling do not need it.
+
+Read as needed:
+
+- [../requirements.md](../requirements.md): what ClAI must do
+- [../architecture.md](../architecture.md): crates and design decisions. Read it before adding features.
+- [native-dependencies.md](native-dependencies.md): C and C++ libraries, version constraints and CI. Read it before touching dependencies or build files.
+
+## Working rules
+
+- Code, comments, documentation, commit messages and the agent skill are in English. In chat, use the user's language; the maintainer uses German.
+- The maintainer keeps the milestones and tasks in `PLAN.md` in the project root. The file is git-ignored on purpose, so it may be missing in your copy. Never commit it.
+- **If `PLAN.md` exists, tick each finished task (`[x]`) before starting the next one.** Tick only when the task is implemented and its tests pass.
+- Stop after each milestone, give the user short test instructions and wait for their go-ahead.
+- Update `README.md`, `Doc/` and the skill in `skills/clai/` together with the code. Script functions are documented only through the API registry, never by hand.
+
+## Git
+
+- One branch (`m<number>-<name>`) and one pull request per milestone, one commit and push per finished task. The pull request starts as a draft.
+- `main` is protected: changes need a pull request with a green `CI passed` check. Merge only after the user has tested the milestone, then tag `v<version>`.
+- A new push cancels the CI run that is still going for the same pull request. Wait for it if you need its result.
+- The repository is public. Before pushing, check that commits contain no private data, local paths or secrets, and that the author address is a GitHub noreply address.
+
+## Commands
+
+```sh
+cargo build --workspace
+cargo run -p clai -- --help
+cargo run -p clai -- doctor             # runs every bundled library and the graphics adapter once
+cargo test --workspace
+cargo test -p clai-mesh                 # one crate
+cargo test -p clai-mesh name_of_test    # one test, matched by substring
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Before each push, format, clippy and tests must pass locally.
