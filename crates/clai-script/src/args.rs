@@ -228,6 +228,13 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
         }
         Kind::Range => list(value, |v| number(v).filter(|n| !n.is_nan()))
             .map(|range| Arg::Vec2(DVec2::from_array(range))),
+        Kind::Nums => match value.as_table() {
+            Some(table) => items(table)
+                .map(|item| finite(&item))
+                .collect::<Option<_>>()
+                .map(Arg::Nums),
+            None => finite(value).map(|n| Arg::Nums(vec![n])),
+        },
         Kind::Function => value.as_function().cloned().map(Arg::Function),
     };
     arg.ok_or(Problem::Type)

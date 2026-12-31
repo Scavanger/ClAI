@@ -51,6 +51,8 @@ pub enum Kind {
     Corners,
     /// Lowest and highest value. Both may be infinite.
     Range,
+    /// Several numbers, or one.
+    Nums,
     Function,
 }
 
@@ -75,6 +77,7 @@ impl Kind {
             Kind::Points => "list of {x, y, z}".to_owned(),
             Kind::Corners => "list of faces, each a list of point numbers".to_owned(),
             Kind::Range => "{from, to}".to_owned(),
+            Kind::Nums => "number or list of numbers".to_owned(),
             Kind::Function => "function".to_owned(),
         }
     }

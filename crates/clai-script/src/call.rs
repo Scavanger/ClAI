@@ -97,6 +97,7 @@ pub enum Arg {
     Objects(Vec<NodeId>),
     Points(Vec<DVec3>),
     Corners(Vec<Vec<u32>>),
+    Nums(Vec<f64>),
     Function(Function),
 }
 
@@ -131,6 +132,7 @@ from_arg! {
     Objects => Vec<NodeId>,
     Points => Vec<DVec3>,
     Corners => Vec<Vec<u32>>,
+    Nums => Vec<f64>,
     Function => Function,
 }
 

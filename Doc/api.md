@@ -1079,14 +1079,118 @@ pipe:edges({border = true}):fill()
 ### bridge
 
 ```
-selection:bridge() -> selection
+selection:bridge({seg=1}) -> selection
 ```
 
 Connects two holes with new faces, tagged bridge. For edges, select the borders of both holes. Two groups of faces are removed first, which cuts a tunnel or joins two parts. Returns the new faces.
 
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `seg` | whole number | `1` | number of faces from one side to the other |
+
 ```lua
 local frame = box("frame", {1, 1, 0.1})
 frame:faces("front | back"):inset(0.1):bridge()
+```
+
+### loop_cut
+
+```
+selection:loop_cut([count], {[at]}) -> selection
+```
+
+Cuts across the edges and on through the rows of quads next to them, usually once around the object. Returns the new edges.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | `1` | number of cuts at equal distances |
+| `at` | number or list of numbers |  | positions of the cuts instead, from 0 to 1 in the direction of +X, +Y or +Z |
+
+```lua
+local post = box("post", {0.1, 1, 0.1})
+post:edges({near = {0.05, 0, 0.05}}):loop_cut({at = {0.1, 0.9}})
+post:faces("side", {y = {-0.4, 0.4}}):extrude(-0.02)
+```
+
+### cut
+
+```
+selection:cut(point, normal) -> selection
+```
+
+Cuts the faces where they cross a plane. Returns the edges on the plane.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `point` | {x, y, z} | required | any point on the plane |
+| `normal` | {x, y, z} | required | direction perpendicular to it |
+
+```lua
+local wall = box("wall", {4, 2.5, 0.2})
+wall:faces("front"):cut({0, 0.3, 0}, {0, 1, 0}):tag("line")
+```
+
+### cut
+
+```
+object:cut(point, normal, {keep="both", fill=true}) -> edges, fill
+```
+
+Cuts the whole object along a plane, and removes one side if wanted. The cut is closed by faces with the tag fill. Returns the edges on the plane and these faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `point` | {x, y, z} | required | any point on the plane |
+| `normal` | {x, y, z} | required | direction perpendicular to it |
+| `keep` | "both" or "front" or "back" | `"both"` | what remains, the normal points to the front |
+| `fill` | true or false | `true` | whether to close the cut if only one side remains |
+
+```lua
+local ball = sphere("bowl", {r = 0.2})
+local rim, top = ball:cut({0, 0, 0}, {0, 1, 0}, {keep = "back"})
+top:inset(0.02):extrude(-0.1)
+```
+
+### split
+
+```
+selection:split() -> selection
+```
+
+Cuts the mesh open along edges, or separates faces from the others, without moving anything. Returns the same selection.
+
+```lua
+local chest = box("chest", 1)
+print(chest:faces("top"):split(), chest:stats().closed)
+```
+
+### triangulate
+
+```
+selection:triangulate() -> selection
+```
+
+Splits the faces into triangles and returns them.
+
+```lua
+cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()
+```
+
+### to_quads
+
+```
+selection:to_quads([angle]) -> selection
+```
+
+Joins pairs of triangles with the same tags to quads, for example after an import. Returns the resulting faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `angle` | number | `40` | largest angle between two triangles in degrees |
+
+```lua
+local crate = box("crate", 1)
+crate:faces():triangulate():to_quads()
 ```
 
 ## files

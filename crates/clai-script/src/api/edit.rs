@@ -3,7 +3,7 @@
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::DVec3;
-use clai_mesh::{Direction, EditError, Mesh, Path, Raised, Selection};
+use clai_mesh::{Direction, EditError, Element, Keep, Mesh, Path, Raised, Selection};
 use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
@@ -12,6 +12,14 @@ pub const TOPIC: Topic = Topic {
           Selections stay valid after an edit, and parts of a face keep its tags.",
     funcs: FUNCS,
 };
+
+const PLANE: &[Param] = &[
+    Param::required("point", Kind::Vec3, "any point on the plane"),
+    Param::required("normal", Kind::Vec3, "direction perpendicular to it"),
+];
+
+/// More would be a mistake in the script.
+const MAX_CUTS: u32 = 1000;
 
 const FUNCS: &[Func] = &[
     Func {
@@ -203,14 +211,174 @@ pipe:edges({border = true}):fill()"#,
         on: On::Selection,
         name: "bridge",
         params: &[],
-        options: Options::NONE,
+        options: Options {
+            list: None,
+            groups: &[&[Param::with(
+                "seg",
+                Kind::Int,
+                Default::Int(1),
+                "number of faces from one side to the other",
+            )]],
+        },
         returns: "selection",
         doc: "Connects two holes with new faces, tagged bridge. For edges, select the borders of \
               both holes. Two groups of faces are removed first, which cuts a tunnel or joins two \
               parts. Returns the new faces.",
         example: r#"local frame = box("frame", {1, 1, 0.1})
 frame:faces("front | back"):inset(0.1):bridge()"#,
-        run: |call| select(call, Mesh::bridge),
+        run: |call| {
+            let rows: u32 = call.args.get("seg")?;
+            select(call, |mesh, selection| mesh.bridge(selection, rows.max(1)))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "loop_cut",
+        params: &[Param::with(
+            "count",
+            Kind::Int,
+            Default::Int(1),
+            "number of cuts at equal distances",
+        )],
+        options: Options {
+            list: None,
+            groups: &[&[Param::optional(
+                "at",
+                Kind::Nums,
+                "positions of the cuts instead, from 0 to 1 in the direction of +X, +Y or +Z",
+            )]],
+        },
+        returns: "selection",
+        doc: "Cuts across the edges and on through the rows of quads next to them, usually once \
+              around the object. Returns the new edges.",
+        example: r#"local post = box("post", {0.1, 1, 0.1})
+post:edges({near = {0.05, 0, 0.05}}):loop_cut({at = {0.1, 0.9}})
+post:faces("side", {y = {-0.4, 0.4}}):extrude(-0.02)"#,
+        run: |call| {
+            let count: u32 = call.args.get("count")?;
+            let even = || {
+                (1..=count)
+                    .map(|i| f64::from(i) / (f64::from(count) + 1.0))
+                    .collect()
+            };
+            let at: Vec<f64> = match call.args.opt("at")? {
+                Some(at) => at,
+                None if (1..=MAX_CUTS).contains(&count) => even(),
+                None => return Err(Fail(format!("'count' must be from 1 to {MAX_CUTS}"))),
+            };
+            select(call, |mesh, edges| mesh.loop_cut(edges, &at))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "cut",
+        params: PLANE,
+        options: Options::NONE,
+        returns: "selection",
+        doc: "Cuts the faces where they cross a plane. Returns the edges on the plane.",
+        example: r#"local wall = box("wall", {4, 2.5, 0.2})
+wall:faces("front"):cut({0, 0.3, 0}, {0, 1, 0}):tag("line")"#,
+        run: |call| {
+            let (point, normal) = (call.args.get("point")?, call.args.get("normal")?);
+            select(call, |mesh, faces| {
+                let cut = mesh.plane_cut(faces, point, normal, Keep::Both, false)?;
+                Ok(cut.edges)
+            })
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "cut",
+        params: PLANE,
+        options: Options {
+            list: None,
+            groups: &[&[
+                Param::with(
+                    "keep",
+                    Kind::Choice(&["both", "front", "back"]),
+                    Default::Text("both"),
+                    "what remains, the normal points to the front",
+                ),
+                Param::with(
+                    "fill",
+                    Kind::Bool,
+                    Default::Bool(true),
+                    "whether to close the cut if only one side remains",
+                ),
+            ]],
+        },
+        returns: "edges, fill",
+        doc: "Cuts the whole object along a plane, and removes one side if wanted. The cut is \
+              closed by faces with the tag fill. Returns the edges on the plane and these faces.",
+        example: r#"local ball = sphere("bowl", {r = 0.2})
+local rim, top = ball:cut({0, 0, 0}, {0, 1, 0}, {keep = "back"})
+top:inset(0.02):extrude(-0.1)"#,
+        run: |call| {
+            let object = call.object()?;
+            let (point, normal) = (call.args.get("point")?, call.args.get("normal")?);
+            let keep = match call.args.get::<String>("keep")?.as_str() {
+                "front" => Keep::Front,
+                "back" => Keep::Back,
+                _ => Keep::Both,
+            };
+            let fill = call.args.get("fill")?;
+            let world = call.state.scene.world(object)?;
+            let mesh = call.state.scene.mesh_mut(object)?;
+            let all = mesh.select_all(Element::Face);
+            let cut = mesh.edit_in(&world, |mesh| {
+                mesh.plane_cut(&all, point, normal, keep, fill)
+            })?;
+            let parts = [cut.edges, cut.caps];
+            let parts = parts.map(|selection| Ret::Selection(Selected { object, selection }));
+            Ok(Ret::Several(parts.into()))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "split",
+        params: &[],
+        options: Options::NONE,
+        returns: "selection",
+        doc: "Cuts the mesh open along edges, or separates faces from the others, without moving \
+              anything. Returns the same selection.",
+        example: r#"local chest = box("chest", 1)
+print(chest:faces("top"):split(), chest:stats().closed)"#,
+        run: |call| {
+            select(call, |mesh, selection| {
+                mesh.split(selection)?;
+                Ok(selection.clone())
+            })
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "triangulate",
+        params: &[],
+        options: Options::NONE,
+        returns: "selection",
+        doc: "Splits the faces into triangles and returns them.",
+        example: r#"cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()"#,
+        run: |call| select(call, Mesh::split_into_triangles),
+    },
+    Func {
+        on: On::Selection,
+        name: "to_quads",
+        params: &[Param::with(
+            "angle",
+            Kind::Num,
+            Default::Num(40.0),
+            "largest angle between two triangles in degrees",
+        )],
+        options: Options::NONE,
+        returns: "selection",
+        doc: "Joins pairs of triangles with the same tags to quads, for example after an import. \
+              Returns the resulting faces.",
+        example: r#"local crate = box("crate", 1)
+crate:faces():triangulate():to_quads()"#,
+        run: |call| {
+            let angle = call.args.get("angle")?;
+            select(call, |mesh, faces| mesh.join_triangles(faces, angle))
+        },
     },
 ];
 

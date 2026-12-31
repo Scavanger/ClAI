@@ -397,6 +397,62 @@ fn selected_parts_can_be_edited() {
 }
 
 #[test]
+fn faces_can_be_divided() {
+    let printed = output(
+        r#"
+        local post = box("post", {0.1, 1, 0.1, at = {0, 0.5, 0}})
+        local upright = post:edges({near = {0.05, 0.5, 0.05}})
+        print(upright:loop_cut(3):bounds().max.y, post:stats().faces)
+        print(post:edges({near = {0.05, 0.5, 0.05}}):loop_cut({at = {0.1, 0.9}}), post:stats().faces)
+        local crate = box("crate", {1, 1, 1, at = {3, 0, 0}})
+        print(crate:faces("front | top"):cut({3, 0, 0}, {1, 0, 0}), crate:stats().faces)
+        print(crate:cut({3.25, 0, 0}, {1, 0, 0}, {keep = "back"}))
+        print(crate:bounds().max.x, crate:stats().closed, crate:tags().faces.fill)
+        print(crate:cut({3, 0, 0}, {1, 0, 0}, {keep = "front", fill = false}))
+        print(crate:stats().closed, crate:faces():triangulate():count(), crate:faces():to_quads())
+        local ball = sphere("ball", {r = 1})
+        print(ball:faces("upper"):split(), ball:faces("lower"):connected())
+        local frame = box("frame", {1, 1, 0.5})
+        print(frame:faces("front | back"):inset(0.2):bridge({seg = 3}))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "0.75 18",
+            "8 edges of post 26",
+            "2 edges of crate 8",
+            "4 edges of crate 1 face of crate",
+            "3.25 true 1",
+            "4 edges of crate 0 faces of crate",
+            "false 10 5 faces of crate",
+            "256 faces of ball 256 faces of ball",
+            "12 faces of frame",
+        ]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):edges():loop_cut(0)"#,
+            "loop_cut: 'count' must be from 1 to 1000",
+        ),
+        (
+            r#"box("a", 1):edges():loop_cut({at = {0.5, "x"}})"#,
+            "loop_cut: 'at' must be number or list of numbers, got a list with 2 entries",
+        ),
+        (
+            r#"box("a", 1):cut({2, 0, 0}, {1, 0, 0})"#,
+            "cut: the plane does not cut any of the faces",
+        ),
+        (
+            r#"box("a", 1):cut({0, 0, 0}, {1, 0, 0}, {keep = "left"})"#,
+            "cut: 'keep' must be \"both\" or \"front\" or \"back\", got \"left\"",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
 fn transforms_work_as_documented() {
     let printed = output(
         r#"
@@ -534,7 +590,7 @@ fn errors_explain_what_to_do() {
         ),
         (
             "box('a', 1):explode(1)",
-            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut",
         ),
         (
             "box('a', 1).move({1, 0, 0})",

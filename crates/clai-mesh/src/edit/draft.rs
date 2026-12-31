@@ -58,6 +58,13 @@ impl<'a> Draft<'a> {
         }
     }
 
+    /// Adds a vertex with the tags and attributes of another one.
+    pub fn point(&mut self, point: DVec3, like: VertId) -> u32 {
+        self.points.push(point);
+        self.likes.push(like);
+        self.points.len() as u32 - 1
+    }
+
     /// Adds a face that did not exist before, with only one tag.
     pub fn face(&mut self, like: FaceId, tag: &str, corners: Vec<DraftCorner>) {
         let tags = self.tag_sets.with(0, tag);

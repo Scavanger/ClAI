@@ -338,7 +338,7 @@ fn bridges_connect_holes() {
     let mut mesh = cube(3);
     let ends = [DVec3::Z, -DVec3::Z].map(|p| near(&mesh, Element::Face, p));
     let ends = ends[0].union(&ends[1]).unwrap();
-    let bridge = mesh.bridge(&ends).unwrap();
+    let bridge = mesh.bridge(&ends, 1).unwrap();
     assert_eq!(count(&mesh, &bridge), 4);
     assert!(mesh.is_closed());
     counts(&mesh);
@@ -350,7 +350,7 @@ fn bridges_connect_holes() {
     let mut mesh = both(&upper, &cylinder(1.0, 1.0, 12, 1, true).unwrap());
     let inner = near(&mesh, Element::Face, DVec3::Y * 2.0);
     let other = near(&mesh, Element::Face, DVec3::Y);
-    let bridge = mesh.bridge(&inner.union(&other).unwrap()).unwrap();
+    let bridge = mesh.bridge(&inner.union(&other).unwrap(), 1).unwrap();
     assert_eq!(count(&mesh, &bridge), 12);
     assert!(mesh.is_closed());
     let sizes = mesh.faces().map(|f| mesh.face_verts(f).count());
@@ -366,10 +366,10 @@ fn bridges_connect_holes() {
         edges[0].union(&edges[1]).unwrap()
     };
     let sides = side(1.0).union(&side(2.0)).unwrap();
-    mesh.bridge(&sides).unwrap();
+    mesh.bridge(&sides, 1).unwrap();
     assert_eq!(counts(&mesh), [18, 27, 10]);
     close(mesh.area(), 10.0);
-    let error = mesh.bridge(&borders(&mesh)).unwrap_err().to_string();
+    let error = mesh.bridge(&borders(&mesh), 1).unwrap_err().to_string();
     assert!(error.ends_with("got 1"), "{error}");
 }
 

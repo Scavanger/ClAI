@@ -6,6 +6,7 @@
 //! - Parts of a face keep its tags. New surfaces only get a tag that says what they are, such
 //!   as `wall`, because they do not belong to the front or top of a shape any more.
 
+mod cut;
 mod draft;
 mod extrude;
 mod join;
@@ -15,6 +16,7 @@ use crate::mesh::Mesh;
 use crate::select::SelectionError;
 use glam::DAffine3;
 
+pub use cut::{Keep, PlaneCut};
 pub use extrude::{Direction, Path, Raised};
 
 /// Why an operation is not possible.

@@ -61,7 +61,7 @@ impl Mesh {
 
     /// The faces without some edges. Also removes vertices that are marked or that remain on a
     /// straight line.
-    fn joined(
+    pub(super) fn joined(
         &self,
         edges: &[bool],
         verts: &[bool],
@@ -344,7 +344,7 @@ impl Mesh {
     }
 
     /// A corner for a new face at a border. It looks like the face next to it.
-    fn border_corner(&self, h: HalfId) -> DraftCorner {
+    pub(super) fn border_corner(&self, h: HalfId) -> DraftCorner {
         DraftCorner {
             like: self.next(h.twin()),
             ..self.draft_corner(h)
@@ -352,8 +352,9 @@ impl Mesh {
     }
 
     /// Connects two lines of border edges with new faces, tagged `bridge`. For faces, it
-    /// removes two separate groups of them and connects their outlines. Returns the new faces.
-    pub fn bridge(&mut self, selection: &Selection) -> Result<Selection, EditError> {
+    /// removes two separate groups of them and connects their outlines. With several `rows`,
+    /// the space between the lines is divided. Returns the new faces.
+    pub fn bridge(&mut self, selection: &Selection, rows: u32) -> Result<Selection, EditError> {
         self.atomic(|mesh, before| {
             let mut draft = Draft::new(before);
             let sides: Vec<HalfId> = match selection.element() {
@@ -389,15 +390,28 @@ impl Mesh {
             } else {
                 (a, b)
             };
+            if rows > 1 && a.halves.len() != b.halves.len() {
+                return refuse(format!(
+                    "for several rows both lines need the same number of edges, got {} and {}",
+                    a.halves.len(),
+                    b.halves.len()
+                ));
+            }
             before.connect_lines(&mut draft, a, b);
             let drafted = draft.build()?;
             *mesh = drafted.mesh;
-            Ok(Selection::of_faces(mesh, drafted.added))
+            let mut faces = drafted.added;
+            if rows > 1 {
+                let lines = a.halves.iter().chain(&b.halves).map(|h| h.edge());
+                let lines: Vec<EdgeId> = lines.collect();
+                faces.extend(mesh.cut_between(&faces, &lines, rows)?);
+            }
+            Ok(Selection::of_faces(mesh, faces))
         })
     }
 
     /// Puts half-edges into order.
-    fn lines(&self, halves: &[HalfId]) -> Result<Vec<Line>, EditError> {
+    pub(super) fn lines(&self, halves: &[HalfId]) -> Result<Vec<Line>, EditError> {
         let mut starts: HashMap<VertId, HalfId> = HashMap::new();
         let mut ends: HashMap<VertId, HalfId> = HashMap::new();
         for &h in halves {
@@ -504,9 +518,9 @@ impl Mesh {
 }
 
 /// Connected half-edges in their order.
-struct Line {
-    halves: Vec<HalfId>,
-    is_closed: bool,
+pub(super) struct Line {
+    pub halves: Vec<HalfId>,
+    pub is_closed: bool,
 }
 
 fn root(roots: &mut [u32], mut f: u32) -> u32 {
