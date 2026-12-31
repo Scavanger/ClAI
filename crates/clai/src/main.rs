@@ -3,6 +3,9 @@
 mod doctor;
 mod run;
 mod server;
+mod session;
+mod skill;
+mod tools;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
@@ -19,6 +22,10 @@ struct Cli {
 enum Command {
     /// Run a Luau script that builds and exports models
     Run(run::Options),
+    /// Serve an AI agent over the Model Context Protocol
+    Mcp(server::Options),
+    /// Print or install the skill that teaches agents how to use ClAI
+    Skill(skill::Options),
     /// Show help for script functions
     Docs {
         /// A function or topic, all if missing
@@ -31,6 +38,8 @@ enum Command {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Run(options) => run::run(&options),
+        Command::Mcp(options) => server::run(&options),
+        Command::Skill(options) => skill::run(&options),
         Command::Docs { topic } => docs(topic.as_deref().unwrap_or_default()),
         Command::Doctor => doctor::run(),
     }

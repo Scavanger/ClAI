@@ -7,6 +7,8 @@ use clai_mesh::glam::DVec3;
 use clai_mesh::{Element, Mesh};
 use clai_scene::{Change, Node, NodeId, Scene};
 use mlua::{Table, Value as Luau};
+use std::collections::HashMap;
+use std::hash::Hash;
 
 /// Up to six significant digits, enough for the sizes of real things.
 pub fn number(n: f64) -> String {
@@ -124,30 +126,106 @@ fn table(table: &Table, scene: &Scene, depth: usize) -> String {
     format!("{{{}}}", entries.join(", "))
 }
 
-const MAX_CHANGES: usize = 20;
+/// One object in a list.
+pub struct Entry<'a> {
+    /// Stands before the name.
+    pub prefix: &'a str,
+    pub name: &'a str,
+    /// Stands after the name.
+    pub text: String,
+}
 
-/// One line for each object that is different, for example `+ crate 8v 6f, closed`.
-pub fn changes(after: &Scene, before: &Scene) -> Vec<String> {
-    let changes = after.changes_since(before);
-    let mut lines: Vec<String> = changes.iter().take(MAX_CHANGES).map(change).collect();
-    if changes.len() > MAX_CHANGES {
-        let rest = changes.len() - MAX_CHANGES;
-        lines.push(format!("... and {rest} more objects"));
+/// Fewer entries are written one by one.
+const MIN_SHARED: usize = 3;
+
+/// Puts entries with the same key together, in the order of the first ones. Returns their
+/// indices.
+pub fn share<K: Hash + Eq>(keys: impl IntoIterator<Item = K>) -> Vec<Vec<usize>> {
+    let mut shared: HashMap<K, Vec<usize>> = HashMap::new();
+    for (i, key) in keys.into_iter().enumerate() {
+        shared.entry(key).or_default().push(i);
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for members in shared.into_values() {
+        if members.len() < MIN_SHARED {
+            groups.extend(members.into_iter().map(|i| vec![i]));
+        } else {
+            groups.push(members);
+        }
+    }
+    groups.sort_unstable();
+    groups
+}
+
+/// The names of objects that share a line, for example `bolt1 .. bolt40 (40x)`.
+pub fn names(first: &str, last: &str, count: usize) -> String {
+    match count {
+        1 => first.to_owned(),
+        _ => format!("{first} .. {last} ({count}x)"),
+    }
+}
+
+/// Writes one line for each entry. Entries that differ only in the numbers of their names
+/// share a line, for example `+ bolt1 .. bolt40 (40x) 32v 18f, closed`.
+pub fn list(entries: &[Entry], max_lines: usize) -> Vec<String> {
+    let keys = entries.iter();
+    let groups = share(keys.map(|e| (e.prefix, without_numbers(e.name), &*e.text)));
+    let lines = groups.iter().take(max_lines).map(|members| {
+        let first = &entries[members[0]];
+        let last = &entries[members[members.len() - 1]];
+        let names = names(first.name, last.name, members.len());
+        let line = format!("{}{names} {}", first.prefix, first.text);
+        line.trim_end().to_owned()
+    });
+    let mut lines: Vec<String> = lines.collect();
+    let rest: usize = groups.iter().skip(max_lines).map(Vec::len).sum();
+    if rest > 0 {
+        lines.push(more(rest));
     }
     lines
 }
 
-fn change(change: &Change) -> String {
-    match change {
-        Change::Removed(node) => format!("- {}", node.name()),
-        Change::Added(node) => {
-            let closed = match node.mesh() {
-                Some(mesh) if mesh.is_closed() => ", closed",
-                Some(_) => ", open",
-                None => "",
-            };
-            format!("+ {} {}{closed}", node.name(), contents(node))
+/// Ends a list that is too long.
+pub fn more(objects: usize) -> String {
+    format!("... and {objects} more objects")
+}
+
+/// A name in which every number is replaced by the same character.
+pub fn without_numbers(name: &str) -> String {
+    let mut result = String::new();
+    for c in name.chars() {
+        match c {
+            '0'..='9' if result.ends_with('#') => {}
+            '0'..='9' => result.push('#'),
+            c => result.push(c),
         }
+    }
+    result
+}
+
+const MAX_CHANGES: usize = 20;
+
+/// Describes the objects that are different, for example `+ crate 8v 6f, closed`.
+pub fn changes(after: &Scene, before: &Scene) -> Vec<String> {
+    let changes = after.changes_since(before);
+    let entries: Vec<Entry> = changes.iter().map(change).collect();
+    list(&entries, MAX_CHANGES)
+}
+
+/// What an object consists of, for example `8v 6f, closed`.
+pub fn summary(node: &Node) -> String {
+    let closed = match node.mesh() {
+        Some(mesh) if mesh.is_closed() => ", closed",
+        Some(_) => ", open",
+        None => "",
+    };
+    contents(node) + closed
+}
+
+fn change<'a>(change: &Change<'a>) -> Entry<'a> {
+    let (sign, name, text) = match change {
+        Change::Removed(node) => ("- ", node.name(), String::new()),
+        Change::Added(node) => ("+ ", node.name(), summary(node)),
         Change::Edited { before, after } => {
             let mut parts = Vec::new();
             if before.name() != after.name() {
@@ -164,8 +242,13 @@ fn change(change: &Change) -> String {
             if before.parent() != after.parent() {
                 parts.push("other parent".to_owned());
             }
-            format!("~ {} {}", after.name(), parts.join(", "))
+            ("~ ", after.name(), parts.join(", "))
         }
+    };
+    Entry {
+        prefix: sign,
+        name,
+        text,
     }
 }
 

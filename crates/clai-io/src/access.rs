@@ -34,6 +34,13 @@ impl FileAccess {
         Ok(Self { base, roots })
     }
 
+    /// The working directory in the usual notation.
+    pub fn base(&self) -> String {
+        let shown = self.base.display().to_string();
+        // Windows puts this before real paths
+        shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_owned()
+    }
+
     fn check(&self, real: PathBuf, shown: &str) -> Result<PathBuf, AccessError> {
         if self.roots.iter().any(|root| real.starts_with(root)) {
             Ok(real)

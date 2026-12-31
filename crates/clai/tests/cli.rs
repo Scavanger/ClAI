@@ -1,31 +1,12 @@
 //! Tests of the finished program.
 
-use std::path::{Path, PathBuf};
+mod common;
+
+use common::Directory;
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-
-/// An empty directory that is removed at the end of the test.
-struct Directory(PathBuf);
-
-impl Directory {
-    fn new(name: &str) -> Self {
-        let name = format!("clai-{name}-{}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn clai(directory: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clai"))
@@ -104,9 +85,32 @@ fn docs_show_help() {
     assert!(output.status.success());
     assert!(lines(&output.stdout)[0].starts_with("torus(name, {r, tube, "));
     assert_eq!(
-        clai(&directory, &["docs", "nothing"]).status.code(),
+        clai(&directory, &["docs", "hyperspace"]).status.code(),
         Some(1)
     );
+}
+
+#[test]
+fn the_skill_can_be_installed_and_its_scripts_run() {
+    let directory = Directory::new("skill");
+    let printed = clai(directory.path(), &["skill"]);
+    let text = String::from_utf8(printed.stdout).unwrap();
+    assert!(text.starts_with("---\nname: clai\ndescription: "));
+    for _ in 0..2 {
+        let output = clai(directory.path(), &["skill", "--out", "skills"]);
+        assert!(output.status.success());
+    }
+    let installed = directory.path().join("skills/clai/SKILL.md");
+    assert_eq!(std::fs::read_to_string(installed).unwrap(), text);
+
+    let blocks = text.split("```lua\n").skip(1);
+    let scripts: Vec<&str> = blocks.filter_map(|b| b.split("```").next()).collect();
+    assert!(!scripts.is_empty());
+    for script in scripts {
+        std::fs::write(directory.path().join("skill.luau"), script).unwrap();
+        let output = clai(directory.path(), &["run", "skill.luau"]);
+        assert!(output.status.success(), "{:?}", lines(&output.stderr));
+    }
 }
 
 #[test]

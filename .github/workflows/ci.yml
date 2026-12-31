@@ -54,12 +54,22 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
+      # The rendered images that differ from the reference images, next to those
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-images-${{ matrix.os }}
+          path: target/render-tests
+          if-no-files-found: ignore
       - run: cargo run -p clai --locked -- doctor
       # Khronos validator on the files that the examples export
       - if: runner.os == 'Linux'
         run: |
           npm ci --prefix tools/gltf-check --ignore-scripts
-          mkdir target/exported && cd target/exported
+          # The build cache may contain files of an earlier run
+          rm -rf target/exported
+          mkdir target/exported
+          cd target/exported
           for script in ../../examples/*.luau; do
             cargo run -p clai --locked -- run "$script"
           done

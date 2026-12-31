@@ -397,6 +397,25 @@ impl Mesh {
         }
     }
 
+    /// Used memory in bytes, without small parts of constant size.
+    pub fn byte_size(&self) -> usize {
+        let layers = [
+            &self.vert_attrs,
+            &self.corner_attrs,
+            &self.edge_attrs,
+            &self.face_attrs,
+        ];
+        let numbers = self.vert_half.len()
+            + self.face_half.len()
+            + self.vert_tags.len()
+            + self.edge_tags.len()
+            + self.face_tags.len();
+        size_of_val(&self.points[..])
+            + size_of_val(&self.halves[..])
+            + numbers * size_of::<u32>()
+            + layers.iter().map(|l| l.byte_size()).sum::<usize>()
+    }
+
     /// Whether elements were removed since the mesh was built or compacted.
     pub fn has_gaps(&self) -> bool {
         self.removed_verts + self.removed_edges + self.removed_faces > 0

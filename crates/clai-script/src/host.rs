@@ -12,6 +12,7 @@ use mlua::{
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::fmt;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,25 @@ pub struct Report {
     pub warnings: Vec<String>,
     /// Paths of the written files.
     pub files: Vec<String>,
+}
+
+/// The remaining ones rarely say anything new.
+const MAX_WARNINGS: usize = 10;
+
+/// One line for each entry. Empty if there is nothing to report.
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let mut lines: Vec<String> = Vec::new();
+        lines.extend(self.log.iter().chain(&self.changes).cloned());
+        let warnings = self.warnings.iter().take(MAX_WARNINGS);
+        lines.extend(warnings.map(|warning| format!("warning: {warning}")));
+        if self.warnings.len() > MAX_WARNINGS {
+            let rest = self.warnings.len() - MAX_WARNINGS;
+            lines.push(format!("... and {rest} more warnings"));
+        }
+        lines.extend(self.files.iter().map(|file| format!("wrote {file}")));
+        f.write_str(&lines.join("\n"))
+    }
 }
 
 /// The result of a script that failed.

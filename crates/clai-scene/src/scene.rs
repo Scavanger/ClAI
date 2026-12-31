@@ -86,6 +86,11 @@ impl Scene {
         Self::default()
     }
 
+    /// Never uses ids for new nodes that the other scene has used.
+    pub(crate) fn skip_ids_of(&mut self, other: &Scene) {
+        self.next = self.next.max(other.next);
+    }
+
     /// Number of nodes.
     pub fn len(&self) -> usize {
         self.nodes.len()

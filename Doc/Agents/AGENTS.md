@@ -31,6 +31,7 @@ cargo run -p clai -- --help
 cargo run -p clai -- doctor             # runs every bundled library and the graphics adapter once
 cargo run -p clai -- run examples/lighthouse.luau   # writes its files to the working directory
 UPDATE_DOCS=1 cargo test -p clai-script # rewrites Doc/api.md after changes to script functions
+UPDATE_IMAGES=1 cargo test -p clai-render # rewrites the reference images, look at them afterwards
 cargo test --workspace
 cargo test -p clai-mesh                 # one crate
 cargo test -p clai-mesh name_of_test    # one test, matched by substring

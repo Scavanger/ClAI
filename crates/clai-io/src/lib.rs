@@ -3,6 +3,7 @@
 mod access;
 mod gltf;
 mod obj;
+pub mod project;
 mod surface;
 
 pub use access::{AccessError, FileAccess};

@@ -1,9 +1,10 @@
 //! Tests of scripts as an agent would write them.
 
 use clai_io::FileAccess;
+use clai_mesh::Element;
 use clai_mesh::glam::{DVec3, dvec3};
 use clai_scene::Scene;
-use clai_script::{Report, RunError, Settings, docs, run};
+use clai_script::{Report, RunError, Settings, docs, inspect, run};
 use std::time::{Duration, Instant};
 
 fn try_run(scene: &mut Scene, source: &str) -> Result<Report, RunError> {
@@ -53,10 +54,7 @@ fn scripts_build_scenes() {
         report.changes,
         [
             "+ top 8v 6f, closed",
-            "+ leg1 64v 34f, closed",
-            "+ leg2 64v 34f, closed",
-            "+ leg3 64v 34f, closed",
-            "+ leg4 64v 34f, closed",
+            "+ leg1 .. leg4 (4x) 64v 34f, closed",
             "+ table group",
         ]
     );
@@ -90,10 +88,101 @@ fn changes_are_reported_briefly() {
             .is_empty()
     );
 
-    let many = r#"for i = 1, 100 do box("n" .. i, 1) end"#;
+    // Objects that are the same apart from their number share a line
+    let many = r#"for i = 1, 100 do box("n" .. i, 1) box("m" .. i, {1, seg = i % 25 + 1}) end"#;
     let changes = try_run(&mut scene, many).unwrap().changes;
     assert_eq!(changes.len(), 21);
-    assert_eq!(changes[20], "... and 80 more objects");
+    assert_eq!(changes[0], "+ n1 .. n100 (100x) 8v 6f, closed");
+    assert_eq!(changes[20], "... and 24 more objects");
+}
+
+#[test]
+fn reports_are_short_texts() {
+    let report = Report {
+        log: vec!["hello".to_owned()],
+        changes: vec!["- a".to_owned()],
+        warnings: (0..12).map(|i| format!("w{i}")).collect(),
+        files: vec!["a.glb".to_owned()],
+    };
+    let text = report.to_string();
+    assert!(text.starts_with("hello\n- a\nwarning: w0\n"), "{text}");
+    assert!(text.ends_with("warning: w9\n... and 2 more warnings\nwrote a.glb"));
+    assert_eq!(Report::default().to_string(), "");
+}
+
+#[test]
+fn scenes_and_objects_can_be_inspected() {
+    let mut scene = Scene::new();
+    assert_eq!(inspect::scene(&scene), "the scene is empty");
+    let source = r#"
+        local crate = box("crate", {1, 0.6, 0.6, at = {0, 0.3, 0}})
+        crate:edges():tag("seam")
+        for i = 1, 5 do
+            sphere("knob" .. i, {r = 0.1, at = {0.2 * i, 0.7, 0}, parent = crate})
+        end
+        plane("sheet", {2, 1}):rotate({0, 90, 0})
+        group("empty", {})
+    "#;
+    try_run(&mut scene, source).unwrap();
+    let text = inspect::scene(&scene);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 5, "{text}");
+    assert!(lines[0].starts_with("8 objects, "), "{text}");
+    assert_eq!(lines[1], "crate 8v 6f, closed, {1, 0.6, 0.6}");
+    assert!(lines[2].starts_with("  knob1 .. knob5 (5x) "), "{text}");
+    // Sizes do not depend on the rotation
+    assert_eq!(lines[3], "sheet 4v 1f, open, {2, 0, 1}");
+    assert_eq!(lines[4], "empty group");
+
+    let object = |name: &str| {
+        let id = inspect::find(&scene, name)?;
+        inspect::object(&scene, id)
+    };
+    let text = object("crate").unwrap();
+    for part in [
+        "crate 8v 6f, closed, 12 triangles\n",
+        "size {1, 0.6, 0.6}, from {-0.5, 0, -0.3} to {0.5, 0.6, 0.3}\n",
+        "area 3.12, volume 0.36\n",
+        "faces: 6 quads\n",
+        "edge tags: seam 12\n",
+        "at {0, 0.3, 0}\n",
+        "children:\n  knob1 .. knob5 (5x) ",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let text = object("sheet").unwrap();
+    assert!(text.contains("area 2, 4 border edges\n"), "{text}");
+    assert!(text.ends_with("rot {0, 90, 0}"), "{text}");
+    assert_eq!(
+        object("crat").unwrap_err(),
+        "there is no object named 'crat', did you mean 'crate'?"
+    );
+
+    // Equal groups share their lines
+    let source = r#"
+        for i = 1, 40 do
+            local lamp = group("lamp" .. i, {}, {at = {i, 0, 0}, rot = {0, 7 * i, 0}})
+            box("lamp" .. i .. "_foot", {0.2, 0.1, 0.2 + i // 40, parent = lamp})
+            for j = 1, 3 do sphere("bulb" .. i .. "_" .. j, {r = 0.1, parent = lamp}) end
+        end
+        for i = 1, 60 do box("size" .. i, i) end
+    "#;
+    let mut lamps = Scene::new();
+    try_run(&mut lamps, source).unwrap();
+    let text = inspect::scene(&lamps);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[1], "lamp1 .. lamp39 (39x) group, {0.2, 0.2, 0.2}");
+    assert_eq!(lines[2], "  lamp1_foot 8v 6f, closed, {0.2, 0.1, 0.2}");
+    assert!(lines[3].starts_with("  bulb1_1 .. bulb1_3 (3x) "), "{text}");
+    assert!(lines[4].starts_with("lamp40 group"), "{text}");
+    assert_eq!(lines[51..], ["... and 16 more objects"]);
+
+    let crate_ = scene.find("crate").unwrap();
+    let part = |query: &str| inspect::find_part(&scene, crate_, query);
+    assert_eq!(part("top").unwrap().element(), Element::Face);
+    assert_eq!(part("seam").unwrap().element(), Element::Edge);
+    let error = part("lid").unwrap_err();
+    assert!(error.starts_with("nothing in 'crate' has these tags, there is: "));
 }
 
 #[test]
@@ -495,4 +584,13 @@ fn docs_find_topics_and_functions() {
     assert!(docs::lookup("shapes").unwrap().contains("torus(name,"));
     let error = docs::lookup("cube").unwrap_err();
     assert_eq!(error, "nothing found for 'cube', did you mean 'box'?");
+    let two = docs::lookup("box, sphere").unwrap();
+    assert!(two.contains("box(name,") && two.contains("sphere(name,"));
+    // What several functions have in common is explained once
+    assert_eq!(two.matches("  parent: object").count(), 1);
+    assert_eq!(two.matches("  r: number").count(), 1);
+    // Words that are no names are searched in the descriptions
+    let found = docs::lookup("write objects file").unwrap();
+    assert!(found.starts_with("export(path, [objects]) - "), "{found}");
+    assert!(docs::lookup("hyperspace").is_err());
 }

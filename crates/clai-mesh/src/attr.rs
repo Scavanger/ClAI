@@ -50,7 +50,8 @@ macro_rules! attr_types {
                 }
             }
 
-            fn len(&self) -> usize {
+            /// Number of entries.
+            pub fn len(&self) -> usize {
                 match self {
                     $(Values::$variant(v) => v.len()),*
                 }
@@ -62,12 +63,36 @@ macro_rules! attr_types {
                 }
             }
 
-            /// Entry `i` becomes the former entry `sources[i]`.
-            fn gather(&mut self, sources: &[u32]) {
+            pub fn is_empty(&self) -> bool {
+                self.len() == 0
+            }
+
+            /// Entry `i` of the result is the entry `sources[i]`.
+            pub(crate) fn gathered(&self, sources: &[u32]) -> Self {
                 match self {
                     $(Values::$variant(v) => {
-                        *v = sources.iter().map(|&s| v[s as usize]).collect();
+                        Values::$variant(sources.iter().map(|&s| v[s as usize]).collect())
                     }),*
+                }
+            }
+
+            /// Entry `targets[i]` of the result is the entry `i`, others are default values.
+            pub(crate) fn scattered(&self, targets: &[u32], len: usize) -> Self {
+                match self {
+                    $(Values::$variant(v) => {
+                        let mut result = vec![Default::default(); len];
+                        for (&target, &value) in targets.iter().zip(v) {
+                            result[target as usize] = value;
+                        }
+                        Values::$variant(result)
+                    }),*
+                }
+            }
+
+            /// Used memory in bytes.
+            fn byte_size(&self) -> usize {
+                match self {
+                    $(Values::$variant(v) => std::mem::size_of_val(&v[..])),*
                 }
             }
         }
@@ -185,8 +210,22 @@ impl Layers {
     pub(crate) fn gather(&mut self, sources: &[u32]) {
         self.len = sources.len();
         for (_, values) in &mut self.layers {
-            values.gather(sources);
+            *values = values.gathered(sources);
         }
+    }
+
+    /// Adds a layer whose values depend on the number of entries. Returns whether the name
+    /// was still free.
+    pub(crate) fn insert(&mut self, name: &str, values: impl FnOnce(usize) -> Values) -> bool {
+        let is_free = self.layers.iter().all(|(n, _)| n != name);
+        if is_free {
+            self.layers.push((name.to_owned(), values(self.len)));
+        }
+        is_free
+    }
+
+    pub(crate) fn byte_size(&self) -> usize {
+        self.layers.iter().map(|(_, v)| v.byte_size()).sum()
     }
 
     pub(crate) fn is_consistent(&self, len: usize) -> bool {

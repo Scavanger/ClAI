@@ -43,6 +43,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Cloning a scene is cheap because meshes are shared until one of the clones edits them. Transactions, undo and copies of objects all rely on this.
 - Node ids are never reused, so a script that keeps an object it has deleted gets an error instead of another object.
 - A node cannot be skewed, because translation, rotation and scale cannot express that. Operations that would need it return an error.
+- `History` keeps earlier scenes for undo and named checkpoints. It forgets the oldest steps after 100 steps or when their meshes need more than 1 GB. `new`, `open` and `restore` are steps too, so none of them can lose work.
 
 ## Scripts
 
@@ -53,6 +54,32 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.
 
+## MCP server
+
+`clai mcp` serves one agent over standard input and output. Nothing else may be written to the standard output.
+
+- `tools.rs` has the definitions of the five tools, `session.rs` the state behind them and `server.rs` the connection. Agents pay for the definitions in every conversation, so explanations of script functions belong into the `docs` tool.
+- Calls run one after the other in the order in which they arrive, because agents send several at once and expect that a view shows the result of the script before it.
+- Problems an agent can solve are tool results with `isError`, because clients hide protocol errors from the agent.
+- Replies name only what changed. Objects whose names differ only in their numbers share a line (`+ bolt1 .. bolt40 (40x) 32v 18f, closed`), as do objects in `inspect`.
+- Only calls that change the scene are undo steps. `save` refuses to replace a project that was not opened or saved in the same session, unless the agent asks for it.
+- `skills/clai/SKILL.md` tells agents how to proceed and is part of the program (`clai skill`). It explains no single functions, because `docs` does. Tests run the scripts in it.
+- The working directory limits which files an agent can reach. Some clients start servers in the root of the file system, so the server refuses to start there without `--dir`.
+- `crates/clai/tests/mcp.rs` starts the finished program like a client and checks replies, images, errors and token budgets.
+
+## Images
+
+`clai-render` draws a scene into an image in main memory, without a window.
+
+- One image shows one or more views. The six sides have no perspective and share one scale, so sizes can be compared. All other angles have perspective.
+- The camera moves as close as the content allows, and the shape of the image follows the shape of the content. Empty space in an image costs tokens but shows nothing.
+- Back sides of faces have red stripes in every mode, which makes flipped faces visible.
+- In the tag mode, a face has the colour of its rarest tag, because that one says most about it. Edges with tags are drawn as thick lines.
+- Names of views, axes, scale and legend are drawn into the finished image on the CPU.
+- Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
+- Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.
+- Tests compare images with `crates/clai-render/tests/images`. Adapters differ slightly, so a small share of the pixels may be different. CI runs them on all three platforms and keeps the images of failed comparisons as artifacts. After a wanted change, run `UPDATE_IMAGES=1 cargo test -p clai-render` and look at the new images.
+
 ## Files
 
 `clai-io` turns objects into bytes and back. It does not open files itself, apart from `FileAccess`, which decides whether a script may use a path.
@@ -61,3 +88,10 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - Importers fill a `Surface` with polygons and corner data, which builds the mesh, reports repairs and drops normals that ClAI would calculate anyway.
 - OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and shared meshes. Its importer joins points at the same place, because glTF stores a point once per normal.
 - Files can contain anything. Importers check every index, and a property test feeds them damaged files.
+
+A project (`.clai`) keeps a scene without loss. It is a ZIP archive:
+
+- `scene.json` has the format version, the nodes with parent, transform and mesh, and for each mesh the element counts, tags and attribute layers.
+- `meshes/<n>.bin` has the numbers of one mesh, little-endian and without gaps: points (`f64`), corners per face, point of each corner, tag combination of each vertex, edge and face, then the layers.
+- Meshes are stored as polygons and not as half-edges, see `Parts` in `clai-mesh`. The format therefore does not depend on the kernel. Edges have no entry of their own; they are numbered in the order in which the corners reach them.
+- Change `VERSION` in `project.rs` when older versions of ClAI would misread a new file. New optional fields do not need it.

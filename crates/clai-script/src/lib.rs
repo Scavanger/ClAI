@@ -6,8 +6,10 @@ mod call;
 pub mod docs;
 mod format;
 mod host;
+pub mod inspect;
 mod registry;
 
+pub use format::changes;
 pub use host::{Report, RunError, Settings, run};
 
 use clai_scene::Scene;

@@ -165,6 +165,12 @@ impl Mesh {
         Ok(self.existing(selection).count())
     }
 
+    /// The vertices of the selected elements in ascending order.
+    pub fn verts_of(&self, selection: &Selection) -> Result<Vec<VertId>, SelectionError> {
+        let verts = self.convert(selection, Element::Vert)?;
+        Ok(verts.ids.into_iter().map(VertId).collect())
+    }
+
     /// Selects other elements that belong to the selected ones: the edges and vertices of
     /// selected faces, or the edges and faces whose vertices are all selected.
     pub fn convert(
@@ -255,9 +261,8 @@ impl Mesh {
                 }
             })
             .collect();
-        let verts = self.convert(selection, Element::Vert)?;
-        let verts = verts.ids.iter().map(|&v| point(VertId(v)));
-        let Some(bounds) = Bounds::of(verts) else {
+        let verts = self.verts_of(selection)?;
+        let Some(bounds) = Bounds::of(verts.into_iter().map(point)) else {
             return Ok(None);
         };
         let size: f64 = parts.iter().map(|p| p.0).sum();

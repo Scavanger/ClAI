@@ -12,12 +12,31 @@ use std::time::Duration;
 pub struct Options {
     /// The script, or - to read it from the standard input
     script: PathBuf,
-    /// Another directory the script may use besides the working directory
+    #[command(flatten)]
+    limits: Limits,
+}
+
+/// What scripts may do.
+#[derive(Debug, clap::Args)]
+pub struct Limits {
+    /// Another directory scripts may use besides the working directory
     #[arg(long, value_name = "DIR")]
     allow: Vec<PathBuf>,
-    /// Seconds after which the script is stopped
+    /// Seconds after which a script is stopped
     #[arg(long, value_name = "SECONDS", default_value_t = 30.0, value_parser = seconds)]
     time_limit: f64,
+}
+
+impl Limits {
+    pub fn settings(&self, directory: &Path) -> Result<Settings, String> {
+        let files = FileAccess::new(directory, &self.allow)
+            .map_err(|error| format!("cannot open an allowed directory: {error}"))?;
+        Ok(Settings {
+            time_limit: Duration::from_secs_f64(self.time_limit),
+            files: Some(files),
+            ..Settings::default()
+        })
+    }
 }
 
 fn seconds(text: &str) -> Result<f64, String> {
@@ -41,29 +60,22 @@ pub fn run(options: &Options) -> ExitCode {
 
 fn execute(options: &Options) -> Result<(), String> {
     let (name, source) = load(&options.script)?;
-    let files = FileAccess::new(Path::new("."), &options.allow)
-        .map_err(|error| format!("cannot open an allowed directory: {error}"))?;
-    let settings = Settings {
-        time_limit: Duration::from_secs_f64(options.time_limit),
-        files: Some(files),
-        ..Settings::default()
-    };
-    let result = clai_script::run(&mut Scene::new(), &name, &source, &settings);
-    let log = result.as_ref().map_or_else(|e| &e.log, |r| &r.log);
-    for line in log {
-        println!("{line}");
+    let settings = options.limits.settings(Path::new("."))?;
+    match clai_script::run(&mut Scene::new(), &name, &source, &settings) {
+        Ok(report) => {
+            let text = report.to_string();
+            if !text.is_empty() {
+                println!("{text}");
+            }
+            Ok(())
+        }
+        Err(error) => {
+            for line in error.log {
+                println!("{line}");
+            }
+            Err(error.message)
+        }
     }
-    let report = result.map_err(|error| error.message)?;
-    for change in report.changes {
-        println!("{change}");
-    }
-    for warning in report.warnings {
-        println!("warning: {warning}");
-    }
-    for file in report.files {
-        println!("wrote {file}");
-    }
-    Ok(())
 }
 
 /// Name and text of the script.
