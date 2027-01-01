@@ -1,5 +1,6 @@
 //! The window of the operating system.
 
+use super::icon;
 use super::screen::Screen;
 use super::viewer::Viewer;
 use crate::gpu::Gpu;
@@ -37,9 +38,11 @@ impl Window {
         let attributes = winit::window::Window::default_attributes()
             .with_title(title)
             .with_inner_size(LogicalSize::new(1100.0, 760.0))
+            .with_theme(Some(winit::window::Theme::Dark))
             .with_active(takes_focus);
         let window = event_loop.create_window(attributes);
         let window = Arc::new(window.map_err(|error| error.to_string())?);
+        icon::set(&window);
 
         let display = Box::new(event_loop.owned_display_handle());
         let instance = wgpu::Instance::new(

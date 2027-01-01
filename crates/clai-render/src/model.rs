@@ -1,5 +1,6 @@
 //! Turns the objects of a scene into triangles and lines for the graphics adapter.
 
+use crate::theme::Theme;
 use crate::{Mode, RenderError, Shot, Target};
 use clai_mesh::glam::{DAffine3, DVec3};
 use clai_mesh::{Bounds, EdgeId, Element, FaceId, HalfId, Mesh, SMOOTH_ANGLE};
@@ -24,28 +25,28 @@ pub struct Model {
     pub focus: Vec<DVec3>,
     /// Names and colours of the tags that are shown.
     pub legend: Vec<(String, [u8; 3])>,
+    theme: &'static Theme,
 }
 
 /// Look of a line: colour with opacity, width in pixels.
 type LineStyle = ([u8; 4], f32);
 
 const CLAY: [u8; 3] = [214, 178, 146];
-const PAPER: [u8; 3] = [226, 229, 233];
 /// Faces without a tag.
 const UNTAGGED: [u8; 3] = [168, 172, 178];
 
 impl Mode {
-    fn sharp_edges(self) -> LineStyle {
+    fn sharp_edges(self, theme: &Theme) -> LineStyle {
         match self {
             Mode::Clay => ([58, 38, 28, 170], 1.2),
-            Mode::Wire => ([20, 38, 74, 255], 1.8),
+            Mode::Wire => (theme.sharp_wire, 1.8),
             Mode::Tags | Mode::Normals => ([24, 26, 30, 190], 1.2),
         }
     }
 
-    fn other_edges(self) -> Option<LineStyle> {
+    fn other_edges(self, theme: &Theme) -> Option<LineStyle> {
         match self {
-            Mode::Wire => Some(([44, 78, 140, 215], 1.0)),
+            Mode::Wire => Some((theme.wire, 1.0)),
             Mode::Clay | Mode::Tags | Mode::Normals => None,
         }
     }
@@ -109,11 +110,11 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(mesh: &Mesh, mode: Mode, palette: &mut Palette) -> Self {
+    fn new(mesh: &Mesh, mode: Mode, theme: &Theme, palette: &mut Palette) -> Self {
         let face_counts = mesh.tag_counts(Element::Face);
         let mut color = |f: FaceId| match mode {
             Mode::Clay | Mode::Normals => CLAY,
-            Mode::Wire => PAPER,
+            Mode::Wire => theme.paper,
             Mode::Tags => {
                 main_tag(mesh.face_tags(f), &face_counts).map_or(UNTAGGED, |tag| palette.color(tag))
             }
@@ -132,9 +133,9 @@ impl Shape {
                 let [r, g, b] = palette.color(tag);
                 Some(([r, g, b, 255], 3.5))
             } else if mesh.is_sharp(e, SMOOTH_ANGLE) {
-                Some(mode.sharp_edges())
+                Some(mode.sharp_edges(theme))
             } else {
-                mode.other_edges()
+                mode.other_edges(theme)
             }
         };
         let edges = mesh.edges().filter_map(|e| Some((e, style(e)?)));
@@ -147,7 +148,7 @@ impl Shape {
 }
 
 impl Model {
-    pub fn new(scene: &Scene, shot: &Shot) -> Result<Self, RenderError> {
+    pub fn new(scene: &Scene, shot: &Shot, theme: &'static Theme) -> Result<Self, RenderError> {
         let objects: Vec<NodeId> = match &shot.objects {
             Some(objects) => objects.clone(),
             None => scene.iter().map(|(id, _)| id).collect(),
@@ -170,13 +171,14 @@ impl Model {
             points: Vec::new(),
             focus: Vec::new(),
             legend: Vec::new(),
+            theme,
         };
         let mut palette = Palette::default();
         let mut shapes: HashMap<*const Mesh, Shape> = HashMap::new();
         for (_, mesh, world) in meshes {
             let shape = shapes
                 .entry(Arc::as_ptr(mesh))
-                .or_insert_with(|| Shape::new(mesh, shot.mode, &mut palette));
+                .or_insert_with(|| Shape::new(mesh, shot.mode, theme, &mut palette));
             model.add(mesh, shape, &world);
         }
         model.legend = palette.entries;
@@ -238,20 +240,21 @@ impl Model {
         let (z0, z1) = range(bounds.min.z, bounds.max.z, self.origin.z);
         let at =
             |x: i64, z: i64| DVec3::new(x as f64 * spacing, 0.0, z as f64 * spacing) - self.origin;
+        let [(_, x_color), _, (_, z_color)] = self.theme.axes;
         let mut lines = Vec::new();
-        let mut line = |a: DVec3, b: DVec3, is_axis: bool, axis_color: [u8; 4]| {
+        let mut line = |a: DVec3, b: DVec3, is_axis: bool, [red, green, blue]: [u8; 3]| {
             let style = if is_axis {
-                (axis_color, 1.6)
+                ([red, green, blue, 200], 1.6)
             } else {
-                (GRID_COLOR, 1.0)
+                (self.theme.grid, 1.0)
             };
             put_line(&mut lines, a, b, style, 0.0);
         };
         for x in x0..=x1 {
-            line(at(x, z0), at(x, z1), x == 0, Z_COLOR);
+            line(at(x, z0), at(x, z1), x == 0, z_color);
         }
         for z in z0..=z1 {
-            line(at(x0, z), at(x1, z), z == 0, X_COLOR);
+            line(at(x0, z), at(x1, z), z == 0, x_color);
         }
         Some(Grid {
             spacing,
@@ -320,10 +323,6 @@ pub struct Grid {
 
 /// Pixels between an edge and its line, enough for the width of the line.
 const SURFACE_LIFT: f32 = 1.5;
-
-const GRID_COLOR: [u8; 4] = [120, 128, 138, 110];
-const X_COLOR: [u8; 4] = [204, 52, 52, 200];
-const Z_COLOR: [u8; 4] = [44, 92, 214, 200];
 
 /// The largest of 1, 2, 5, 10, 20 and so on that is not above the value.
 pub fn round_number(value: f64) -> f64 {

@@ -2,16 +2,12 @@
 
 use crate::image::{FONT_SIZE, Image, text_width};
 use crate::model::round_number;
+use crate::theme::LIGHT;
 use clai_mesh::glam::{DMat3, DVec3};
 
 const TEXT: [u8; 3] = [32, 36, 42];
 const PLATE: [u8; 3] = [255, 255, 255];
 const BORDER: [u8; 3] = [150, 156, 165];
-pub const AXES: [(&str, [u8; 3]); 3] = [
-    ("x", [204, 52, 52]),
-    ("y", [44, 140, 60]),
-    ("z", [44, 92, 214]),
-];
 
 /// Views smaller than this get no labels.
 const MIN_SIZE: i32 = 120;
@@ -54,7 +50,7 @@ pub fn axes(image: &mut Image, area: Area, camera: DMat3) {
     let mut axes = [DVec3::X, DVec3::Y, DVec3::Z]
         .map(|axis| turn * axis)
         .into_iter()
-        .zip(AXES)
+        .zip(LIGHT.axes)
         .collect::<Vec<_>>();
     axes.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
     for (direction, (name, color)) in axes {

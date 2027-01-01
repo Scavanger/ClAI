@@ -8,6 +8,7 @@ mod overlay;
 mod painter;
 pub mod preview;
 mod renderer;
+mod theme;
 
 pub use camera::{UnknownView, View};
 pub use gpu::{Gpu, GpuError};

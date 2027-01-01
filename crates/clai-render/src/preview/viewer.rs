@@ -6,8 +6,9 @@ use super::objects::{Counts, Details, Row, grouped, rows};
 use super::orbit::Orbit;
 use crate::camera::{NAMED, View};
 use crate::model::{Grid, Model, outline, points_of};
-use crate::overlay::{AXES, meters};
+use crate::overlay::meters;
 use crate::painter::Eye;
+use crate::theme::DARK;
 use crate::{Mode, Shot, Target};
 use clai_mesh::Bounds;
 use clai_mesh::glam::{DAffine3, DVec2, DVec3};
@@ -70,8 +71,13 @@ struct Shown {
 impl Viewer {
     pub fn new(scene: Scene) -> Self {
         let ctx = egui::Context::default();
-        // The background of the model is light in every mode
-        ctx.set_theme(egui::Theme::Light);
+        ctx.set_theme(egui::Theme::Dark);
+        ctx.style_mut_of(egui::Theme::Dark, |style| {
+            // Darker than the background of the model, so that this stands out
+            style.visuals.panel_fill = Color32::from_rgb(28, 30, 34);
+            style.visuals.error_fg_color = Color32::from_rgb(255, 104, 96);
+            style.visuals.widgets.noninteractive.fg_stroke.color = Color32::from_gray(205);
+        });
         Self {
             ctx,
             scene,
@@ -159,7 +165,7 @@ impl Viewer {
             ..Shot::default()
         };
         // The only possible error is that there are no faces
-        let Ok(mut model) = Model::new(&self.scene, &shot) else {
+        let Ok(mut model) = Model::new(&self.scene, &shot, &DARK) else {
             self.shown = None;
             return Some(None);
         };
@@ -460,7 +466,7 @@ impl Viewer {
         let mut axes: Vec<_> = [DVec3::X, DVec3::Y, DVec3::Z]
             .into_iter()
             .map(|axis| turn * axis)
-            .zip(AXES)
+            .zip(DARK.axes)
             .collect();
         // The nearest one last
         axes.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
@@ -486,18 +492,36 @@ impl Viewer {
 
         const ROW: f32 = 20.0;
         let fitting = ((self.area.height() - 40.0) / ROW).max(1.0) as usize;
-        let corner = self.area.left_top() + vec2(12.0, 12.0);
-        for (i, (name, [r, g, b])) in shown.legend.iter().take(fitting).enumerate() {
+        let mut rows: Vec<(String, Option<[u8; 3]>)> = shown
+            .legend
+            .iter()
+            .take(fitting)
+            .map(|(name, color)| (name.clone(), Some(*color)))
+            .collect();
+        if shown.legend.len() > fitting {
+            rows.push((format!("+{} more", shown.legend.len() - fitting), None));
+        }
+        if rows.is_empty() {
+            return;
+        }
+        let texts: Vec<_> = rows
+            .iter()
+            .map(|(text, _)| painter.layout_no_wrap(text.clone(), font.clone(), color))
+            .collect();
+        let width = texts.iter().map(|text| text.size().x).fold(0.0, f32::max);
+        let corner = self.area.left_top() + vec2(14.0, 14.0);
+        // The model can lie below the names and has all kinds of colours
+        let size = vec2(20.0 + width, rows.len() as f32 * ROW - 6.0);
+        let plate = Rect::from_min_size(corner, size).expand(7.0);
+        painter.rect_filled(plate, 5.0, ui.visuals().panel_fill.gamma_multiply(0.85));
+        for (i, ((_, swatch_color), text)) in rows.iter().zip(texts).enumerate() {
             let top = corner.y + i as f32 * ROW;
             let swatch = Rect::from_min_size(pos2(corner.x, top), vec2(14.0, 14.0));
-            painter.rect_filled(swatch, 2.0, Color32::from_rgb(*r, *g, *b));
-            let at = swatch.right_center() + vec2(6.0, 0.0);
-            painter.text(at, Align2::LEFT_CENTER, name, font.clone(), color);
-        }
-        if shown.legend.len() > fitting {
-            let at = corner + vec2(20.0, fitting as f32 * ROW);
-            let text = format!("+{} more", shown.legend.len() - fitting);
-            painter.text(at, Align2::LEFT_TOP, text, font, color);
+            if let Some([r, g, b]) = *swatch_color {
+                painter.rect_filled(swatch, 2.0, Color32::from_rgb(r, g, b));
+            }
+            let at = swatch.right_center() + vec2(6.0, -text.size().y / 2.0);
+            painter.galley(at, text, color);
         }
     }
 }

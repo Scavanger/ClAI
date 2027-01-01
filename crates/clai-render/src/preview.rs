@@ -4,6 +4,7 @@
 //! this thread for the window and does everything else on another one. Without a request to
 //! open the window it does not touch the display, so programs also work without one.
 
+mod icon;
 mod objects;
 mod orbit;
 mod screen;

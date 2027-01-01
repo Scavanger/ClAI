@@ -5,7 +5,8 @@ use crate::gpu::{Gpu, GpuError};
 use crate::image::Image;
 use crate::model::{Grid, Model};
 use crate::overlay::{self, Area};
-use crate::painter::{BACKGROUND, Drawing, Eye, Painter};
+use crate::painter::{Drawing, Eye, Painter};
+use crate::theme::LIGHT;
 use crate::{Mode, RenderError, Shot};
 use clai_mesh::glam::DVec2;
 
@@ -69,7 +70,7 @@ impl Renderer {
     /// Opens a graphics adapter, or a software renderer if there is none.
     pub fn new() -> Result<Self, GpuError> {
         let gpu = Gpu::headless()?;
-        let painter = gpu.checked(|| Painter::new(&gpu.device, COLOR_FORMAT))?;
+        let painter = gpu.checked(|| Painter::new(&gpu.device, COLOR_FORMAT, &LIGHT))?;
         Ok(Self { gpu, painter })
     }
 
@@ -85,7 +86,7 @@ impl Renderer {
         if shot.views.is_empty() || shot.views.len() > Shot::MAX_VIEWS {
             return Err(RenderError::Views);
         }
-        let model = Model::new(scene, shot)?;
+        let model = Model::new(scene, shot, &LIGHT)?;
         let extents = shot.views.iter().map(|&v| Camera::extent(v, &model.focus));
         let content = extents.reduce(DVec2::max).unwrap_or(DVec2::ONE);
         let layout = Layout::new(shot.views.len(), shot.size, content);
@@ -99,7 +100,7 @@ impl Renderer {
         };
         annotate(&mut image, &tiles, &layout, grid.as_ref());
         if layout.area(&tiles[0]).has_labels() {
-            overlay::legend(&mut image, &model.legend, BACKGROUND);
+            overlay::legend(&mut image, &model.legend, LIGHT.background);
         }
         Ok(image)
     }

@@ -3,11 +3,10 @@
 use crate::Mode;
 use crate::camera::Camera;
 use crate::model::{Grid, LINE_SIZE, Model, VERTEX_SIZE};
+use crate::theme::Theme;
 use std::num::NonZeroU64;
 use wgpu::util::DeviceExt;
 
-/// Background, as a value of the image and not of the light.
-pub const BACKGROUND: [u8; 3] = [240, 242, 245];
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 
@@ -79,6 +78,7 @@ pub struct Canvas {
 /// The pipelines for images with a certain format.
 pub struct Painter {
     format: wgpu::TextureFormat,
+    background: wgpu::Color,
     surfaces: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     views: wgpu::BindGroupLayout,
@@ -86,10 +86,11 @@ pub struct Painter {
 
 impl Painter {
     /// The format has to store sRGB values, because the shader calculates with light.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, theme: &Theme) -> Self {
         let (surfaces, lines, views) = create_pipelines(device, format);
         Self {
             format,
+            background: linear(theme.background),
             surfaces,
             lines,
             views,
@@ -141,7 +142,7 @@ impl Painter {
                 depth_slice: None,
                 resolve_target: Some(image),
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(linear(BACKGROUND)),
+                    load: wgpu::LoadOp::Clear(self.background),
                     store: wgpu::StoreOp::Discard,
                 },
             })],

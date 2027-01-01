@@ -3,6 +3,7 @@
 use super::viewer::Viewer;
 use crate::gpu::{Gpu, GpuError};
 use crate::painter::{Canvas, Drawing, Painter};
+use crate::theme::DARK;
 use egui::{PlatformOutput, RawInput, ViewportId};
 use egui_wgpu::{RendererOptions, ScreenDescriptor};
 use std::time::Duration;
@@ -28,7 +29,7 @@ impl Screen {
         let (painter, controls) = gpu.checked(|| {
             let options = RendererOptions::default();
             (
-                Painter::new(&gpu.device, format),
+                Painter::new(&gpu.device, format, &DARK),
                 egui_wgpu::Renderer::new(&gpu.device, format, options),
             )
         })?;
@@ -340,6 +341,22 @@ mod tests {
     }
 
     #[test]
+    fn the_window_is_dark() {
+        let mut display = Display::new(Scene::new());
+        let image = display.draw(Vec::new());
+        let corner = display.viewer.area.right_bottom() - Vec2::splat(20.0);
+        let background = image.pixel(corner.x as u32, corner.y as u32);
+        assert!(
+            background
+                .iter()
+                .zip(DARK.background)
+                .all(|(a, b)| a.abs_diff(b) <= 1)
+        );
+        let panel = image.pixel(5, corner.y as u32);
+        assert!(panel.iter().all(|value| *value < 40), "{panel:?}");
+    }
+
+    #[test]
     fn the_pointer_moves_the_camera() {
         let mut display = Display::new(scene());
         let before = display.draw(Vec::new());
@@ -447,7 +464,7 @@ mod tests {
     fn problems_are_shown_until_the_next_scene() {
         let mut display = Display::new(scene());
         let has_red = |image: &Image, area: Rect| {
-            let is_red = |[r, g, b]: [u8; 3]| r > 200 && g < 100 && b < 100;
+            let is_red = |[r, g, b]: [u8; 3]| r > 200 && g < 140 && b < 140;
             let mut pixels =
                 (area.bottom() as u32..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| [x, y]));
             pixels.any(|[x, y]| is_red(image.pixel(x, y)))

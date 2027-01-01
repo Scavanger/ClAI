@@ -104,6 +104,8 @@ Operations live in `src/edit/` and follow common rules:
 - An error of the window closes it and is written to the error output. Nothing else depends on the window.
 - `clai view` looks at the time and size of its files five times per second instead of asking the system for changes, which works the same everywhere, also on network drives. It loads them only after they have stayed the same for one interval, so it rarely meets a half-written file. If it does, the last model stays visible below the message.
 - Hidden and selected objects are remembered by name, so they stay the same when the scene is replaced by a similar one. They belong to the window and never change the scene.
+- The window is dark, the images are light. `theme.rs` has the colours that differ. The colours of the model and its tags are the same in both.
+- `icon.png` is drawn from `icon.svg`. Windows shows it in the title bar and the taskbar, X11 in the way the desktop wants it. Wayland and macOS have no icons for single windows.
 - `viewer.rs` handles input and controls, `objects.rs` prepares the list and the numbers, and `screen.rs` draws into any image. None of them knows the window, so tests run them without a display and send them events. `window.rs` connects them with winit.
 
 ## Files
