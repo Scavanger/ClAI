@@ -12,7 +12,8 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
     crate:faces("front"):tag("panel")
     print(crate:bounds().size)
 
-- Options go into a table. Values without a name belong to the main option, here size.
+- Options go into a table. Values without a name belong to the main option, here size. If it is
+  in a variable: box("lid", {size = s, at = p})
 - Functions of objects and selections need a colon and can be chained.
 - A vector is {x, y, z} or vec(x, y, z). Only vec values can be added and multiplied.
 - Shapes name their faces, so elements are selected by tag and never by number.
@@ -21,12 +22,15 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
 - Edges between two sides: crate:faces("top"):edges() * crate:faces("front"):edges()
 - Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
-  crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}})
+  crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
+  crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
   bridge or bevel. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
+- Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
+  with a bracket.
 
 ## shapes
 
@@ -38,7 +42,7 @@ Create objects. The first value is a name that no other object has.
 box(name, {size, seg=1, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a box. Face tags: right (+X), left, top, bottom, front (+Z), back, and side for all but top and bottom.
+Creates a box with the face tags right (+X), left, top, bottom, front (+Z), back, and side for all but top and bottom.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -60,7 +64,7 @@ box("crate", {1, 0.6, 0.6, seg = {4, 2, 2}, anchor = "bottom"})
 plane(name, {size, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
 ```
 
-Creates a flat rectangle with one face that looks up. Face tag: top. Edge tags: front, back, right, left.
+Creates a flat rectangle with one face that looks up. Its tag is top, those of the edges are front, back, right and left.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -101,7 +105,7 @@ grid("ground", {10, 10, seg = 20})
 cylinder(name, {r, h, seg=32, hseg=1, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a cylinder along Y. Face tags: side, top, bottom.
+Creates a cylinder along Y with the face tags side, top and bottom.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -126,7 +130,7 @@ cylinder("wheel", {r = 0.3, h = 0.1, rot = {0, 0, 90}})
 cone(name, {r, r2=0, h, seg=32, hseg=1, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a cone or truncated cone along Y. Face tags: side, top, bottom.
+Creates a cone or truncated cone along Y with the face tags side, top and bottom.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -152,7 +156,7 @@ cone("lampshade", {r = 0.2, r2 = 0.12, h = 0.2, caps = false})
 sphere(name, {r, seg=32, rings=16, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a sphere with poles on the Y axis. Face tags: upper, lower, and top and bottom for the triangles at the poles.
+Creates a sphere around the Y axis with the face tags upper, lower, and top and bottom at the poles.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -175,7 +179,7 @@ sphere("ball", {r = 0.11, at = {0, 0.11, 0}})
 torus(name, {r, tube, seg=48, tseg=16, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a ring around the Y axis. Face tags: outer, inner, upper, lower.
+Creates a ring around the Y axis with the face tags outer, inner, upper and lower.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -199,7 +203,7 @@ torus("tyre", {r = 0.3, tube = 0.08, rot = {90, 0, 0}})
 prism(name, {n, r, h, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a regular prism along Y, for example a hexagonal nut. Face tags: top, bottom, side, and side1, side2 and so on, from the front side towards +X.
+Creates a regular prism along Y, for example a hexagonal nut, with the face tags top, bottom, side, and side1, side2 and so on, from the front side towards +X.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -793,7 +797,7 @@ Keeps the elements for which a function returns true.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
-| `test` | function | required | gets {center, normal, size} and the number of each element, returns true to keep it |
+| `test` | function | required | gets each element with its center, normal, size and bounds, and its number, returns true to keep it |
 
 ```lua
 local ball = sphere("ball", {r = 1})

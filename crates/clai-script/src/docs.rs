@@ -12,7 +12,8 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
     crate:faces(\"front\"):tag(\"panel\")
     print(crate:bounds().size)
 
-- Options go into a table. Values without a name belong to the main option, here size.
+- Options go into a table. Values without a name belong to the main option, here size. If it is
+  in a variable: box(\"lid\", {size = s, at = p})
 - Functions of objects and selections need a colon and can be chained.
 - A vector is {x, y, z} or vec(x, y, z). Only vec values can be added and multiplied.
 - Shapes name their faces, so elements are selected by tag and never by number.
@@ -21,16 +22,27 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
 - Edges between two sides: crate:faces(\"top\"):edges() * crate:faces(\"front\"):edges()
 - Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
-  crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}})
+  crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
+  crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
   bridge or bevel. Selections stay valid, so steps can be chained:
   crate:faces(\"front\"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
+- Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
+  with a bracket.
 ";
 
 /// How a function is called and what it returns.
 pub fn signature(func: &Func) -> String {
+    match func.returns {
+        "" => call(func, &[]),
+        returns => format!("{} -> {returns}", call(func, &[])),
+    }
+}
+
+/// A function with its parameters, and `...` in place of the options to leave out.
+fn call(func: &Func, left_out: &[Param]) -> String {
     let mut args: Vec<String> = Vec::new();
     for param in func.params {
         args.push(match param.default {
@@ -39,18 +51,23 @@ pub fn signature(func: &Func) -> String {
         });
     }
     if !func.options.groups.is_empty() {
-        let options: Vec<String> = func.options.iter().map(option).collect();
-        args.push(format!("{{{}}}", options.join(", ")));
+        let groups = func.options.groups.iter();
+        let groups = groups.map(|&group| match group == left_out {
+            true => "...".to_owned(),
+            false => options(group),
+        });
+        args.push(format!("{{{}}}", groups.collect::<Vec<_>>().join(", ")));
     }
     let prefix = match func.on {
         On::Global => String::new(),
         on => format!("{}:", on.noun()),
     };
-    let returns = match func.returns {
-        "" => String::new(),
-        returns => format!(" -> {returns}"),
-    };
-    format!("{prefix}{}({}){returns}", func.name, args.join(", "))
+    format!("{prefix}{}({})", func.name, args.join(", "))
+}
+
+fn options(params: &[Param]) -> String {
+    let options: Vec<String> = params.iter().map(option).collect();
+    options.join(", ")
 }
 
 fn option(param: &Param) -> String {
@@ -78,16 +95,51 @@ fn summary(func: &Func) -> &str {
     &func.doc[..end]
 }
 
-/// All topics and functions with one line each.
-pub fn index() -> String {
-    let mut text = String::from("basics: conventions, options, tags and selections\n");
+/// The basics and one line for each function. Agents read it before the first script and carry it
+/// through the whole conversation, so nothing is explained twice.
+pub fn reference() -> String {
+    let mut text = String::from(BASICS);
+    text.push_str(
+        "\nAll functions follow. Ask for some by name to see every parameter and an example. \
+         Without an arrow they return an object or selection, whichever is before the colon.\n",
+    );
+    let mut explained: Vec<&Param> = Vec::new();
     for topic in TOPICS {
         text.push_str(&format!("\n{}: {}\n", topic.name, topic.doc));
+        let shared = shared_options(topic);
+        if !shared.is_empty() {
+            text.push_str(&format!("  ... stands for {}\n", options(shared)));
+        }
+        let funcs: Vec<&Func> = topic.funcs.iter().collect();
+        for param in common_params(&funcs) {
+            // Some names mean something else in each function
+            let same = |other: &Param| other.name != param.name || other.doc == param.doc;
+            let is_clear = topic.funcs.iter().flat_map(params).all(same);
+            if is_clear && !explained.contains(&param) {
+                text.push_str(&format!("  {}: {}\n", param.name, param.doc));
+                explained.push(param);
+            }
+        }
         for func in topic.funcs {
-            text.push_str(&format!("  {} - {}\n", func.name, summary(func)));
+            let returns = match func.returns {
+                "" => " -> nothing".to_owned(),
+                own if own == func.on.noun() => String::new(),
+                other => format!(" -> {other}"),
+            };
+            let (call, summary) = (call(func, shared), summary(func).trim_end_matches('.'));
+            text.push_str(&format!("  {call}{returns} - {summary}\n"));
         }
     }
     text
+}
+
+/// The longest group of options that several functions of a topic have, if it is worth leaving out.
+fn shared_options(topic: &Topic) -> &'static [Param] {
+    let groups = || topic.funcs.iter().flat_map(|func| func.options.groups);
+    groups()
+        .filter(|group| group.len() > 2 && groups().filter(|other| other == group).count() > 1)
+        .max_by_key(|group| group.len())
+        .map_or(&[], |group| *group)
 }
 
 /// Help for topics and functions, or a search if the words are not names. The error suggests
@@ -98,7 +150,7 @@ pub fn lookup(query: &str) -> Result<String, String> {
         .filter(|word| !word.is_empty())
         .collect();
     if words.is_empty() {
-        return Ok(index());
+        return Ok(reference());
     }
     let mut texts: Vec<String> = Vec::new();
     let mut found: Vec<&'static Func> = Vec::new();
@@ -121,7 +173,7 @@ pub fn lookup(query: &str) -> Result<String, String> {
     }
     search(&words).ok_or_else(|| {
         let query = words.join(" ");
-        format!("nothing found for '{query}', call it without a name for a list")
+        format!("nothing found for '{query}', call it without a name for all functions")
     })
 }
 
@@ -175,10 +227,8 @@ fn params(func: &Func) -> impl Iterator<Item = &'static Param> + use<> {
     func.params.iter().chain(func.options.iter())
 }
 
-/// Explains functions. Parameters that several of them have in common are explained once.
-fn describe(funcs: &[&Func]) -> String {
-    let line =
-        |param: &Param| format!("  {}: {} - {}\n", param.name, param.kind.label(), param.doc);
+/// Parameters that mean the same in several of these functions.
+fn common_params(funcs: &[&Func]) -> Vec<&'static Param> {
     let mut common: Vec<&Param> = Vec::new();
     for (i, func) in funcs.iter().enumerate() {
         let others = || funcs[..i].iter().flat_map(|other| params(other));
@@ -186,6 +236,14 @@ fn describe(funcs: &[&Func]) -> String {
         let repeated: Vec<&Param> = repeated.collect();
         common.extend(repeated);
     }
+    common
+}
+
+/// Explains functions. Parameters that several of them have in common are explained once.
+fn describe(funcs: &[&Func]) -> String {
+    let line =
+        |param: &Param| format!("  {}: {} - {}\n", param.name, param.kind.label(), param.doc);
+    let common = common_params(funcs);
     let mut parts: Vec<String> = Vec::new();
     if !common.is_empty() {
         let lines: String = common.iter().map(|param| line(param)).collect();

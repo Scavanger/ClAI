@@ -10,15 +10,15 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 | `run` | Runs a Luau script. The scene stays between calls. If the script fails, nothing changes. |
 | `view` | Renders the scene as one image. `run` returns the same image when it gets `view`. |
 | `inspect` | Lists all objects, or measures one of them. |
-| `docs` | Explains script functions. |
+| `docs` | Short reference of all script functions, or details of some. |
 | `session` | Undo, redo, checkpoints, `.clai` project files, and the preview window. |
 
 ## Workflow
 
 1. **Plan.** Note the real size of the object in metres, its parts, and which parts touch.
-2. **Read** `docs` with the query `basics shapes` once, and `edit` before you change shapes. Look up other functions when you need them, several names in one query.
-3. **Block out** all large parts in one script and look at them: `run` with `view: {}`.
-4. **Refine** one part at a time with small scripts. Set a checkpoint before you try something risky, and use `undo` instead of repairing a wrong step.
+2. **Read** `docs` without a query once. This reference has the conventions and every function in one line each. Look up details only when a line leaves something open, several names in one query.
+3. **Build** with a few large scripts, not part by part: first all main forms with their cuts and recesses, then all small parts together. Every call sends the whole conversation again, so one script for ten parts is much cheaper than ten scripts. Look at the result of each: `run` with `view: {}`.
+4. **Correct** everything you have noticed with one script. Set a checkpoint before you try something risky, and use `undo` instead of repairing a wrong step.
 5. **Check** before you call it done, see below.
 6. **Export** with `export("name.glb")` in a script, and save the project with `session` if it will be changed later.
 
@@ -88,4 +88,4 @@ There are no functions yet for cutting one shape out of another, mirroring, UVs 
 
 ## Without MCP
 
-`clai run script.luau` runs a script file in an empty scene, and `clai docs basics` prints the same help. Images are only available through MCP.
+`clai run script.luau` runs a script file in an empty scene, and `clai docs` prints the same reference. Images are only available through MCP.

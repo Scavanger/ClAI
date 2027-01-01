@@ -243,7 +243,11 @@ fn an_agent_can_build_look_and_export() {
     assert!(text.contains("panel 1"), "{text}");
     let text = client.text("docs", json!({"query": "basics"}));
     assert!(text.contains("Y is up"));
-    assert!(client.text("docs", json!({})).contains("\n  box - "));
+    // Agents carry it through the whole conversation
+    let reference = client.text("docs", json!({}));
+    assert!(reference.contains("\n  box(name, "));
+    println!("reference: {} tokens", tokens(&reference));
+    assert!(tokens(&reference) <= 4000);
 }
 
 #[test]
