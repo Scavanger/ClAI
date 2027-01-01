@@ -100,4 +100,5 @@ The same window shows files without an agent: `clai view chair.glb` opens a mode
 - **The client does not find `clai`:** many clients do not use the `PATH` of your terminal. Write the full path. In JSON, write `/` or `\\` instead of `\` in Windows paths.
 - **No images:** run `clai doctor`. On Linux without a graphics card, install a software Vulkan driver (`mesa-vulkan-drivers` on Debian and Ubuntu). Everything except images works without it.
 - **No preview window:** it needs a display. On a server without one, or in a container, the agent gets a message and everything else works.
+- **The preview window stops for a moment or closes:** after an error of the graphics driver it continues by itself within a few seconds. If that fails ten times in a row, it closes. Ask the agent for the status of the session, which names the error, and to open the window again. The model is not affected.
 - **The scene is gone:** it lives in the running server. Ask the agent to save a project before you close the client.

@@ -221,11 +221,12 @@ impl Session {
             true => "none".to_owned(),
             false => checkpoints.join(", "),
         };
-        let has_window = self.preview.as_ref().is_some_and(Preview::is_open);
-        let window = if has_window {
-            "\npreview window: open"
-        } else {
-            ""
+        let window = match &self.preview {
+            Some(preview) if preview.is_open() => "\npreview window: open".to_owned(),
+            Some(preview) => preview.failure().map_or(String::new(), |error| {
+                format!("\npreview window: closed after an error: {error}")
+            }),
+            None => String::new(),
         };
         let objects = self.history.scene().len();
         let directory = self.files().map(FileAccess::base).unwrap_or_default();

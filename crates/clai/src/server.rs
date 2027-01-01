@@ -141,6 +141,9 @@ fn serve(options: &Options) -> Result<(), String> {
 fn communicate(settings: Settings, preview: Preview) -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
+        // A thread that ends while another one opens the graphics adapter can block both of
+        // them for ever, at least with the Vulkan driver of NVIDIA on Windows
+        .thread_keep_alive(Duration::from_secs(365 * 24 * 60 * 60))
         .build()
         .map_err(|error| error.to_string())?;
     let result = runtime.block_on(async {

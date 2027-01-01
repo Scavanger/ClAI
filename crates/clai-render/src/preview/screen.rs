@@ -341,6 +341,26 @@ mod tests {
     }
 
     #[test]
+    fn another_adapter_shows_the_same() {
+        let mut display = Display::new(scene());
+        let center = display.viewer.area.center();
+        let to = center + Vec2::new(60.0, 30.0);
+        display.drag(PointerButton::Primary, center, to);
+        display.viewer.selected = Some("block".to_owned());
+        display.viewer.set_hidden("ball", true);
+        // Without the pointer nothing is highlighted
+        display.draw(vec![Event::PointerGone]);
+        let before = display.draw(Vec::new());
+
+        display.screen.gpu.device.destroy();
+        display.screen = Screen::new(Gpu::headless().unwrap(), FORMAT).unwrap();
+        display.viewer.renew();
+        display.draw(Vec::new());
+        display.draw(Vec::new());
+        assert!(display.draw(Vec::new()).pixels == before.pixels);
+    }
+
+    #[test]
     fn the_window_is_dark() {
         let mut display = Display::new(Scene::new());
         let image = display.draw(Vec::new());
