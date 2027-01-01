@@ -42,3 +42,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Before each push, format, clippy and tests must pass locally.
+
+If the tests of `clai-render` hang on Windows, run them with `cargo test -p clai-render -- --test-threads=1`. The Vulkan driver of NVIDIA can block forever when a thread ends while another one opens an adapter, and every test is a thread.
