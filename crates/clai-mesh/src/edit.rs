@@ -14,6 +14,8 @@ mod draft;
 mod extrude;
 mod join;
 mod patch;
+mod repeat;
+mod solidify;
 
 use crate::mesh::Mesh;
 use crate::select::SelectionError;
@@ -24,6 +26,7 @@ pub use boolean::Boolean;
 pub use cut::{Keep, PlaneCut};
 pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
+pub use solidify::Shell;
 
 /// Why an operation is not possible.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

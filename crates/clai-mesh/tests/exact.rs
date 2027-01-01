@@ -126,6 +126,44 @@ fn parts_of_a_face_keep_its_surface() {
 }
 
 #[test]
+fn copies_know_their_surfaces() {
+    let surfaces = |mesh: &Mesh| mesh.to_parts().surfaces.len();
+    // Both halves of a cylinder are on the same surface
+    let original = cylinder(0.5, 1.0, 12, 1, true).unwrap();
+    for normal in [DVec3::X, dvec3(1.0, 0.0, 0.4)] {
+        let mut mesh = original.clone();
+        mesh.mirror(DVec3::ZERO, normal, 1e-4).unwrap();
+        assert_eq!(round(&mesh), count(&mesh, &faces(&mesh, "side")));
+        assert_eq!(surfaces(&mesh), 1);
+        // A plane between two corners cuts through the flat sides
+        if normal == DVec3::X {
+            check_corners(&mesh);
+        }
+    }
+
+    let mut mesh = original.clone();
+    let places = [DVec3::Y, DVec3::X * 3.0, DVec3::Z * 3.0].map(DAffine3::from_translation);
+    mesh.repeat(&places, 1e-4).unwrap();
+    assert_eq!(round(&mesh), 4 * 12);
+    assert_eq!(surfaces(&mesh), 3);
+    check_corners(&mesh);
+
+    for shape in [
+        cone([0.5, 0.2], 1.0, 8, 1, true).unwrap(),
+        sphere(1.0, 8, 4).unwrap(),
+        torus(1.0, 0.3, 8, 6).unwrap(),
+    ] {
+        let turned = [DAffine3::from_rotation_y(0.1)];
+        for (places, expected) in [(&turned[..], 1), (&places[1..2], 2)] {
+            let mut mesh = shape.clone();
+            mesh.repeat(places, 0.0).unwrap();
+            assert_eq!(surfaces(&mesh), expected);
+            check_corners(&mesh);
+        }
+    }
+}
+
+#[test]
 fn surfaces_are_forgotten_when_they_are_wrong() {
     let original = cylinder(1.0, 2.0, 12, 2, true).unwrap();
     let change = |edit: &dyn Fn(&mut Mesh)| {

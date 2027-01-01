@@ -24,7 +24,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
   crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
-  bridge, bevel or cut. Selections stay valid, so steps can be chained:
+  bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
@@ -1382,6 +1382,123 @@ Makes the object thinner or thicker towards the upper end of one of its own axes
 
 ```lua
 box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)
+```
+
+## modify
+
+Mirror, repeat or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+
+### mirror
+
+```
+object:mirror(side, {at=0, weld=0.0001, [name]}) -> object
+```
+
+Makes the object symmetric: one side replaces the other one, and both are joined at the plane. An object that is on one side only gets its other half. With a name, it creates a separate object for the other side instead.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `side` | "x" or "y" or "z" or "-x" or "-y" or "-z" | required | direction from the mirror plane to the side that is copied, "x" makes the left side like the right one |
+| `at` | number | `0` | position of the plane on this axis |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `name` | text |  | leave the object as it is and create a mirrored copy of it and everything below it with this name |
+
+```lua
+local hull = box("hull", {0.5, 0.4, 2, at = {0.25, 0, 0}})
+hull:faces("right"):inset(0.1):extrude(-0.05)
+hull:mirror("x")
+cylinder("wheel", {r = 0.2, h = 0.1, at = {0.6, -0.2, 0.7}, rot = {0, 0, 90}}):mirror("x", {name = "wheel2"})
+```
+
+### array
+
+```
+object:array(count, step, {join=false, weld=0.0001}) -> list of objects
+```
+
+Repeats the object in a straight line. Copies get the next free numbers as names, and the list starts with the object itself.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | required | number of objects, this one included |
+| `step` | {x, y, z} | required | distance from each object to the next |
+| `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+
+```lua
+local wall = box("wall", {2, 1, 0.1})
+wall:subtract(box("slot1", {0.1, 0.6, 1, at = {-0.8, 0, 0}}):array(9, {0.2, 0, 0}))
+box("stair", {1, 0.2, 0.3, at = {3, 0.1, 0}}):array(8, {0, 0.2, -0.3})
+```
+
+### array_around
+
+```
+object:array_around(count, {axis="y", around={0, 0, 0}, angle=360, rise=0, join=false, weld=0.0001}) -> list of objects
+```
+
+Repeats the object in a circle around an axis, for bolts, spokes and teeth. Names and list are like those of array.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | required | number of objects, this one included |
+| `axis` | "x" or "y" or "z" | `"y"` | direction of the axis |
+| `around` | {x, y, z} | `{0, 0, 0}` | point on the axis |
+| `angle` | number | `360` | degrees from the first to the last object, a full circle has equal gaps everywhere |
+| `rise` | number | `0` | distance along the axis from each object to the next, for spirals |
+| `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+
+```lua
+local hub = cylinder("hub", {r = 0.2, h = 0.05})
+hub:subtract(cylinder("hole1", {r = 0.02, h = 1, at = {0.15, 0, 0}}):array_around(6))
+box("step1", {1, 0.05, 0.3, at = {1.5, 0, 0}}):array_around(12, {angle = 270, rise = 0.18})
+```
+
+### array_along
+
+```
+object:array_along(points, {[count], [distance], smooth=false, closed=false, turn="path", join=false, weld=0.0001}) -> list of objects
+```
+
+Places the object and its copies at equal distances along a path, for fences, rivets and chains. The object itself moves to the first point. Names and list are like those of array.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, y, z} | required | path for the position of the objects |
+| `count` | whole number |  | number of objects, this one included |
+| `distance` | number |  | use as many objects as fit at about this distance instead |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `closed` | true or false | `false` | whether the path returns to its first point |
+| `turn` | "path" or "upright" or "none" | `"path"` | whether +Z of the objects follows the path, only to the sides, or not at all |
+| `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+
+```lua
+local path = {{0, 0, 0}, {2, 0, 1}, {4, 0, 0}, {5, 0, -3}}
+box("post1", {0.1, 1, 0.1, anchor = "bottom"}):array_along(path, {distance = 0.8, smooth = true})
+local frame = {{0, 1, 0}, {1, 1, 0}, {1, 2, 0}, {0, 2, 0}}
+sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})
+```
+
+### solidify
+
+```
+object:solidify(thickness, {side="inside"}) -> inside, rim
+```
+
+Gives an open surface a thickness, for cups, pipes, sheets and housings. Returns the new faces on the inside and around the openings, which have the tags inside and rim. Bevel afterwards.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `thickness` | number | required | distance between both surfaces in scene units |
+| `side` | "inside" or "outside" or "center" | `"inside"` | where the material is added, inside keeps the outer size |
+
+```lua
+local cup = cylinder("cup", {r = 0.04, h = 0.1, seg = 32})
+cup:faces("top"):delete()
+local inside, rim = cup:solidify(0.004)
+rim:outline():bevel(0.001, {seg = 2})
 ```
 
 ## cleanup

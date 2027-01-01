@@ -3,6 +3,7 @@
 mod append;
 pub mod attr;
 mod build;
+mod curve;
 mod edit;
 mod filter;
 mod geometry;
@@ -21,9 +22,10 @@ mod walk;
 
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
+pub use curve::{Curve, Follow};
 pub use edit::{
     Bevel, Bevelled, Boolean, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS, Motion, Path,
-    PlaneCut, Raised,
+    PlaneCut, Raised, Shell,
 };
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;

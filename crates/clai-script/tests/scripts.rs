@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, bend, twist, taper",
+             union, intersect, bend, twist, taper, mirror, array, array_around, array_along, solidify",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1064,6 +1064,190 @@ fn objects_are_combined() {
             "'core' adds nothing to 'block', it is inside"
         ]
     );
+}
+
+#[test]
+fn objects_are_mirrored() {
+    let printed = output(
+        r#"
+        -- The plane is relative to the parent
+        local car = group("car"):move({10, 0, 0})
+        local body = box("body", {1, 1, 4, at = {0.5, 1, 0}, parent = car, rot = {0, 180, 0}})
+        body:faces("left"):tag("door")
+        print(body:mirror("x"), body:bounds().center, body:bounds().size, body:stats().closed)
+        print(#body:faces("door"), body:tags().faces.right)
+        body:mirror("-z", {at = -1})
+        print(body:bounds().min, body:bounds().max)
+
+        -- Separate objects with everything below them, also for groups
+        local arm = group("arm", {box("hand", {0.1, 0.2, 0.3, at = {1, 2, 0}, rot = {0, 30, 0}})})
+        local other = arm:mirror("x", {name = "arm2"})
+        print(other, other:children(), get("arm2.hand"):bounds().center)
+        print(other:children()[1]:stats().volume)
+        local _, wheel = pcall(function() return box("wheel1", 1):move({2, 0, 0}):mirror("y", {at = 1, name = "wheel2"}) end)
+        print(wheel, wheel:position())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "body (12v 10f) {10, 1, 0} {2, 1, 4} true",
+            "2 nil",
+            "{9, 0.5, -2} {11, 1.5, 0}",
+            "arm2 (group) {arm2.hand (8v 6f)} {-1, 2, 0}",
+            "0.006",
+            "wheel2 (8v 6f) {2, 2, 0}",
+        ]
+    );
+}
+
+#[test]
+fn objects_are_repeated() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        box("bolt3", 0.1)
+        local bolts = box("bolt1", {0.1, at = {1, 0, 0}}):array(3, {0, 0.5, 0})
+        print(bolts, bolts[3]:position())
+        local posts = box("post", {0.1, 1, 0.2, at = {2, 0, 0}}):array_around(4)
+        print(#posts, posts[2]:position(), posts[2]:rotation())
+        local steps = box("step", {1, at = {3, 0, 0}})
+            :array_around(3, {axis = "z", around = {2, 0, 0}, angle = 180, rise = 2})
+        print(steps[2]:position(), steps[3]:position())
+
+        local path = {{0, 0, 0}, {4, 0, 0}, {4, 0, 4}}
+        local fence = box("fence1", {0.1, 1, 0.1, at = {9, 9, 9}}):array_along(path, {distance = 1.1})
+        print(#fence, fence[1]:position(), fence[3]:rotation().y, fence[8]:position())
+        print(#box("lamp", 1):array_along(path, {count = 5, closed = true, smooth = true, turn = "none"}))
+        print(box("single", 1):array(1, {1, 0, 0}))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "{bolt1 (8v 6f), bolt2 (8v 6f), bolt4 (8v 6f)} {1, 1, 0}",
+            "4 {0, 0, -2} {0, 90, 0}",
+            "{2, 1, 2} {1, 0, 4}",
+            "8 {0, 0, 0} 90 {4, 0, 4}",
+            "5",
+            "{single (8v 6f)}",
+        ]
+    );
+    // Numbers as names keep the reply short
+    assert_eq!(report.changes[0], "+ bolt3 .. bolt4 (4x) 8v 6f, closed");
+    assert_eq!(report.changes.len(), 10, "{:?}", report.changes);
+
+    let printed = output(
+        r#"
+        local beam = box("beam", {1, 0.1, 0.1, at = {5, 0, 0}})
+        box("sign", {0.1, parent = beam})
+        print(beam:array(5, {1, 0, 0}, {join = true}), beam:bounds().max, #beam:children())
+        print(beam:stats().closed, #find("*"))
+        -- A sixth of a pipe becomes the whole one
+        local pipe = cylinder("pipe", {r = 1, h = 1, seg = 24, caps = false, at = {0, 0, 3}})
+        pipe:cut({0, 0, 3}, {1, 0, 0}, {keep = "front", fill = false})
+        pipe:cut({0, 0, 3}, {-0.5, 0, 3 ^ 0.5 / 2}, {keep = "front", fill = false})
+        print(#pipe:faces(), pipe:array_around(6, {around = {0, 0, 3}, join = true}))
+        print(#pipe:edges({border = true}))
+        -- Cutters can come from an array
+        local plate = box("plate", {1, 0.1, 1})
+        print(#plate:subtract(box("slot", {0.1, 1, 0.5, at = {-0.3, 0, 0}}):array(3, {0.3, 0, 0})))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "beam (24v 22f) {9.5, 0.05, 0.05} 1",
+            "true 2",
+            "4 pipe (48v 24f)",
+            "48",
+            "12",
+        ]
+    );
+}
+
+#[test]
+fn surfaces_are_thickened() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        -- The thickness is in scene units, whatever the scale
+        local tray = box("tray", {1, at = {0, 1, 0}}):scale({2, 1, 1})
+        tray:faces("top"):delete()
+        local inside, rim = tray:solidify(0.1)
+        print(#inside, #rim, tray:stats().volume, tray:bounds().size)
+        print(#tray:faces("inside"), rim:center())
+        plane("sheet", 1):solidify(0.5, {side = "outside"})
+        print(get("sheet"):bounds().min.y, get("sheet"):bounds().max.y)
+        box("crate", 1):solidify(0.1, {side = "center"})
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        ["5 4 0.704 {2, 1, 1}", "5 {0, 1.5, 0}", "0 0.5",]
+    );
+    assert_eq!(
+        report.warnings,
+        [
+            "solidify: 'crate' has no opening, so its inside cannot be seen. Delete faces first if \
+          there should be one"
+        ]
+    );
+}
+
+#[test]
+fn impossible_copies_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):array(0, {1, 0, 0})"#,
+            "array: the number of objects must be from 1 to 1000, got 0",
+        ),
+        (
+            r#"box("a", 1):array(2, {0, 0, 0})"#,
+            "array: 'step' must not be zero",
+        ),
+        (
+            r#"box("a", 1):array_around(5, {angle = 0})"#,
+            "array_around: 'angle' must not be zero",
+        ),
+        (
+            r#"box("a", 1):array_along({{0, 0, 0}, {1, 0, 0}})"#,
+            "array_along: give either 'count' or 'distance'",
+        ),
+        (
+            r#"box("a", 1):array_along({{0, 0, 0}, {1, 0, 0}}, {distance = 0.0001})"#,
+            "array_along: the number of objects must be from 1 to 1000, got 10001",
+        ),
+        (
+            r#"box("a", 1):array_along({{0, 0, 0}}, {count = 2})"#,
+            "array_along: the path needs at least 2 points",
+        ),
+        (
+            r#"group("a"):mirror("x")"#,
+            "mirror: 'a' is a group without a mesh",
+        ),
+        (
+            r#"box("a", 1):mirror("x", {name = "a"})"#,
+            "mirror: there is already an object named 'a'",
+        ),
+        (
+            r#"local a = box("a", 1) a:faces("top"):delete() a:solidify(0.6)"#,
+            "solidify: the thickness must be smaller than 0.5 here, because narrow faces such as \
+             bevels would turn inside out",
+        ),
+        (
+            r#"box("a", 1):radial_array(3)"#,
+            "object has no function 'radial_array', did you mean 'array_around'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
 }
 
 #[test]

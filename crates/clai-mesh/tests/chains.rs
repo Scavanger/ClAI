@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_FACES: usize = 3000;
 
 /// Tags for surfaces that did not exist before.
-const NEW: [&str; 6] = ["wall", "rim", "fill", "bridge", "bevel", "cut"];
+const NEW: [&str; 7] = ["wall", "rim", "fill", "bridge", "bevel", "cut", "inside"];
 
 /// Random numbers that decide what a step does.
 #[derive(Clone, Debug)]
@@ -176,6 +176,29 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
             _ => Boolean::Subtract,
         };
         mesh.boolean(&[other], operation)
+    }),
+    ("mirror", Rule::Closed, |mesh, parts, step| {
+        let point = center(mesh, parts);
+        mesh.mirror(point, step.direction(), step.size * 0.01)?;
+        Ok(Vec::new())
+    }),
+    ("repeat", Rule::Closed, |mesh, _, step| {
+        // Often exactly as far as the mesh is long, so that the copies touch
+        let size = mesh.bounds().unwrap().size();
+        let by = match step.choice {
+            0..3 => DVec3::AXES[step.choice] * size,
+            _ => step.direction(),
+        };
+        let place = |i| DAffine3::from_translation(by * f64::from(i));
+        let places: Vec<DAffine3> = (1..=step.count.min(2)).map(place).collect();
+        mesh.repeat(&places, step.size * 0.01)?;
+        Ok(Vec::new())
+    }),
+    ("solidify", Rule::Closed, |mesh, _, step| {
+        let outward = f64::from(step.count % 3) / 2.0;
+        let shell = mesh.solidify(step.size * 0.1, outward)?;
+        assert!(mesh.is_closed());
+        Ok(vec![shell.inside, shell.rim])
     }),
     ("move", Rule::Closed, |mesh, parts, step| {
         let around = center(mesh, parts);

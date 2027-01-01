@@ -50,6 +50,8 @@ Operations live in `src/edit/` and follow common rules:
 - A bevel is planned for a width of one. All new points move in proportion to the width, so the largest width that fits follows from the edges that shrink.
 - Booleans (`boolean.rs`) use Manifold for the shape only. All objects are put into one mesh, and every triangle that goes to Manifold has the number of its flat section, which comes back with the result. Points on straight lines are removed, the triangles of a section are joined to as few faces as possible, and a `Draft` connects them with the old faces, corners and edges. Attributes of new corners are calculated from the place in the old face.
 - Coordinates of the other objects that almost match those of the first one are moved exactly there before a boolean. Otherwise, rounding in a script would leave thin gaps between faces that should touch.
+- Mirroring and joined arrays both use `Mesh::repeat`. It joins vertices of different copies only, removes faces that lie on each other between two copies, and leaves the rest to `from_polygons`, which keeps solids apart that only touch. A mirror cuts away everything behind its plane first. A copy of a round face refers to the same surface if the surface did not change, as in both halves of a cylinder.
+- `Curve` is the path for everything that follows a line. Things on it stay upright. Only where it is so steep that this would turn them around suddenly, each direction follows from the one before.
 - Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
 

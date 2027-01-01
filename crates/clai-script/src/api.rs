@@ -5,6 +5,7 @@ pub mod cleanup;
 pub mod deform;
 pub mod edit;
 pub mod files;
+pub mod modify;
 pub mod object;
 pub mod scene;
 pub mod selection;

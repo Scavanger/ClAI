@@ -297,21 +297,26 @@ impl Mesh {
     fn normal_offsets(&self, labels: &Labels) -> Vec<(VertId, DVec3)> {
         let verts = self.raised_verts(labels).into_iter();
         let offset = |v: VertId| {
-            let mut normals: Vec<(DVec3, f64)> = Vec::new();
-            for h in self.vert_halves(v) {
-                let Some(f) = self.face(h).filter(|&f| is_raised(labels, Some(f))) else {
-                    continue;
-                };
-                let (normal, angle) = (self.face_normal(f), self.corner_angle(h));
-                match normals.iter_mut().find(|(n, _)| n.dot(normal) > 1.0 - 1e-9) {
-                    Some((_, sum)) => *sum += angle,
-                    None if normal != DVec3::ZERO => normals.push((normal, angle)),
-                    None => {}
-                }
-            }
-            normal_offset(&normals)
+            let corners = self.vert_halves(v);
+            self.corner_offset(corners.filter(|&h| is_raised(labels, self.face(h))))
         };
         verts.map(|v| (v, offset(v))).collect()
+    }
+
+    /// How far a vertex has to move so that the faces of these corners at it move by one along
+    /// their normals.
+    pub(super) fn corner_offset(&self, corners: impl IntoIterator<Item = HalfId>) -> DVec3 {
+        let mut normals: Vec<(DVec3, f64)> = Vec::new();
+        for h in corners {
+            let Some(f) = self.face(h) else { continue };
+            let (normal, angle) = (self.face_normal(f), self.corner_angle(h));
+            match normals.iter_mut().find(|(n, _)| n.dot(normal) > 1.0 - 1e-9) {
+                Some((_, sum)) => *sum += angle,
+                None if normal != DVec3::ZERO => normals.push((normal, angle)),
+                None => {}
+            }
+        }
+        normal_offset(&normals)
     }
 
     /// Unit vector from an edge into its face.

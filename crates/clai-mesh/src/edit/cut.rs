@@ -167,34 +167,8 @@ impl Mesh {
         let Some(normal) = normal.try_normalize() else {
             return refuse("the normal must not be zero");
         };
-        self.atomic(|mesh, before| {
-            let selected: Vec<FaceId> =
-                before.existing(faces).map(|id| FaceId(id as u32)).collect();
-            let verts = before.verts_of(faces)?;
-            let extent = |v: &VertId| before.point(*v).distance(point);
-            let slack = 1e-10 * verts.iter().map(extent).fold(0.0, f64::max);
-            // Distance from the plane, exactly zero for vertices on it
-            let mut heights = vec![f64::NAN; before.points.len()];
-            for &v in &verts {
-                let height = (before.point(v) - point).dot(normal);
-                heights[v.index()] = if height.abs() <= slack { 0.0 } else { height };
-            }
-
-            let edges = before.convert(faces, Element::Edge)?;
-            for id in before.existing(&edges) {
-                let h = EdgeId(id as u32).halves()[0];
-                let [a, b] = [mesh.start(h), mesh.end(h)].map(|v| heights[v.index()]);
-                if a * b < 0.0 {
-                    mesh.split_edge(h, a / (a - b));
-                    heights.push(0.0);
-                }
-            }
-            let mut parts = Vec::with_capacity(selected.len());
-            for f in selected {
-                parts.extend(mesh.cut_face(f, normal, &heights));
-                // Vertices that were added on an edge between two others on the plane
-                heights.resize(mesh.points.len(), 0.0);
-            }
+        self.atomic(|mesh, _| {
+            let (mut parts, heights) = mesh.divide(faces, point, normal)?;
             let on_plane = |h: &HalfId| {
                 [mesh.start(*h), mesh.end(*h)]
                     .iter()
@@ -231,6 +205,44 @@ impl Mesh {
                 caps: Selection::of_faces(mesh, caps),
             })
         })
+    }
+
+    /// Adds edges where faces cross a plane. Returns all parts of these faces and the distance
+    /// of each vertex from the plane, which is exactly zero for vertices on it and not a number
+    /// for those of other faces.
+    pub(super) fn divide(
+        &mut self,
+        faces: &Selection,
+        point: DVec3,
+        normal: DVec3,
+    ) -> Result<(Vec<FaceId>, Vec<f64>), EditError> {
+        let selected: Vec<FaceId> = self.existing(faces).map(|id| FaceId(id as u32)).collect();
+        let verts = self.verts_of(faces)?;
+        let extent = |v: &VertId| self.point(*v).distance(point);
+        let slack = 1e-10 * verts.iter().map(extent).fold(0.0, f64::max);
+        let mut heights = vec![f64::NAN; self.points.len()];
+        for &v in &verts {
+            let height = (self.point(v) - point).dot(normal);
+            heights[v.index()] = if height.abs() <= slack { 0.0 } else { height };
+        }
+
+        let edges = self.convert(faces, Element::Edge)?;
+        let edges: Vec<usize> = self.existing(&edges).collect();
+        for id in edges {
+            let h = EdgeId(id as u32).halves()[0];
+            let [a, b] = [self.start(h), self.end(h)].map(|v| heights[v.index()]);
+            if a * b < 0.0 {
+                self.split_edge(h, a / (a - b));
+                heights.push(0.0);
+            }
+        }
+        let mut parts = Vec::with_capacity(selected.len());
+        for f in selected {
+            parts.extend(self.cut_face(f, normal, &heights));
+            // Vertices that were added on an edge between two others on the plane
+            heights.resize(self.points.len(), 0.0);
+        }
+        Ok((parts, heights))
     }
 
     /// Connects the vertices of a face that lie on a plane. Returns all parts of the face.

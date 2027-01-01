@@ -74,6 +74,21 @@ plate:edges({sharp = 30}):bevel(0.001, {seg = 2})
 ```
 
 - **Booleans:** pass all cutters in one call, and let them stick out where they shall cut through. They are deleted afterwards unless you set `keep = true`. Use `inset` and `extrude` for recesses that follow a whole face, they leave fewer edges.
+Symmetric and repeated parts need to be built only once, see `docs` with `modify`:
+
+```lua
+-- One half of a tray with a handle, then the other half. The walls get a thickness at the end
+local tray = box("tray", {0.2, 0.05, 0.3, at = {0.1, 0.025, 0}})
+tray:faces("top"):delete()
+tray:faces("right"):inset(0.015):extrude(0.02)
+tray:mirror("x")
+tray:solidify(0.003)
+-- Four feet in a circle, and a mirrored copy as a separate object
+cylinder("foot1", {r = 0.01, h = 0.01, at = {0.15, -0.004, 0.1}}):array_around(4, {angle = 360})
+box("clip", {0.02, 0.01, 0.04, at = {0.21, 0.05, 0}}):mirror("x", {name = "clip2"})
+```
+
+- **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected.
 - **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.
 - **All edges of a corner in one call,** for example `edges({sharp = 30}):bevel(0.01)`. Bevelling them one after the other makes untidy corners.
@@ -98,7 +113,7 @@ An image costs about width x height / 750 tokens, so the default is about 850. F
 
 ## Limits of this version
 
-There are no functions yet for mirroring, UVs or materials. Use `mesh` with your own points and faces for shapes that nothing else can make.
+There are no functions yet for UVs or materials. Use `mesh` with your own points and faces for shapes that nothing else can make.
 
 ## Without MCP
 

@@ -6,7 +6,8 @@
 use crate::id::{FaceId, NONE};
 use crate::mesh::Mesh;
 use crate::select::{Element, Selection, SelectionError};
-use glam::{DAffine3, DVec3};
+use glam::{DAffine3, DVec3, dvec3};
+use std::f64::consts::TAU;
 
 /// The surface of a face.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +59,31 @@ impl CurvedSurface {
             _ => true,
         };
         has_kind && self.frame.is_finite() && self.frame.inverse().is_finite()
+    }
+
+    /// Whether both describe the same shape in the same place, as after a turn of a cylinder
+    /// around its axis.
+    fn is_same(&self, other: &Self) -> bool {
+        let gauge = self.gauge();
+        let is_same_kind = match (self.kind, other.kind) {
+            (SurfaceKind::Torus(a), SurfaceKind::Torus(b)) => (a - b).abs() <= SLACK,
+            (a, b) => a == b,
+        };
+        let angle = |i: i32, count: i32| (TAU * f64::from(i) / f64::from(count)).sin_cos();
+        // More points than are needed to tell these shapes apart
+        let mut points = (0..8 * 5).map(|i| {
+            let ((x, z), (sin, cos)) = (angle(i % 8, 8), angle(i / 8, 5));
+            let (radius, y) = match other.kind {
+                SurfaceKind::Cylinder => (1.0, sin),
+                SurfaceKind::Cone => (2.0 + sin, 2.0 + sin),
+                SurfaceKind::Sphere => (cos, sin),
+                SurfaceKind::Torus(tube) => (1.0 + tube * cos, tube * sin),
+            };
+            other
+                .frame
+                .transform_point3(dvec3(radius * x, y, radius * z))
+        });
+        is_same_kind && points.all(|p| gauge.distance(p).abs() <= SLACK)
     }
 
     fn gauge(&self) -> Gauge {
@@ -177,6 +203,35 @@ impl Mesh {
                 moved[old as usize] = Some(new);
                 self.face_surfaces[f.index()] = new;
             }
+        }
+    }
+
+    /// Gives faces that were copied with a transform the surfaces of the old ones. Each pair
+    /// has the new and the old face.
+    pub(crate) fn copy_surfaces(
+        &mut self,
+        faces: &[(FaceId, FaceId)],
+        before: &Mesh,
+        place: &DAffine3,
+    ) {
+        let mut copied = vec![None; before.surfaces.len()];
+        for &(f, like) in faces {
+            let old = before.face_surfaces[like.index()];
+            let Some(surface) = before.surfaces.get(old as usize) else {
+                continue;
+            };
+            let new = copied[old as usize].unwrap_or_else(|| {
+                let moved = CurvedSurface {
+                    frame: *place * surface.frame,
+                    ..*surface
+                };
+                match surface.is_same(&moved) {
+                    true => old,
+                    false => self.add_surface(moved),
+                }
+            });
+            copied[old as usize] = Some(new);
+            self.face_surfaces[f.index()] = new;
         }
     }
 

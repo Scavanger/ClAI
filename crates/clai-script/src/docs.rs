@@ -24,7 +24,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
   crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
-  bridge, bevel or cut. Selections stay valid, so steps can be chained:
+  bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces(\"front\"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
@@ -94,8 +94,12 @@ fn default_text(param: &Param) -> String {
 }
 
 fn summary(func: &Func) -> &str {
-    let end = func.doc.find(". ").map_or(func.doc.len(), |at| at + 1);
-    &func.doc[..end]
+    first_sentence(func.doc)
+}
+
+fn first_sentence(text: &str) -> &str {
+    let end = text.find(". ").map_or(text.len(), |at| at + 1);
+    &text[..end]
 }
 
 /// The basics, one line for each main function, and the names of the special ones. Agents read it
@@ -139,7 +143,8 @@ pub fn reference() -> String {
     );
     for topic in TOPICS.iter().filter(|topic| topic.is_special) {
         let names: Vec<String> = topic.funcs.iter().map(full_name).collect();
-        let (names, doc) = (names.join(", "), topic.doc.trim_end_matches('.'));
+        let (names, doc) = (names.join(", "), first_sentence(topic.doc));
+        let doc = doc.trim_end_matches('.');
         text.push_str(&format!("  {} ({names}) - {doc}\n", topic.name));
     }
     text
