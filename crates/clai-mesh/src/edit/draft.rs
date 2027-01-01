@@ -327,4 +327,32 @@ impl Mesh {
             edge: Some(h.edge()),
         }
     }
+
+    /// Where a point is in a face, given by the triangles of the face.
+    pub(crate) fn place(&self, triangles: &[[HalfId; 3]], point: DVec3) -> Place {
+        let mut best = Place {
+            corners: triangles[0],
+            parts: [1.0, 0.0, 0.0],
+        };
+        let mut best_score = f64::NEG_INFINITY;
+        for &corners in triangles {
+            let [a, b, c] = corners.map(|h| self.point(self.start(h)));
+            let normal = (b - a).cross(c - a);
+            let area = normal.length_squared();
+            if area == 0.0 {
+                continue;
+            }
+            let part = |p: DVec3, q: DVec3| (p - point).cross(q - point).dot(normal) / area;
+            let parts = [part(b, c), part(c, a), part(a, b)];
+            let score = parts.into_iter().fold(f64::INFINITY, f64::min);
+            if score > best_score {
+                best_score = score;
+                best = Place { corners, parts };
+            }
+        }
+        let parts = best.parts.map(|part| part.max(0.0));
+        let sum: f64 = parts.iter().sum();
+        best.parts = parts.map(|part| part / sum);
+        best
+    }
 }

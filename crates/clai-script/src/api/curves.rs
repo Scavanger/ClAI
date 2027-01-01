@@ -1,5 +1,6 @@
 //! Functions that make objects from flat outlines and lines.
 
+use super::edit::raise;
 use super::shapes::{ANCHOR, CAPS, NAME, PLACE, add_shape, rotation};
 use crate::call::{Call, Fail, Placed, Ret};
 use crate::format::number;
@@ -7,7 +8,7 @@ use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::{DAffine3, DVec2, DVec3};
 use clai_mesh::outline::{Profile, circle, rectangle, round_corners};
 use clai_mesh::sweep::{self, Lathe, Station, Sweep};
-use clai_mesh::{Curve, EditError};
+use clai_mesh::{Curve, EditError, Path};
 
 pub const TOPIC: Topic = Topic {
     name: "curves",
@@ -384,6 +385,50 @@ loft("hull", {
                 false => 1,
             };
             add_shape(call, sweep::loft(&stations, steps, call.args.get("caps")?))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "extrude_along",
+        params: &[Param::required(
+            "points",
+            Kind::Points,
+            "scene coordinates that the centre of the faces moves through",
+        )],
+        options: Options {
+            list: None,
+            groups: &[&[
+                Param::with(
+                    "twist",
+                    Kind::Num,
+                    Default::Num(0.0),
+                    "turn from the start to the end in degrees",
+                ),
+                Param::with(
+                    "scale",
+                    Kind::Num,
+                    Default::Num(1.0),
+                    "size at the end compared with the start",
+                ),
+            ]],
+        },
+        returns: "selection, walls",
+        doc: "Extrudes faces along a line, for handles, pipes and horns. The faces turn with the \
+              line. Returns the faces at the end and the walls.",
+        example: r#"local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
+local side = pot:faces("right", {near = {0.15, 0, 0}})
+local from = side:center()
+side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})"#,
+        run: |call| {
+            let path = Path {
+                points: call.args.get("points")?,
+                twist: call.args.get("twist")?,
+                scale: call.args.get("scale")?,
+            };
+            if path.scale <= 0.0 {
+                return Err(Fail::new("'scale' must be larger than zero"));
+            }
+            raise(call, |mesh, faces| mesh.extrude_along(faces, &path))
         },
     },
 ];

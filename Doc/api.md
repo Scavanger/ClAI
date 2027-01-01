@@ -513,18 +513,6 @@ Deletes the object and everything below it.
 box("helper", 1):delete()
 ```
 
-### apply
-
-```
-object:apply() -> object
-```
-
-Moves rotation and scale into the mesh, so that the object has none. Nothing changes its place.
-
-```lua
-box("crate", 1):scale({2, 1, 1}):apply()
-```
-
 ### flip
 
 ```
@@ -976,27 +964,6 @@ local crate = box("crate", 1)
 crate:faces("front"):inset(0.1):extrude(-0.05):tag("panel")
 local cap, walls = crate:faces("top"):extrude(0.2)
 walls:tag("rim")
-```
-
-### extrude_along
-
-```
-selection:extrude_along(points, {twist=0, scale=1}) -> selection, walls
-```
-
-Extrudes faces along a line, for handles, pipes and horns. The faces turn with the line. Returns the faces at the end and the walls.
-
-| Name | Value | Default | Meaning |
-|---|---|---|---|
-| `points` | list of {x, y, z} | required | scene coordinates that the centre of the faces moves through |
-| `twist` | number | `0` | turn from the start to the end in degrees |
-| `scale` | number | `1` | size at the end compared with the start |
-
-```lua
-local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
-local side = pot:faces("right", {near = {0.15, 0, 0}})
-local from = side:center()
-side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})
 ```
 
 ### inset
@@ -1527,6 +1494,87 @@ loft("hull", {
 }, {smooth = true})
 ```
 
+### extrude_along
+
+```
+selection:extrude_along(points, {twist=0, scale=1}) -> selection, walls
+```
+
+Extrudes faces along a line, for handles, pipes and horns. The faces turn with the line. Returns the faces at the end and the walls.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, y, z} | required | scene coordinates that the centre of the faces moves through |
+| `twist` | number | `0` | turn from the start to the end in degrees |
+| `scale` | number | `1` | size at the end compared with the start |
+
+```lua
+local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
+local side = pot:faces("right", {near = {0.15, 0, 0}})
+local from = side:center()
+side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})
+```
+
+## smooth
+
+Round bodies made from coarse meshes. Build a simple shape from quads, add creases or supports to the edges that shall stay tight, and subdivide at the end.
+
+### subdivide
+
+```
+object:subdivide([levels], {smooth=true}) -> object
+```
+
+Divides all faces into quads and rounds the surface (Catmull-Clark). It shrinks at corners. Open borders become smooth lines.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `levels` | whole number | `1` | how often, each time there are four times as many faces. 2 is usually enough |
+| `smooth` | true or false | `true` | false keeps the shape and only adds faces |
+
+```lua
+local cushion = box("cushion", {0.5, 0.15, 0.5, seg = {3, 1, 3}})
+cushion:subdivide(2)
+```
+
+### crease
+
+```
+selection:crease([value]) -> selection
+```
+
+Sets how much edges resist a later subdivide. It adds no faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `value` | number | `1` | from 0 for round to 1 for sharp, 0.5 is a narrow rounding |
+
+```lua
+local knob = cylinder("knob", {r = 0.02, h = 0.02, seg = 8})
+knob:faces("bottom"):edges():crease()
+knob:faces("top"):edges():crease(0.5)
+knob:subdivide(3)
+```
+
+### support
+
+```
+selection:support(width) -> selection
+```
+
+Adds edges on both sides of the selected ones, so that they get a narrow rounding with a later subdivide. The shape and the tags stay the same. Support all edges that meet at a corner in one call. Returns the new faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `width` | number | required | distance of the new edges from the old ones, about the radius of the rounding |
+
+```lua
+local case = box("case", {0.3, 0.1, 0.2})
+case:faces("top"):inset(0.02):extrude(-0.02)
+case:edges({sharp = 30}):support(0.005)
+case:subdivide(2)
+```
+
 ## deform
 
 Bend, twist or taper whole objects.
@@ -1708,7 +1756,7 @@ rim:outline():bevel(0.001, {seg = 2})
 
 ## cleanup
 
-Join vertices, separate parts, and convert between triangles and quads.
+Join vertices, separate parts, convert between triangles and quads, and move scale into the mesh.
 
 ### merge
 
@@ -1767,4 +1815,16 @@ Joins pairs of triangles with the same tags to quads, for example after an impor
 ```lua
 local crate = box("crate", 1)
 crate:faces():triangulate():to_quads()
+```
+
+### apply
+
+```
+object:apply() -> object
+```
+
+Moves rotation and scale into the mesh, so that the object has none. Nothing changes its place.
+
+```lua
+box("crate", 1):scale({2, 1, 1}):apply()
 ```

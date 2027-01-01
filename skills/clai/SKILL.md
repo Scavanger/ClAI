@@ -101,6 +101,16 @@ cylinder("foot1", {r = 0.01, h = 0.01, at = {0.15, -0.004, 0.1}}):array_around(4
 box("clip", {0.02, 0.01, 0.04, at = {0.21, 0.05, 0}}):mirror("x", {name = "clip2"})
 ```
 
+Cushions, handles and other soft bodies come from coarse meshes, see `docs` with `smooth`:
+
+```lua
+local soap = box("soap", {0.09, 0.03, 0.06})
+-- Edges with a support or a crease stay tight, all others become round
+soap:faces("bottom"):outline():crease(0.6)
+soap:faces("top"):inset(0.012):extrude(-0.004):outline():support(0.002)
+soap:subdivide(3)
+```
+
 - **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected.
 - **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.

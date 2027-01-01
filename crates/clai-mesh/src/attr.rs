@@ -10,6 +10,9 @@ pub const NORMAL: &str = "normal";
 /// Corner layer with linear RGBA colours.
 pub const COLOR: &str = "color";
 
+/// Edge layer with the resistance against a subdivision, from 0 for smooth to 1 for sharp.
+pub const CREASE: &str = "crease";
+
 /// The elements a layer belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Domain {

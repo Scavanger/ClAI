@@ -5,9 +5,7 @@ use crate::call::{Call, Fail, Ret, Selected};
 use crate::format::number;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::{DAffine3, DVec3};
-use clai_mesh::{
-    Bevel, Direction, EditError, Element, Keep, Mesh, Motion, Path, Raised, Selection,
-};
+use clai_mesh::{Bevel, Direction, EditError, Element, Keep, Mesh, Motion, Raised, Selection};
 use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
@@ -79,50 +77,6 @@ walls:tag("rim")"#,
                 (None, false) => Direction::Normals,
             };
             raise(call, |mesh, faces| mesh.extrude(faces, distance, direction))
-        },
-    },
-    Func {
-        on: On::Selection,
-        name: "extrude_along",
-        params: &[Param::required(
-            "points",
-            Kind::Points,
-            "scene coordinates that the centre of the faces moves through",
-        )],
-        options: Options {
-            list: None,
-            groups: &[&[
-                Param::with(
-                    "twist",
-                    Kind::Num,
-                    Default::Num(0.0),
-                    "turn from the start to the end in degrees",
-                ),
-                Param::with(
-                    "scale",
-                    Kind::Num,
-                    Default::Num(1.0),
-                    "size at the end compared with the start",
-                ),
-            ]],
-        },
-        returns: "selection, walls",
-        doc: "Extrudes faces along a line, for handles, pipes and horns. The faces turn with the \
-              line. Returns the faces at the end and the walls.",
-        example: r#"local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
-local side = pot:faces("right", {near = {0.15, 0, 0}})
-local from = side:center()
-side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})"#,
-        run: |call| {
-            let path = Path {
-                points: call.args.get("points")?,
-                twist: call.args.get("twist")?,
-                scale: call.args.get("scale")?,
-            };
-            if path.scale <= 0.0 {
-                return Err(Fail::new("'scale' must be larger than zero"));
-            }
-            raise(call, |mesh, faces| mesh.extrude_along(faces, &path))
         },
     },
     Func {
@@ -271,15 +225,7 @@ box("table", {1, 0.04, 1}):faces("top"):outline():bevel(0.01)"#,
                 profile: call.args.get("profile")?,
             };
             let (object, bevelled) = edit(call, |mesh, selection| mesh.bevel(selection, shape))?;
-            if bevelled.width < shape.width {
-                let name = call.state.scene.node(object)?.name();
-                let warning = format!(
-                    "bevel: only a width of {} fits on {name}, not {}",
-                    number(bevelled.width),
-                    number(shape.width)
-                );
-                call.state.warnings.push(warning);
-            }
+            warn_reduced(call, "bevel", object, [bevelled.width, shape.width])?;
             Ok(Ret::Selection(Selected {
                 object,
                 selection: bevelled.faces,
@@ -446,6 +392,22 @@ rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})"#,
     },
 ];
 
+/// Warns if only a smaller width fits than the wanted one.
+pub fn warn_reduced(
+    call: &mut Call,
+    function: &str,
+    object: NodeId,
+    [fits, wanted]: [f64; 2],
+) -> Result<(), Fail> {
+    if fits < wanted {
+        let name = call.state.scene.node(object)?.name();
+        let (fits, wanted) = (number(fits), number(wanted));
+        let warning = format!("{function}: only a width of {fits} fits on {name}, not {wanted}");
+        call.state.warnings.push(warning);
+    }
+    Ok(())
+}
+
 /// Edits the mesh of the selection in scene coordinates.
 pub fn edit<R>(
     call: &mut Call,
@@ -470,7 +432,7 @@ pub fn select(
     Ok(Ret::Selection(Selected { object, selection }))
 }
 
-fn raise(
+pub fn raise(
     call: &mut Call,
     operation: impl FnOnce(&mut Mesh, &Selection) -> Result<Raised, EditError>,
 ) -> Result<Ret, Fail> {

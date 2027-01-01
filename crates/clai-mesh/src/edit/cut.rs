@@ -385,7 +385,7 @@ impl Mesh {
         self.atomic(|mesh, _| mesh.pair_triangles(faces, max_angle))
     }
 
-    fn pair_triangles(
+    pub(super) fn pair_triangles(
         &mut self,
         faces: &Selection,
         max_angle: f64,

@@ -54,6 +54,8 @@ Operations live in `src/edit/` and follow common rules:
 - `Curve` is the path for everything that follows a line. Things on it stay upright. Only where it is so steep that this would turn them around suddenly, each direction follows from the one before.
 - Shapes from outlines (`outline.rs` for the lines, `sweep.rs` for the bodies) all connect copies of a line from section to section, whether it moves along a path, around an axis or changes its form. They are finished meshes like the basic shapes and not operations. Lines that cross themselves, and bends that are too tight for a profile, are refused, because the faces would run through each other.
 - In sharp corners of a path, a section is stretched so that the profile keeps its size before and after it. Round bends use the exact directions of their arcs instead.
+- Smooth subdivision (`subdivide.rs`) follows Catmull and Clark. An edge with a crease stays sharp for some steps and then becomes round, as in OpenSubdiv, and the crease is stored as an edge layer. A face whose middle does not see all of its corners is divided into quads first.
+- Support edges (`support.rs`) are not bevels. They divide the faces next to an edge without moving anything, so that they also work at corners that point inwards.
 - Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
 

@@ -177,6 +177,17 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
         };
         mesh.boolean(&[other], operation)
     }),
+    ("subdivide", Rule::Closed, |mesh, _, step| {
+        mesh.subdivide(1, step.count % 2 == 0)?;
+        Ok(Vec::new())
+    }),
+    ("crease", Rule::Closed, |mesh, edges, step| {
+        mesh.set_crease(edges, step.size)?;
+        Ok(Vec::new())
+    }),
+    ("support", Rule::Closed, |mesh, edges, step| {
+        Ok(vec![mesh.support(edges, step.size * 0.3)?.0])
+    }),
     ("mirror", Rule::Closed, |mesh, parts, step| {
         let point = center(mesh, parts);
         mesh.mirror(point, step.direction(), step.size * 0.01)?;

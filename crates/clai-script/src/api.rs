@@ -11,6 +11,7 @@ pub mod object;
 pub mod scene;
 pub mod selection;
 pub mod shapes;
+pub mod smooth;
 
 use crate::call::Ret;
 use clai_mesh::Bounds;

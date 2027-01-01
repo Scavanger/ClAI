@@ -1,12 +1,13 @@
 //! Functions that tidy up or convert a mesh without changing its shape.
 
 use super::edit::select;
+use crate::call::Ret;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::Mesh;
 
 pub const TOPIC: Topic = Topic {
     name: "cleanup",
-    doc: "Join vertices, separate parts, and convert between triangles and quads.",
+    doc: "Join vertices, separate parts, convert between triangles and quads, and move scale into the mesh.",
     is_special: true,
     funcs: FUNCS,
 };
@@ -77,6 +78,21 @@ crate:faces():triangulate():to_quads()"#,
         run: |call| {
             let angle = call.args.get("angle")?;
             select(call, |mesh, faces| mesh.join_triangles(faces, angle))
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "apply",
+        params: &[],
+        options: Options::NONE,
+        returns: "object",
+        doc: "Moves rotation and scale into the mesh, so that the object has none. Nothing \
+              changes its place.",
+        example: r#"box("crate", 1):scale({2, 1, 1}):apply()"#,
+        run: |call| {
+            let id = call.object()?;
+            call.state.scene.apply_transform(id)?;
+            Ok(Ret::Object(id))
         },
     },
 ];

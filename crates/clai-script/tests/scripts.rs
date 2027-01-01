@@ -729,8 +729,8 @@ fn errors_explain_what_to_do() {
         ),
         (
             "box('a', 1):explode(1)",
-            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, bend, twist, taper, mirror, array, array_around, array_along, solidify",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
+             union, intersect, subdivide, bend, twist, taper, mirror, array, array_around, array_along, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1292,6 +1292,61 @@ fn impossible_curves_are_explained() {
         (
             r#"revolve("a", {{0, 0}, {1, 1}})"#,
             "unknown name 'revolve', did you mean 'lathe'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn coarse_meshes_become_round() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local ball = box("ball", 2):subdivide(3)
+        print(ball:stats().faces, ball:stats().closed, ball:bounds().size.x < 2)
+        print(box("grid", 1):subdivide({smooth = false}):stats().volume, get("grid"):tags().faces)
+        local can = box("can", 2)
+        can:faces("top | bottom"):edges():crease()
+        print(can:subdivide(2):bounds().size.y)
+        -- The width is measured in the scene
+        local case = box("case", 1):scale(0.1)
+        local new = case:edges({sharp = 30}):support(0.01)
+        print(#new, case:stats().volume, case:faces("top"):size())
+        case:edges({sharp = 30}):support(1)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "384 true true",
+            "1 {back=4, bottom=4, front=4, left=4, right=4, side=16, top=4}",
+            "2",
+            "48 0.001 0.01",
+        ]
+    );
+    assert_eq!(report.warnings.len(), 1);
+    assert!(report.warnings[0].starts_with("support: only a width of 0.00"));
+    for (source, expected) in [
+        (
+            r#"box("a", 1):subdivide(9)"#,
+            "subdivide: the level must be from 1 to 6",
+        ),
+        (
+            r#"box("a", 1):edges():crease(2)"#,
+            "crease: the crease must be from 0 to 1",
+        ),
+        (
+            r#"box("a", 1):faces():crease()"#,
+            "crease: this works on edges, not on faces",
+        ),
+        (
+            r#"box("a", 1):subsurf()"#,
+            "object has no function 'subsurf', did you mean 'subdivide'?",
         ),
     ] {
         let message = failure(source);

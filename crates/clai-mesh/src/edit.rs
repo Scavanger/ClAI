@@ -16,6 +16,8 @@ mod join;
 mod patch;
 mod repeat;
 mod solidify;
+mod subdivide;
+mod support;
 
 use crate::mesh::Mesh;
 use crate::primitives::ShapeError;
@@ -28,6 +30,7 @@ pub use cut::{Keep, PlaneCut};
 pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
 pub use solidify::Shell;
+pub use subdivide::MAX_SUBDIVISIONS;
 
 /// Why an operation is not possible.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

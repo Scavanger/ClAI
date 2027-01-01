@@ -230,21 +230,6 @@ print(#car:children())"#,
     },
     Func {
         on: On::Object,
-        name: "apply",
-        params: &[],
-        options: Options::NONE,
-        returns: "object",
-        doc: "Moves rotation and scale into the mesh, so that the object has none. Nothing \
-              changes its place.",
-        example: r#"box("crate", 1):scale({2, 1, 1}):apply()"#,
-        run: |call| {
-            let id = call.object()?;
-            call.state.scene.apply_transform(id)?;
-            Ok(Ret::Object(id))
-        },
-    },
-    Func {
-        on: On::Object,
         name: "flip",
         params: &[],
         options: Options::NONE,
