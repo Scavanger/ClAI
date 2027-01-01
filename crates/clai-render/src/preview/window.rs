@@ -3,7 +3,7 @@
 use super::icon;
 use super::screen::Screen;
 use super::viewer::Viewer;
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, without_names};
 use clai_scene::Scene;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -45,9 +45,9 @@ impl Window {
         icon::set(&window);
 
         let display = Box::new(event_loop.owned_display_handle());
-        let instance = wgpu::Instance::new(
+        let instance = wgpu::Instance::new(without_names(
             wgpu::InstanceDescriptor::new_with_display_handle_from_env(display),
-        );
+        ));
         let surface = instance.create_surface(window.clone());
         let surface = surface.map_err(|error| error.to_string())?;
         let (gpu, adapter) =
