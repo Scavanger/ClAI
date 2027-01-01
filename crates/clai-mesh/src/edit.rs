@@ -29,6 +29,7 @@ pub use boolean::Boolean;
 pub use cut::{Keep, PlaneCut};
 pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
+pub(crate) use join::root;
 pub use solidify::Shell;
 pub use subdivide::MAX_SUBDIVISIONS;
 

@@ -3,7 +3,7 @@
 use crate::theme::Theme;
 use crate::{Mode, RenderError, Shot, Target};
 use clai_mesh::glam::{DAffine3, DVec3};
-use clai_mesh::{Bounds, EdgeId, Element, FaceId, HalfId, Mesh, SMOOTH_ANGLE};
+use clai_mesh::{Bounds, EdgeId, Element, FaceId, HalfId, Mesh};
 use clai_scene::{NodeId, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -132,7 +132,7 @@ impl Shape {
             {
                 let [r, g, b] = palette.color(tag);
                 Some(([r, g, b, 255], 3.5))
-            } else if mesh.is_sharp(e, SMOOTH_ANGLE) {
+            } else if mesh.looks_hard(e) {
                 Some(mode.sharp_edges(theme))
             } else {
                 mode.other_edges(theme)

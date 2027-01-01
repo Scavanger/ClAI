@@ -1,13 +1,15 @@
-//! Functions for round bodies from coarse meshes.
+//! Functions for round bodies from coarse meshes, and for the look of edges.
 
 use super::edit::{edit, select, warn_reduced};
 use crate::call::{Ret, Selected};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
+use clai_mesh::Look;
 
 pub const TOPIC: Topic = Topic {
     name: "smooth",
-    doc: "Round bodies made from coarse meshes. Build a simple shape from quads, add creases or \
-          supports to the edges that shall stay tight, and subdivide at the end.",
+    doc: "Round bodies made from coarse meshes, and which edges look hard. For a round body, build \
+          a simple shape from quads, add creases or supports to the edges that shall stay tight, \
+          and subdivide at the end.",
     is_special: true,
     funcs: FUNCS,
 };
@@ -94,6 +96,53 @@ case:subdivide(2)"#,
                 object,
                 selection: faces,
             }))
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "shade",
+        params: &[Param::required(
+            "angle",
+            Kind::Num,
+            "largest angle between two faces in degrees at which the edge between them looks \
+             smooth. It is 30 for new objects, 0 shows every face flat, 180 nothing hard",
+        )],
+        options: Options::NONE,
+        returns: "object",
+        doc: "Sets which edges look smooth, without changing the shape. Use it for round parts \
+              with few segments and for a faceted look.",
+        example: r#"cylinder("rod", {r = 0.01, h = 0.5, seg = 8}):shade(50)
+sphere("gem", {r = 0.1, seg = 8, rings = 5, at = {0.3, 0, 0}}):shade(0)"#,
+        run: |call| {
+            let object = call.object()?;
+            let angle = call.args.get("angle")?;
+            call.state.scene.mesh_mut(object)?.set_smooth_angle(angle)?;
+            Ok(Ret::Object(object))
+        },
+    },
+    Func {
+        on: On::Selection,
+        name: "shade",
+        params: &[Param::required(
+            "look",
+            Kind::Choice(&["hard", "smooth", "auto"]),
+            "auto lets the angle decide again",
+        )],
+        options: Options::NONE,
+        returns: "selection",
+        doc: "Lets edges, or all edges of faces, look hard or smooth whatever their angle is.",
+        example: r#"local dome = sphere("dome", {r = 0.2, seg = 16, rings = 8})
+dome:edges({y = {-0.01, 0.01}}):shade("hard")"#,
+        run: |call| {
+            let look = match call.args.get::<String>("look")?.as_str() {
+                "hard" => Look::Hard,
+                "smooth" => Look::Smooth,
+                _ => Look::Auto,
+            };
+            select(call, |mesh, selection| {
+                mesh.set_look(selection, look)?;
+                Ok(selection.clone())
+            })
         },
     },
 ];

@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, subdivide, bend, twist, taper, mirror, array, array_around, array_along, solidify, apply",
+             union, intersect, subdivide, shade, bend, twist, taper, mirror, array, array_around, array_along, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1347,6 +1347,50 @@ fn coarse_meshes_become_round() {
         (
             r#"box("a", 1):subsurf()"#,
             "object has no function 'subsurf', did you mean 'subdivide'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn edges_look_hard_or_smooth() {
+    let mut scene = Scene::new();
+    try_run(
+        &mut scene,
+        r#"
+        local rod = cylinder("rod", {r = 1, h = 1, seg = 8}):shade(50)
+        rod:faces("top"):outline():shade("smooth")
+        local gem = sphere("gem", {r = 1}):shade(0)
+        gem:faces("top"):shade("auto")
+        "#,
+    )
+    .unwrap();
+    let hard = |name: &str| {
+        let mesh = scene.node(scene.find(name).unwrap()).unwrap().mesh();
+        let mesh = mesh.unwrap();
+        mesh.edges().filter(|&e| mesh.looks_hard(e)).count()
+    };
+    assert_eq!(hard("rod"), 8);
+    assert!(hard("gem") > 900);
+    for (source, expected) in [
+        (
+            r#"box("a", 1):shade(200)"#,
+            "shade: the angle must be from 0 to 180",
+        ),
+        (
+            r#"box("a", 1):verts():shade("hard")"#,
+            "shade: select edges or faces",
+        ),
+        (
+            r#"box("a", 1):edges():shade("sharp")"#,
+            "shade: 'look' must be \"hard\" or \"smooth\" or \"auto\", got \"sharp\"",
+        ),
+        (
+            r#"box("a", 1):shade_smooth()"#,
+            "object has no function 'shade_smooth', did you mean 'shade'?",
         ),
     ] {
         let message = failure(source);

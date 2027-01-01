@@ -10,6 +10,11 @@ pub const NORMAL: &str = "normal";
 /// Corner layer with linear RGBA colours.
 pub const COLOR: &str = "color";
 
+/// Face layer with the largest angle at which edges look smooth, in degrees. Zero stands for the
+/// usual angle, and a negative value for a flat look.
+pub const SMOOTH: &str = "smooth";
+/// Edge layer with a fixed look: 1 for hard, -1 for smooth and 0 if it depends on the angle.
+pub const LOOK: &str = "look";
 /// Edge layer with the resistance against a subdivision, from 0 for smooth to 1 for sharp.
 pub const CREASE: &str = "crease";
 

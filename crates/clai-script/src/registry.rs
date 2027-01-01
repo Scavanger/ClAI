@@ -219,6 +219,7 @@ pub fn is_special(func: &Func) -> bool {
 /// Names agents know from other programs.
 const SYNONYMS: &[(&str, &str)] = &[
     ("angle", "rot"),
+    ("auto_smooth", "shade"),
     ("ball", "sphere"),
     ("carve", "subtract"),
     ("clone", "duplicate"),
@@ -263,9 +264,12 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("rounded_rect", "rect"),
     ("save", "export"),
     ("segments", "seg"),
+    ("shade_flat", "shade"),
+    ("shade_smooth", "shade"),
     ("shell", "solidify"),
     ("sides", "n"),
     ("skin", "loft"),
+    ("smooth", "shade"),
     ("spin", "lathe"),
     ("subdivide_edges", "loop_cut"),
     ("subdivisions", "seg"),

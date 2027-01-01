@@ -1517,7 +1517,7 @@ side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 
 
 ## smooth
 
-Round bodies made from coarse meshes. Build a simple shape from quads, add creases or supports to the edges that shall stay tight, and subdivide at the end.
+Round bodies made from coarse meshes, and which edges look hard. For a round body, build a simple shape from quads, add creases or supports to the edges that shall stay tight, and subdivide at the end.
 
 ### subdivide
 
@@ -1573,6 +1573,40 @@ local case = box("case", {0.3, 0.1, 0.2})
 case:faces("top"):inset(0.02):extrude(-0.02)
 case:edges({sharp = 30}):support(0.005)
 case:subdivide(2)
+```
+
+### shade
+
+```
+object:shade(angle) -> object
+```
+
+Sets which edges look smooth, without changing the shape. Use it for round parts with few segments and for a faceted look.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `angle` | number | required | largest angle between two faces in degrees at which the edge between them looks smooth. It is 30 for new objects, 0 shows every face flat, 180 nothing hard |
+
+```lua
+cylinder("rod", {r = 0.01, h = 0.5, seg = 8}):shade(50)
+sphere("gem", {r = 0.1, seg = 8, rings = 5, at = {0.3, 0, 0}}):shade(0)
+```
+
+### shade
+
+```
+selection:shade(look) -> selection
+```
+
+Lets edges, or all edges of faces, look hard or smooth whatever their angle is.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `look` | "hard" or "smooth" or "auto" | required | auto lets the angle decide again |
+
+```lua
+local dome = sphere("dome", {r = 0.2, seg = 16, rings = 8})
+dome:edges({y = {-0.01, 0.01}}):shade("hard")
 ```
 
 ## deform

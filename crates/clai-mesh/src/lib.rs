@@ -33,7 +33,7 @@ pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};
-pub use normals::SMOOTH_ANGLE;
+pub use normals::{Look, SMOOTH_ANGLE};
 pub use parts::{Parts, PartsError};
 pub use select::{Element, Measurement, Selection, SelectionError};
 pub use surface::{CurvedSurface, Surface, SurfaceKind};

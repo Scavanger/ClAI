@@ -512,7 +512,7 @@ pub(super) struct Line {
 }
 
 /// The first element of the group that an element belongs to.
-pub(super) fn root(roots: &mut [u32], mut f: u32) -> u32 {
+pub(crate) fn root(roots: &mut [u32], mut f: u32) -> u32 {
     while roots[f as usize] != f {
         roots[f as usize] = roots[roots[f as usize] as usize];
         f = roots[f as usize];
