@@ -7,21 +7,32 @@
 //!   as `wall`, because they do not belong to the front or top of a shape any more.
 
 mod bevel;
+mod boolean;
 mod cut;
 mod deform;
 mod draft;
 mod extrude;
 mod join;
 mod patch;
+mod repeat;
+mod solidify;
+mod subdivide;
+mod support;
+mod wrap;
 
 use crate::mesh::Mesh;
+use crate::primitives::ShapeError;
 use crate::select::SelectionError;
 use glam::DAffine3;
 
 pub use bevel::{Bevel, Bevelled, MAX_BEVEL_SEGMENTS};
+pub use boolean::Boolean;
 pub use cut::{Keep, PlaneCut};
 pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
+pub(crate) use join::root;
+pub use solidify::Shell;
+pub use subdivide::MAX_SUBDIVISIONS;
 
 /// Why an operation is not possible.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -30,6 +41,12 @@ pub enum EditError {
     Selection(#[from] SelectionError),
     #[error("{0}")]
     Refused(String),
+}
+
+impl From<ShapeError> for EditError {
+    fn from(error: ShapeError) -> Self {
+        Self::Refused(error.0)
+    }
 }
 
 pub(crate) fn refuse<T>(reason: impl Into<String>) -> Result<T, EditError> {
@@ -62,8 +79,9 @@ impl Mesh {
     ) -> Result<R, EditError> {
         let before = self.clone();
         let result = operation(self, &before);
-        if result.is_err() {
-            *self = before;
+        match result.is_ok() {
+            true => self.check_surfaces(&before),
+            false => *self = before,
         }
         debug_assert_eq!(self.validate(), Ok(()));
         result
@@ -84,6 +102,7 @@ impl Mesh {
             return refuse("an object with a scale of zero cannot be edited");
         }
         let original = self.points.clone();
+        let surfaces = self.surfaces.clone();
         self.transform(transform);
         let placed = self.points.clone();
         let result = operation(self);
@@ -98,6 +117,10 @@ impl Mesh {
             if is_same {
                 *point = original;
             }
+        }
+        // Operations only add surfaces
+        for (surface, original) in self.surfaces.iter_mut().zip(surfaces) {
+            *surface = original;
         }
         result
     }

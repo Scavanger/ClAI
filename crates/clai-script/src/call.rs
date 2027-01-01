@@ -36,7 +36,7 @@ pub struct Selected {
 }
 
 /// The value before the colon.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum This {
     Nothing,
     Object(NodeId),
@@ -98,7 +98,18 @@ pub enum Arg {
     Points(Vec<DVec3>),
     Corners(Vec<Vec<u32>>),
     Nums(Vec<f64>),
+    Outline(Vec<DVec2>),
+    Outlines(Vec<Vec<DVec2>>),
+    Sections(Vec<Placed>),
     Function(Function),
+}
+
+/// An outline in the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub outline: Vec<DVec2>,
+    pub at: DVec3,
+    pub rot: DVec3,
 }
 
 /// A Rust type an argument can be read as.
@@ -133,11 +144,14 @@ from_arg! {
     Points => Vec<DVec3>,
     Corners => Vec<Vec<u32>>,
     Nums => Vec<f64>,
+    Outline => Vec<DVec2>,
+    Outlines => Vec<Vec<DVec2>>,
+    Sections => Vec<Placed>,
     Function => Function,
 }
 
 /// Arguments by parameter name, defaults included.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Args(pub Vec<(&'static str, Arg)>);
 
 impl Args {
@@ -177,11 +191,42 @@ pub enum Ret {
         elements: Vec<Measurement>,
         test: Function,
     },
+    /// The result of a script that is a part of the program.
+    Generated {
+        source: &'static str,
+        this: This,
+        args: Args,
+    },
+}
+
+impl Arg {
+    /// The same value for a script.
+    pub fn into_ret(self) -> Option<Ret> {
+        let list = |values: Vec<Ret>| Ret::List(values);
+        Some(match self {
+            Arg::Num(n) => Ret::Num(n),
+            Arg::Int(n) => Ret::Num(f64::from(n)),
+            Arg::Bool(b) => Ret::Bool(b),
+            Arg::Text(text) => Ret::Text(text),
+            Arg::Vec3(v) => Ret::Vec3(v),
+            Arg::Object(id) => Ret::Object(id),
+            Arg::Objects(ids) => Ret::objects(ids),
+            Arg::Points(points) => list(points.into_iter().map(Ret::Vec3).collect()),
+            Arg::Nums(values) => list(values.into_iter().map(Ret::Num).collect()),
+            Arg::Outline(points) => Ret::outline(points),
+            _ => return None,
+        })
+    }
 }
 
 impl Ret {
     pub fn count(count: usize) -> Self {
         Ret::Num(count as f64)
+    }
+
+    pub fn outline(points: Vec<DVec2>) -> Self {
+        let point = |p: DVec2| Ret::List(vec![Ret::Num(p.x), Ret::Num(p.y)]);
+        Ret::List(points.into_iter().map(point).collect())
     }
 
     pub fn objects(ids: Vec<NodeId>) -> Self {

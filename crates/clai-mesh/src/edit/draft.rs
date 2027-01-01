@@ -6,6 +6,7 @@ use crate::id::{EdgeId, FaceId, HalfId, NONE, REMOVED, VertId};
 use crate::mesh::{Half, Mesh};
 use crate::tags::TagSets;
 use glam::DVec3;
+use std::collections::HashMap;
 
 /// The faces of a mesh as a list that can be changed freely.
 ///
@@ -19,15 +20,29 @@ pub(crate) struct Draft<'a> {
     likes: Vec<VertId>,
     pub faces: Vec<DraftFace>,
     pub tag_sets: TagSets,
+    /// Where new vertices are in an old face. It gives their corners in parts of that face the
+    /// attributes that the face has there.
+    pub places: HashMap<(FaceId, u32), Place>,
+}
+
+/// A point of a face as a mixture of three of its corners. The parts add up to one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Place {
+    pub corners: [HalfId; 3],
+    pub parts: [f64; 3],
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct DraftFace {
-    /// The old face whose index it keeps, `None` for a new face.
+    /// The old face whose index it keeps, `None` if it gets a new one.
     pub id: Option<FaceId>,
+    /// Whether it is a part of the old face and not a new surface.
+    pub is_part: bool,
     /// The old face with the same attributes.
     pub like: FaceId,
     pub tags: u32,
+    /// Index of its round surface, `NONE` for all others.
+    pub surface: u32,
     pub corners: Vec<DraftCorner>,
 }
 
@@ -45,8 +60,10 @@ impl<'a> Draft<'a> {
     pub fn new(old: &'a Mesh) -> Self {
         let face = |f: FaceId| DraftFace {
             id: Some(f),
+            is_part: true,
             like: f,
             tags: old.face_tags[f.index()],
+            surface: old.face_surfaces[f.index()],
             corners: old.face_halves(f).map(|h| old.draft_corner(h)).collect(),
         };
         Self {
@@ -55,6 +72,7 @@ impl<'a> Draft<'a> {
             likes: Vec::new(),
             faces: old.faces().map(face).collect(),
             tag_sets: old.tag_sets.clone(),
+            places: HashMap::new(),
         }
     }
 
@@ -70,8 +88,10 @@ impl<'a> Draft<'a> {
         let tags = self.tag_sets.with(0, tag);
         self.faces.push(DraftFace {
             id: None,
+            is_part: false,
             like,
             tags,
+            surface: NONE,
             corners,
         });
     }
@@ -173,6 +193,8 @@ impl<'a> Draft<'a> {
             vert_tags: old.vert_tags.clone(),
             edge_tags: old.edge_tags.clone(),
             face_tags: old.face_tags.clone(),
+            surfaces: old.surfaces.clone(),
+            face_surfaces: old.face_surfaces.clone(),
             layout: old.layout,
         };
         mesh.points.resize(verts.len, DVec3::ZERO);
@@ -211,8 +233,18 @@ impl<'a> Draft<'a> {
         }
         for (corner, half) in &corners {
             let slot = half_slot(half.0) as usize;
-            let like = corner.like.index();
-            mesh.corner_attrs.copy_from(&old.corner_attrs, like, slot);
+            let place = old.face(corner.like).map(|f| (f, corner.vert));
+            match place.and_then(|place| self.places.get(&place)) {
+                Some(place) => {
+                    let from = place.corners.map(HalfId::index);
+                    mesh.corner_attrs
+                        .blend_from(&old.corner_attrs, from, place.parts, slot);
+                }
+                None => {
+                    let like = corner.like.index();
+                    mesh.corner_attrs.copy_from(&old.corner_attrs, like, slot);
+                }
+            }
         }
         let mut added = Vec::new();
         for (face, built) in self.faces.iter().zip(&built.faces) {
@@ -220,17 +252,20 @@ impl<'a> Draft<'a> {
             let slot = faces.slots[built.index()];
             mesh.face_half[slot as usize] = half_slot(new.face_half[built.index()]);
             mesh.face_tags[slot as usize] = face.tags;
+            mesh.face_surfaces[slot as usize] = face.surface;
             let like = face.like.index();
             mesh.face_attrs
                 .copy_from(&old.face_attrs, like, slot as usize);
-            if face.id.is_none() {
+            if !face.is_part {
                 added.push(FaceId(slot));
             }
         }
         let corners: Vec<HalfId> = added.iter().flat_map(|&f| mesh.face_halves(f)).collect();
         mesh.reset_normals(corners);
+        let index = |built: &Option<FaceId>| Some(FaceId(faces.slots[built.as_ref()?.index()]));
         Ok(Drafted {
             mesh,
+            faces: built.faces.iter().map(index).collect(),
             added,
             repairs: built.repairs,
         })
@@ -241,7 +276,9 @@ impl<'a> Draft<'a> {
 pub(crate) struct Drafted {
     /// New vertices have the index of their point in the draft.
     pub mesh: Mesh,
-    /// The faces that did not exist before.
+    /// The faces of the draft, `None` for those that could not be built.
+    pub faces: Vec<Option<FaceId>>,
+    /// The faces that are new surfaces.
     pub added: Vec<FaceId>,
     repairs: Repairs,
 }
@@ -289,5 +326,33 @@ impl Mesh {
             like: h,
             edge: Some(h.edge()),
         }
+    }
+
+    /// Where a point is in a face, given by the triangles of the face.
+    pub(crate) fn place(&self, triangles: &[[HalfId; 3]], point: DVec3) -> Place {
+        let mut best = Place {
+            corners: triangles[0],
+            parts: [1.0, 0.0, 0.0],
+        };
+        let mut best_score = f64::NEG_INFINITY;
+        for &corners in triangles {
+            let [a, b, c] = corners.map(|h| self.point(self.start(h)));
+            let normal = (b - a).cross(c - a);
+            let area = normal.length_squared();
+            if area == 0.0 {
+                continue;
+            }
+            let part = |p: DVec3, q: DVec3| (p - point).cross(q - point).dot(normal) / area;
+            let parts = [part(b, c), part(c, a), part(a, b)];
+            let score = parts.into_iter().fold(f64::INFINITY, f64::min);
+            if score > best_score {
+                best_score = score;
+                best = Place { corners, parts };
+            }
+        }
+        let parts = best.parts.map(|part| part.max(0.0));
+        let sum: f64 = parts.iter().sum();
+        best.parts = parts.map(|part| part / sum);
+        best
     }
 }

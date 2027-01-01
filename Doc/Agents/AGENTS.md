@@ -7,6 +7,7 @@ Read as needed:
 - [../requirements.md](../requirements.md): what ClAI must do
 - [../architecture.md](../architecture.md): crates and design decisions. Read it before adding features.
 - [native-dependencies.md](native-dependencies.md): C and C++ libraries, version constraints and CI. Read it before touching dependencies or build files.
+- [../../tools/benchmark/README.md](../../tools/benchmark/README.md): what it costs agents to build models with ClAI, compared with Blender MCP. Read it at the end of a milestone.
 
 ## Working rules
 
@@ -14,6 +15,7 @@ Read as needed:
 - The maintainer keeps the milestones and tasks in `PLAN.md` in the project root. The file is git-ignored on purpose, so it may be missing in your copy. Never commit it.
 - **If `PLAN.md` exists, tick each finished task (`[x]`) before starting the next one.** Tick only when the task is implemented and its tests pass.
 - Stop after each milestone, give the user short test instructions and wait for their go-ahead.
+- At the end of a milestone, run the agent benchmark and compare the results with those of the milestone before. It costs real money, so ask for the go-ahead first.
 - Update `README.md`, `Doc/` and the skill in `skills/clai/` together with the code. Script functions are documented only through the API registry, never by hand.
 
 ## Git
@@ -40,3 +42,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Before each push, format, clippy and tests must pass locally.
+
+If the tests of `clai-render` hang on Windows, run them with `cargo test -p clai-render -- --test-threads=1`. The Vulkan driver of NVIDIA can block forever when a thread ends while another one opens an adapter, and every test is a thread.

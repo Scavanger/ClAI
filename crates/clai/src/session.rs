@@ -104,6 +104,8 @@ impl Session {
             Views::Several(names) => names,
         };
         let views: Result<Vec<_>, _> = names.iter().map(|name| name.parse()).collect();
+        let section = args.section.as_deref().map(str::parse).transpose();
+        let section = section.map_err(|error: clai_render::UnknownSection| error.to_string())?;
         let scene = self.history.scene();
         let focus = match args.focus.as_deref() {
             Some(focus) => targets(scene, focus)?,
@@ -126,6 +128,7 @@ impl Session {
             },
             objects,
             focus,
+            section,
             size: args.size,
         };
         let renderer = match self.renderer.take() {
@@ -218,11 +221,12 @@ impl Session {
             true => "none".to_owned(),
             false => checkpoints.join(", "),
         };
-        let has_window = self.preview.as_ref().is_some_and(Preview::is_open);
-        let window = if has_window {
-            "\npreview window: open"
-        } else {
-            ""
+        let window = match &self.preview {
+            Some(preview) if preview.is_open() => "\npreview window: open".to_owned(),
+            Some(preview) => preview.failure().map_or(String::new(), |error| {
+                format!("\npreview window: closed after an error: {error}")
+            }),
+            None => String::new(),
         };
         let objects = self.history.scene().len();
         let directory = self.files().map(FileAccess::base).unwrap_or_default();

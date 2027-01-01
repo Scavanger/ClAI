@@ -1,6 +1,6 @@
 //! Turns Luau values into checked arguments.
 
-use crate::call::{Arg, Args, Fail};
+use crate::call::{Arg, Args, Fail, Placed};
 use crate::host::{ObjectHandle, SelectionHandle};
 use crate::registry::{Default, Func, Kind, Param, hint, suggest};
 use clai_mesh::glam::{DVec2, DVec3};
@@ -172,6 +172,7 @@ fn default_arg(kind: Kind, default: Default) -> Arg {
         (Default::Num(n), _) => Arg::Num(n),
         (Default::Bool(b), _) => Arg::Bool(b),
         (Default::Text(text), _) => Arg::Text(text.to_owned()),
+        (Default::Zero2, _) => Arg::Vec2(DVec2::ZERO),
         (Default::Zero3 | Default::Required | Default::Absent, _) => Arg::Vec3(DVec3::ZERO),
     }
 }
@@ -214,7 +215,9 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
         }
         Kind::Object => return object(value, scene).map(Arg::Object),
         Kind::Objects => {
-            let table = value.as_table().ok_or(Problem::Type)?;
+            let Some(table) = value.as_table() else {
+                return object(value, scene).map(|id| Arg::Objects(vec![id]));
+            };
             let objects = items(table).map(|item| object(&item, scene));
             return objects.collect::<Result<_, _>>().map(Arg::Objects);
         }
@@ -237,6 +240,35 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
             });
             return faces.collect::<Result<_, _>>().map(Arg::Corners);
         }
+        Kind::Flat => flat(value).map(Arg::Vec2),
+        Kind::FlatSize => single(value)
+            .map(DVec2::splat)
+            .or_else(|| flat(value))
+            .map(Arg::Vec2),
+        Kind::Outline => return outline(value, scene).map(Arg::Outline),
+        Kind::Outlines => {
+            let table = value.as_table().ok_or(Problem::Type)?;
+            // One outline alone starts with a point
+            if table
+                .raw_get(1)
+                .is_ok_and(|first: Value| flat(&first).is_some())
+            {
+                return outline(value, scene).map(|line| Arg::Outlines(vec![line]));
+            }
+            let outlines = items(table).enumerate().map(|(i, item)| {
+                outline(&item, scene)
+                    .map_err(|problem| in_item(i, problem, "a list of {x, y}", &item, scene))
+            });
+            return outlines.collect::<Result<_, _>>().map(Arg::Outlines);
+        }
+        Kind::Sections => {
+            let table = value.as_table().ok_or(Problem::Type)?;
+            let sections = items(table).enumerate().map(|(i, item)| {
+                let expected = "{outline, at = {x, y, z}}";
+                section(&item, scene).map_err(|problem| in_item(i, problem, expected, &item, scene))
+            });
+            return sections.collect::<Result<_, _>>().map(Arg::Sections);
+        }
         Kind::Range => list(value, |v| number(v).filter(|n| !n.is_nan()))
             .map(|range| Arg::Vec2(DVec2::from_array(range))),
         Kind::Nums => match value.as_table() {
@@ -249,6 +281,58 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
         Kind::Function => value.as_function().cloned().map(Arg::Function),
     };
     arg.ok_or(Problem::Type)
+}
+
+/// The points of a flat line.
+fn outline(value: &Value, scene: &Scene) -> Result<Vec<DVec2>, Problem> {
+    let table = value.as_table().ok_or(Problem::Type)?;
+    let point = |(i, item): (usize, Value)| {
+        flat(&item).ok_or_else(|| wrong_item(i, "{x, y}", &item, scene))
+    };
+    items(table).enumerate().map(point).collect()
+}
+
+/// `{outline, at = {x, y, z}, rot = {x, y, z}}`.
+fn section(value: &Value, scene: &Scene) -> Result<Placed, Problem> {
+    let table = value.as_table().ok_or(Problem::Type)?;
+    let first: Value = table.raw_get(1).unwrap_or(Value::Nil);
+    if table.raw_len() != 1 {
+        return Err(Problem::Type);
+    }
+    let mut placed = Placed {
+        outline: outline(&first, scene)?,
+        at: DVec3::ZERO,
+        rot: DVec3::ZERO,
+    };
+    for pair in table.pairs::<Value, Value>() {
+        let (Value::String(name), value) = pair.map_err(|_| Problem::Type)? else {
+            continue;
+        };
+        let name = name.to_string_lossy();
+        let target = match name.as_str() {
+            "at" => &mut placed.at,
+            "rot" => &mut placed.rot,
+            _ => {
+                let hint = hint(&name, ["at", "rot"]);
+                return Err(Problem::Other(format!("unknown option '{name}'{hint}")));
+            }
+        };
+        *target = vector(&value).ok_or_else(|| {
+            Problem::Other(format!(
+                "'{name}' must be {{x, y, z}}, got {}",
+                describe(&value, scene)
+            ))
+        })?;
+    }
+    Ok(placed)
+}
+
+/// Says in which entry of a list a problem is.
+fn in_item(index: usize, problem: Problem, expected: &str, item: &Value, scene: &Scene) -> Problem {
+    match problem {
+        Problem::Type => wrong_item(index, expected, item, scene),
+        Problem::Other(problem) => Problem::Other(format!("entry {}: {problem}", index + 1)),
+    }
 }
 
 fn wrong_item(index: usize, expected: &str, item: &Value, scene: &Scene) -> Problem {
@@ -326,6 +410,12 @@ fn vector(value: &Value) -> Option<DVec3> {
         }
         _ => list(value, finite).map(DVec3::from_array),
     }
+}
+
+/// `{x, y}`, also with a third value of zero.
+fn flat(value: &Value) -> Option<DVec2> {
+    let point = || vector(value).filter(|v| v.z == 0.0).map(|v| v.truncate());
+    list(value, finite).map(DVec2::from_array).or_else(point)
 }
 
 fn list<T, const N: usize>(value: &Value, read: impl Fn(&Value) -> Option<T>) -> Option<[T; N]> {

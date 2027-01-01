@@ -6,6 +6,7 @@ use crate::image::Image;
 use crate::model::{Grid, Model};
 use crate::overlay::{self, Area};
 use crate::painter::{Drawing, Eye, Painter};
+use crate::section::Plane;
 use crate::theme::LIGHT;
 use crate::{Mode, RenderError, Shot};
 use clai_mesh::glam::DVec2;
@@ -98,7 +99,7 @@ impl Renderer {
             height: layout.rows * layout.height,
             pixels,
         };
-        annotate(&mut image, &tiles, &layout, grid.as_ref());
+        annotate(&mut image, &tiles, &layout, grid.as_ref(), model.section);
         if layout.area(&tiles[0]).has_labels() {
             overlay::legend(&mut image, &model.legend, LIGHT.background);
         }
@@ -156,14 +157,24 @@ impl Renderer {
 }
 
 /// Labels the views.
-fn annotate(image: &mut Image, tiles: &[Tile], layout: &Layout, grid: Option<&Grid>) {
+fn annotate(
+    image: &mut Image,
+    tiles: &[Tile],
+    layout: &Layout,
+    grid: Option<&Grid>,
+    section: Option<Plane>,
+) {
     overlay::borders(image, tiles.iter().map(|tile| layout.area(tile)));
     for tile in tiles {
         let area = layout.area(tile);
         if !area.has_labels() {
             continue;
         }
-        overlay::name(image, area, &tile.view.to_string());
+        let name = match section {
+            Some(plane) => format!("{} cut at {plane}", tile.view),
+            None => tile.view.to_string(),
+        };
+        overlay::name(image, area, &name);
         overlay::axes(image, area, tile.view.axes());
         if !tile.view.has_perspective() {
             overlay::scale(image, area, tile.camera.pixel(layout.height));

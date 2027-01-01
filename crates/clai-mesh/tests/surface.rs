@@ -1,7 +1,9 @@
 //! Tests of triangulation and normals.
 
 use clai_mesh::glam::{DVec3, dvec3};
-use clai_mesh::{Bevel, Domain, Element, FaceId, Mesh, Polygons, attr, primitives};
+use clai_mesh::{
+    Bevel, Direction, Domain, Element, FaceId, Look, Mesh, Polygons, Selection, attr, primitives,
+};
 use proptest::prelude::*;
 use std::f64::consts::TAU;
 
@@ -134,6 +136,80 @@ fn large_faces_look_flat_next_to_a_bevel() {
         let normal = mesh.face_normal(mesh.face(h).unwrap());
         assert!(normals[h.index()].dot(normal) > 0.9999);
     }
+}
+
+#[test]
+fn flat_sides_count_as_one_face() {
+    // The faces of each side are as narrow as the bevel
+    let mut mesh = primitives::cuboid(DVec3::ONE, [20, 20, 20]).unwrap();
+    let sharp = mesh.edges().filter(|&e| mesh.is_sharp(e, 30.0));
+    let edges = Selection::of_edges(&mesh, sharp.collect::<Vec<_>>());
+    let shape = Bevel {
+        width: 0.02,
+        segments: 2,
+        profile: 0.5,
+    };
+    mesh.bevel(&edges, shape).unwrap();
+    let normals = mesh.corner_normals();
+    for f in mesh
+        .faces()
+        .filter(|&f| !mesh.face_tags(f).any(|tag| tag == "bevel"))
+    {
+        for h in mesh.face_halves(f) {
+            assert!(normals[h.index()].dot(mesh.face_normal(f)) > 0.9999);
+        }
+    }
+}
+
+#[test]
+fn edges_look_as_they_were_set() {
+    let hard = |mesh: &Mesh| mesh.edges().filter(|&e| mesh.looks_hard(e)).count();
+    let mut mesh = primitives::cylinder(1.0, 1.0, 8, 1, true).unwrap();
+    assert_eq!(hard(&mesh), 24);
+    mesh.set_smooth_angle(50.0).unwrap();
+    assert_eq!(hard(&mesh), 16);
+    // New faces look like those they come from
+    let top = mesh.select(Element::Face, &"top".parse().unwrap());
+    mesh.inset(&top, 0.1, 0.0, false).unwrap();
+    mesh.extrude(&top, 0.3, Direction::Normals).unwrap();
+    assert_eq!(hard(&mesh), 32);
+
+    let outline = mesh.outline(&top).unwrap();
+    mesh.set_look(&outline, Look::Smooth).unwrap();
+    assert_eq!(hard(&mesh), 24);
+    let normals = mesh.corner_normals();
+    let f = mesh
+        .faces()
+        .find(|&f| mesh.face_tags(f).any(|tag| tag == "top"));
+    let h = mesh.face_halves(f.unwrap()).next().unwrap();
+    assert!(normals[h.index()].distance(DVec3::Y) > 0.01);
+    mesh.set_look(&outline, Look::Auto).unwrap();
+    assert_eq!(mesh.corner_normals()[h.index()], DVec3::Y);
+
+    mesh.set_smooth_angle(180.0).unwrap();
+    assert_eq!(hard(&mesh), 0);
+    mesh.set_look(&top, Look::Hard).unwrap();
+    assert_eq!(hard(&mesh), 8);
+    // A flat look still does not show edges within a plane
+    mesh.set_look(&top, Look::Auto).unwrap();
+    mesh.set_smooth_angle(0.0).unwrap();
+    assert_eq!(hard(&mesh), 48);
+
+    // Stored normals from a file are replaced
+    let normals = mesh.attrs_mut(Domain::Corner);
+    normals
+        .ensure::<DVec3>(attr::NORMAL)
+        .unwrap()
+        .fill(DVec3::X);
+    mesh.set_look(&top, Look::Hard).unwrap();
+    assert_eq!(mesh.corner_normals()[h.index()], DVec3::Y);
+    assert!(mesh.corner_normals().contains(&DVec3::X));
+    mesh.set_smooth_angle(30.0).unwrap();
+    assert!(!mesh.corner_normals().contains(&DVec3::X));
+
+    assert!(mesh.set_smooth_angle(-1.0).is_err());
+    let verts = mesh.select_all(Element::Vert);
+    assert!(mesh.set_look(&verts, Look::Hard).is_err());
 }
 
 #[test]

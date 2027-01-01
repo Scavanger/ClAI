@@ -1,11 +1,18 @@
 //! The script functions, grouped by topic.
 
+pub mod boolean;
+pub mod cleanup;
+pub mod curves;
+pub mod deform;
 pub mod edit;
 pub mod files;
+pub mod modify;
 pub mod object;
+pub mod parts;
 pub mod scene;
 pub mod selection;
 pub mod shapes;
+pub mod smooth;
 
 use crate::call::Ret;
 use clai_mesh::Bounds;

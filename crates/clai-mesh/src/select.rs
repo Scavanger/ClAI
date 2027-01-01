@@ -203,6 +203,12 @@ impl Mesh {
         Ok(verts.ids.into_iter().map(VertId).collect())
     }
 
+    /// The faces of the selection, or the faces that are completely selected.
+    pub fn faces_of(&self, selection: &Selection) -> Result<Vec<FaceId>, SelectionError> {
+        let faces = self.convert(selection, Element::Face)?;
+        Ok(self.existing(&faces).map(|id| FaceId(id as u32)).collect())
+    }
+
     /// Selects other elements that belong to the selected ones: the edges and vertices of
     /// selected faces, or the edges and faces whose vertices are all selected.
     pub fn convert(

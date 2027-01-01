@@ -1,17 +1,22 @@
 //! Half-edge mesh kernel: attributes, tags, selections, operations and analysis.
 
+mod append;
 pub mod attr;
 mod build;
+mod curve;
 mod edit;
 mod filter;
 mod geometry;
 mod id;
 mod mesh;
 mod normals;
+pub mod outline;
 mod parts;
 mod placed;
 pub mod primitives;
 mod select;
+mod surface;
+pub mod sweep;
 mod tags;
 mod triangulate;
 mod validate;
@@ -19,17 +24,19 @@ mod walk;
 
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
+pub use curve::{Curve, Follow};
 pub use edit::{
-    Bevel, Bevelled, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS, Motion, Path,
-    PlaneCut, Raised,
+    Bevel, Bevelled, Boolean, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS,
+    MAX_SUBDIVISIONS, Motion, Path, PlaneCut, Raised, Shell,
 };
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};
-pub use normals::SMOOTH_ANGLE;
+pub use normals::{Look, SMOOTH_ANGLE};
 pub use parts::{Parts, PartsError};
 pub use select::{Element, Measurement, Selection, SelectionError};
+pub use surface::{CurvedSurface, Surface, SurfaceKind};
 pub use tags::{QueryError, TagError, TagQuery, matches_pattern, to_tag_name};
 
 /// Vector types used in the public functions of this crate.

@@ -1,0 +1,27 @@
+# The large task: a model with many parts, rebuilt from an image
+reference = "Doc/images/scifi-box.png"
+budget = 4.0
+
+prompt = """
+Build the sci-fi supply box shown in reference.png (in your working directory, full path: {W}/reference.png) as a 3D model. Use only the connected modelling tools.
+
+Requirements:
+- Outer size about 1.2 m wide, 0.8 m deep, 0.75 m high.
+- A lower half and a lid, separated by a visible seam with a slightly smaller core in between. All outer corners and edges are strongly rounded.
+- Raised corner guards on both halves.
+- Front and back: a sunken panel with 5 horizontal vent slots in its left half. On the front, right of the vents, a display with 4 lines of text (thin raised bars) and 3 round buttons below it.
+- Left and right: a deep pocket with a round carry bar.
+- Lid: a sunken field with 4 + 4 ribs and a round stepped hatch between them.
+- Two latches with levers across the seam, and a light bar on the front of the lid between them.
+- 12 hexagonal bolts in the guards (3 at each corner, on the front and back), and 4 round feet.
+- Visible hard edges have a small bevel.
+- Everything is real geometry. No materials or textures. Objects have meaningful names; the parts of the lid are children of the lid, all others are children of the lower half.
+
+The scene contains no model at the start. If there is a camera or a light, leave it alone and do not export it.
+Check the result visually and correct mistakes until it matches the reference. Then export it to {W}/result.glb and answer with one sentence. Nobody is there to answer questions.
+"""
+
+# Only whether there is a model of about the right size. Look at the images for the rest.
+[expected]
+size = [1200, 750, 800]
+tolerance = 60

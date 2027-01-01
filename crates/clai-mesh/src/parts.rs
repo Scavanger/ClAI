@@ -4,6 +4,8 @@ use crate::attr::{Domain, Values};
 use crate::build::{BuildError, Polygons, Repairs};
 use crate::id::{EdgeId, FaceId, HalfId, NONE};
 use crate::mesh::Mesh;
+use crate::select::Selection;
+use crate::surface::CurvedSurface;
 use crate::tags::TagSets;
 use glam::DVec3;
 
@@ -26,6 +28,8 @@ pub struct Parts {
     pub edge_tags: Vec<u32>,
     pub face_tags: Vec<u32>,
     pub layers: Vec<(Domain, String, Values)>,
+    /// Round surfaces and the faces that stand for them, in ascending order.
+    pub surfaces: Vec<(CurvedSurface, Vec<u32>)>,
 }
 
 /// The parts do not fit together.
@@ -77,6 +81,14 @@ impl Mesh {
                 layers.push((domain, name.to_owned(), values.gathered(sources)));
             }
         }
+        let mut surfaces: Vec<(CurvedSurface, Vec<u32>)> =
+            self.surfaces.iter().map(|&s| (s, Vec::new())).collect();
+        for (new, &old) in faces.iter().enumerate() {
+            if let Some((_, list)) = surfaces.get_mut(self.face_surfaces[old as usize] as usize) {
+                list.push(new as u32);
+            }
+        }
+        surfaces.retain(|(_, list)| !list.is_empty());
         Parts {
             points: verts.iter().map(|&v| self.points[v as usize]).collect(),
             sizes: faces.iter().map(|f| halves(f).count() as u32).collect(),
@@ -90,6 +102,7 @@ impl Mesh {
             edge_tags: pick(&self.edge_tags, &edges),
             face_tags: pick(&self.face_tags, &faces),
             layers,
+            surfaces,
         }
     }
 
@@ -157,6 +170,14 @@ impl Mesh {
             let layers = mesh.attrs_mut(domain);
             let added = layers.insert(&name, |len| values.scattered(targets, len));
             ensure(added, "two layers have the same name")?;
+        }
+        for (surface, list) in parts.surfaces {
+            let is_known = list.iter().all(|&f| (f as usize) < faces.len());
+            ensure(surface.is_valid() && is_known, "wrong surfaces")?;
+            let list = list.iter().map(|&f| FaceId(faces[f as usize]));
+            let list = Selection::of_faces(&mesh, list);
+            mesh.set_surface(&list, surface)
+                .map_err(|_| PartsError::Damaged("wrong surfaces"))?;
         }
         Ok(mesh)
     }

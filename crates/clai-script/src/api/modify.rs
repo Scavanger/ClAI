@@ -1,0 +1,413 @@
+//! Functions that mirror, repeat or thicken whole objects.
+
+use crate::call::{Call, Fail, Ret, Selected};
+use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
+use clai_mesh::glam::{DAffine3, DQuat, DVec3};
+use clai_mesh::{Curve, Follow};
+use clai_scene::{NodeId, Scene, Transform};
+
+pub const TOPIC: Topic = Topic {
+    name: "modify",
+    doc: "Mirror, repeat or thicken whole objects. Positions and axes are relative to the parent, \
+          as in object:move.",
+    is_special: true,
+    funcs: FUNCS,
+};
+
+/// More would be a mistake in the script.
+const MAX_COPIES: u32 = 1000;
+
+const COUNT: Param = Param::required("count", Kind::Int, "number of objects, this one included");
+
+const WELD: Param = Param::with(
+    "weld",
+    Kind::Num,
+    Default::Num(0.0001),
+    "largest distance between vertices that become one where the parts of a mesh meet",
+);
+
+const JOIN: &[Param] = &[
+    Param::with(
+        "join",
+        Kind::Bool,
+        Default::Bool(false),
+        "make one mesh and return this object instead of a list, without copies of what is below it",
+    ),
+    WELD,
+];
+
+const FUNCS: &[Func] = &[
+    Func {
+        on: On::Object,
+        name: "mirror",
+        params: &[Param::required(
+            "side",
+            Kind::Choice(&["x", "y", "z", "-x", "-y", "-z"]),
+            "direction from the mirror plane to the side that is copied, \"x\" makes the left side \
+             like the right one",
+        )],
+        options: Options {
+            list: None,
+            groups: &[&[
+                Param::with(
+                    "at",
+                    Kind::Num,
+                    Default::Num(0.0),
+                    "position of the plane on this axis",
+                ),
+                WELD,
+                Param::optional(
+                    "name",
+                    Kind::Text,
+                    "leave the object as it is and create a mirrored copy of it and everything \
+                     below it with this name",
+                ),
+            ]],
+        },
+        returns: "object",
+        doc: "Makes the object symmetric: one side replaces the other one, and both are joined at \
+              the plane. An object that is on one side only gets its other half. With a name, it \
+              creates a separate object for the other side instead.",
+        example: r#"local hull = box("hull", {0.5, 0.4, 2, at = {0.25, 0, 0}})
+hull:faces("right"):inset(0.1):extrude(-0.05)
+hull:mirror("x")
+cylinder("wheel", {r = 0.2, h = 0.1, at = {0.6, -0.2, 0.7}, rot = {0, 0, 90}}):mirror("x", {name = "wheel2"})"#,
+        run: mirror,
+    },
+    Func {
+        on: On::Object,
+        name: "array",
+        params: &[
+            COUNT,
+            Param::required("step", Kind::Vec3, "distance from each object to the next"),
+        ],
+        options: Options {
+            list: None,
+            groups: &[JOIN],
+        },
+        returns: "list of objects",
+        doc: "Repeats the object in a straight line. Copies get the next free numbers as names, \
+              and the list starts with the object itself.",
+        example: r#"local wall = box("wall", {2, 1, 0.1})
+wall:subtract(box("slot1", {0.1, 0.6, 1, at = {-0.8, 0, 0}}):array(9, {0.2, 0, 0}))
+box("stair", {1, 0.2, 0.3, at = {3, 0.1, 0}}):array(8, {0, 0.2, -0.3})"#,
+        run: |call| {
+            let step: DVec3 = call.args.get("step")?;
+            if step == DVec3::ZERO {
+                return Err(Fail::new("'step' must not be zero"));
+            }
+            let count = count(call)?;
+            repeat(call, |first| {
+                let place = |i: u32| Transform {
+                    translation: first.translation + step * f64::from(i),
+                    ..first
+                };
+                (0..count).map(place).collect()
+            })
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "array_around",
+        params: &[COUNT],
+        options: Options {
+            list: None,
+            groups: &[
+                &[
+                    Param::with(
+                        "axis",
+                        Kind::Choice(&["x", "y", "z"]),
+                        Default::Text("y"),
+                        "direction of the axis",
+                    ),
+                    Param::with("around", Kind::Vec3, Default::Zero3, "point on the axis"),
+                    Param::with(
+                        "angle",
+                        Kind::Num,
+                        Default::Num(360.0),
+                        "degrees from the first to the last object, a full circle has equal gaps \
+                         everywhere",
+                    ),
+                    Param::with(
+                        "rise",
+                        Kind::Num,
+                        Default::Num(0.0),
+                        "distance along the axis from each object to the next, for spirals",
+                    ),
+                ],
+                JOIN,
+            ],
+        },
+        returns: "list of objects",
+        doc: "Repeats the object in a circle around an axis, for bolts, spokes and teeth. Names and \
+              list are like those of array.",
+        example: r#"local hub = cylinder("hub", {r = 0.2, h = 0.05})
+hub:subtract(cylinder("hole1", {r = 0.02, h = 1, at = {0.15, 0, 0}}):array_around(6))
+box("step1", {1, 0.05, 0.3, at = {1.5, 0, 0}}):array_around(12, {angle = 270, rise = 0.18})"#,
+        run: |call| {
+            let count = count(call)?;
+            let axis = axis(&call.args.get::<String>("axis")?);
+            let around: DVec3 = call.args.get("around")?;
+            let (angle, rise): (f64, f64) = (call.args.get("angle")?, call.args.get("rise")?);
+            if angle == 0.0 {
+                return Err(Fail::new("'angle' must not be zero"));
+            }
+            let gaps = match angle.abs() < 360.0 {
+                true => (count - 1).max(1),
+                false => count,
+            };
+            repeat(call, |first| {
+                let place = |i: u32| {
+                    let part = f64::from(i) / f64::from(gaps);
+                    let turn = DQuat::from_axis_angle(axis, (angle * part).to_radians());
+                    let arm = first.translation - around;
+                    Transform {
+                        translation: around + turn * arm + axis * (rise * f64::from(i)),
+                        rotation: (turn * first.rotation).normalize(),
+                        ..first
+                    }
+                };
+                // Without a turn, the first one keeps its exact values
+                std::iter::once(first)
+                    .chain((1..count).map(place))
+                    .collect()
+            })
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "array_along",
+        params: &[Param::required(
+            "points",
+            Kind::Points,
+            "path for the position of the objects",
+        )],
+        options: Options {
+            list: None,
+            groups: &[
+                &[
+                    Param::optional("count", Kind::Int, "number of objects, this one included"),
+                    Param::optional(
+                        "distance",
+                        Kind::Num,
+                        "use as many objects as fit at about this distance instead",
+                    ),
+                    Param::with(
+                        "smooth",
+                        Kind::Bool,
+                        Default::Bool(false),
+                        "a smooth curve through the points instead of straight lines",
+                    ),
+                    Param::with(
+                        "closed",
+                        Kind::Bool,
+                        Default::Bool(false),
+                        "whether the path returns to its first point",
+                    ),
+                    Param::with(
+                        "turn",
+                        Kind::Choice(&["path", "upright", "none"]),
+                        Default::Text("path"),
+                        "whether +Z of the objects follows the path, only to the sides, or not at \
+                         all",
+                    ),
+                ],
+                JOIN,
+            ],
+        },
+        returns: "list of objects",
+        doc: "Places the object and its copies at equal distances along a path, for fences, rivets \
+              and chains. The object itself moves to the first point. Names and list are like \
+              those of array.",
+        example: r#"local path = {{0, 0, 0}, {2, 0, 1}, {4, 0, 0}, {5, 0, -3}}
+box("post1", {0.1, 1, 0.1, anchor = "bottom"}):array_along(path, {distance = 0.8, smooth = true})
+local frame = {{0, 1, 0}, {1, 1, 0}, {1, 2, 0}, {0, 2, 0}}
+sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})"#,
+        run: array_along,
+    },
+    Func {
+        on: On::Object,
+        name: "solidify",
+        params: &[Param::required(
+            "thickness",
+            Kind::Num,
+            "distance between both surfaces in scene units",
+        )],
+        options: Options {
+            list: None,
+            groups: &[&[Param::with(
+                "side",
+                Kind::Choice(&["inside", "outside", "center"]),
+                Default::Text("inside"),
+                "where the material is added, inside keeps the outer size",
+            )]],
+        },
+        returns: "inside, rim",
+        doc: "Gives an open surface a thickness, for cups, pipes, sheets and housings. Returns the \
+              new faces on the inside and around the openings, which have the tags inside and rim. \
+              Bevel afterwards.",
+        example: r#"local cup = cylinder("cup", {r = 0.04, h = 0.1, seg = 32})
+cup:faces("top"):delete()
+local inside, rim = cup:solidify(0.004)
+rim:outline():bevel(0.001, {seg = 2})"#,
+        run: solidify,
+    },
+];
+
+fn axis(name: &str) -> DVec3 {
+    match name.trim_start_matches('-') {
+        "x" => DVec3::X,
+        "z" => DVec3::Z,
+        _ => DVec3::Y,
+    }
+}
+
+fn mirror(call: &mut Call) -> Result<Ret, Fail> {
+    let object = call.object()?;
+    let side: String = call.args.get("side")?;
+    let (at, weld): (f64, f64) = (call.args.get("at")?, call.args.get("weld")?);
+    let axis = axis(&side);
+    let scene = &mut call.state.scene;
+    let transform = scene.node(object)?.transform();
+    if let Some(name) = call.args.opt::<String>("name")? {
+        let image = DAffine3::from_translation(axis * (2.0 * at))
+            * DAffine3::from_scale(DVec3::ONE - 2.0 * axis);
+        let image = Transform::from_affine(&(image * transform.to_affine()))
+            .ok_or_else(|| Fail::new("internal error: a mirrored object is skewed"))?;
+        let copy = scene.duplicate(object, &name)?;
+        scene.set_transform(copy, image)?;
+        return Ok(Ret::Object(copy));
+    }
+    let normal = if side.starts_with('-') { -axis } else { axis };
+    let mesh = scene.mesh_mut(object)?;
+    mesh.edit_in(&transform.to_affine(), |mesh| {
+        mesh.mirror(axis * at, normal, weld)
+    })?;
+    Ok(Ret::Object(object))
+}
+
+fn array_along(call: &mut Call) -> Result<Ret, Fail> {
+    let points: Vec<DVec3> = call.args.get("points")?;
+    let curve = Curve::new(&points, call.args.get("closed")?, call.args.get("smooth")?)?;
+    let count = match (call.args.opt("count")?, call.args.opt::<f64>("distance")?) {
+        (Some(count), None) => count,
+        (None, Some(distance)) if distance > 0.0 => curve.count_for(distance),
+        (None, Some(_)) => return Err(Fail::new("'distance' must be larger than zero")),
+        _ => return Err(Fail::new("give either 'count' or 'distance'")),
+    };
+    check_count(count)?;
+    let follow = match call.args.get::<String>("turn")?.as_str() {
+        "upright" => Follow::Upright,
+        "none" => Follow::Never,
+        _ => Follow::Path,
+    };
+    repeat(call, |first| {
+        let places = curve.spread(count, follow).into_iter();
+        let place = |(point, turn): (DVec3, DQuat)| Transform {
+            translation: point,
+            rotation: (turn * first.rotation).normalize(),
+            ..first
+        };
+        places.map(place).collect()
+    })
+}
+
+fn solidify(call: &mut Call) -> Result<Ret, Fail> {
+    let object = call.object()?;
+    let thickness = call.args.get("thickness")?;
+    let outward = match call.args.get::<String>("side")?.as_str() {
+        "outside" => 1.0,
+        "center" => 0.5,
+        _ => 0.0,
+    };
+    let world = call.state.scene.world(object)?;
+    let mesh = call.state.scene.mesh_mut(object)?;
+    let was_closed = mesh.is_closed();
+    let shell = mesh.edit_in(&world, |mesh| mesh.solidify(thickness, outward))?;
+    if was_closed {
+        let name = call.state.scene.node(object)?.name();
+        let warning = format!(
+            "solidify: '{name}' has no opening, so its inside cannot be seen. Delete faces first if \
+             there should be one"
+        );
+        call.state.warnings.push(warning);
+    }
+    let parts = [shell.inside, shell.rim];
+    let parts = parts.map(|selection| Ret::Selection(Selected { object, selection }));
+    Ok(Ret::Several(parts.into()))
+}
+
+fn count(call: &Call) -> Result<u32, Fail> {
+    let count = call.args.get("count")?;
+    check_count(count)?;
+    Ok(count)
+}
+
+fn check_count(count: u32) -> Result<(), Fail> {
+    match (1..=MAX_COPIES).contains(&count) {
+        true => Ok(()),
+        false => Err(Fail(format!(
+            "the number of objects must be from 1 to {MAX_COPIES}, got {count}"
+        ))),
+    }
+}
+
+/// Puts the object in the first place and copies in the others, as objects or in its mesh.
+fn repeat(call: &mut Call, places: impl FnOnce(Transform) -> Vec<Transform>) -> Result<Ret, Fail> {
+    let object = call.object()?;
+    let (join, weld): (bool, f64) = (call.args.get("join")?, call.args.get("weld")?);
+    let scene = &mut call.state.scene;
+    let places = places(scene.node(object)?.transform());
+    let [first, others @ ..] = &places[..] else {
+        return Err(Fail::new("internal error: no places"));
+    };
+    scene.set_transform(object, *first)?;
+    if join {
+        let first = first.to_affine();
+        let back = first.inverse();
+        let others: Vec<DAffine3> = others.iter().map(|t| t.to_affine() * back).collect();
+        let mesh = scene.mesh_mut(object)?;
+        mesh.edit_in(&first, |mesh| mesh.repeat(&others, weld))?;
+        return Ok(Ret::Object(object));
+    }
+    let mut objects = vec![object];
+    let mut names = Names::new(scene, object)?;
+    for place in others {
+        let copy = scene.duplicate(object, &names.next(scene))?;
+        scene.set_transform(copy, *place)?;
+        objects.push(copy);
+    }
+    Ok(Ret::objects(objects))
+}
+
+/// Names for copies: bolt2 and bolt3 for both bolt and bolt1.
+struct Names {
+    base: String,
+    number: u64,
+}
+
+impl Names {
+    fn new(scene: &Scene, object: NodeId) -> Result<Self, Fail> {
+        let name = scene.node(object)?.name();
+        let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        // Too many digits for a number are a part of the name
+        let (base, number) = match name[base.len()..].parse() {
+            Ok(number) if number < u64::MAX / 2 => (base, number),
+            _ => (name, 1),
+        };
+        Ok(Self {
+            base: base.to_owned(),
+            number,
+        })
+    }
+
+    fn next(&mut self, scene: &Scene) -> String {
+        loop {
+            self.number += 1;
+            let name = format!("{}{}", self.base, self.number);
+            if scene.find(&name).is_none() {
+                return name;
+            }
+        }
+    }
+}

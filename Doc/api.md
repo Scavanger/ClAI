@@ -24,7 +24,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
   crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
-  bridge or bevel. Selections stay valid, so steps can be chained:
+  bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
@@ -255,7 +255,7 @@ Creates an object without a mesh that other objects move with. The objects keep 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `name` | text | required | unique name of the object |
-| `objects` | list of objects |  | objects to put into the group |
+| `objects` | object or list of objects |  | objects to put into the group |
 | `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
 | `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
 | `parent` | object or its name |  | object this one moves with |
@@ -412,7 +412,7 @@ box("crate", 1):scale({2, 1, 1}):scale(0.5)
 object:position([value]) -> object or vector
 ```
 
-Sets the position relative to the parent, or returns it if no value is given.
+Sets or returns the position relative to the parent.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -429,7 +429,7 @@ print(crate:position())
 object:rotation([degrees]) -> object or vector
 ```
 
-Sets the rotation relative to the parent, or returns it if no value is given.
+Sets or returns the rotation relative to the parent.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -446,7 +446,7 @@ print(crate:rotation().y)
 object:parent([object]) -> object
 ```
 
-Sets the parent without moving the object, or returns the parent or nil if no value is given.
+Sets the parent without moving the object, or returns it. Without a parent it returns nil.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -511,18 +511,6 @@ Deletes the object and everything below it.
 
 ```lua
 box("helper", 1):delete()
-```
-
-### apply
-
-```
-object:apply() -> object
-```
-
-Moves rotation and scale into the mesh, so that the object has none. Nothing changes its place.
-
-```lua
-box("crate", 1):scale({2, 1, 1}):apply()
 ```
 
 ### flip
@@ -809,7 +797,7 @@ ball:faces():where(function(f) return f.center.x > f.center.y end):tag("half")
 selection:each() -> list of selections
 ```
 
-Splits the selection into one selection per element, for loops.
+Splits the selection into one for each element, for loops.
 
 ```lua
 for i, face in box("crate", 1):faces("side"):each() do
@@ -978,27 +966,6 @@ local cap, walls = crate:faces("top"):extrude(0.2)
 walls:tag("rim")
 ```
 
-### extrude_along
-
-```
-selection:extrude_along(points, {twist=0, scale=1}) -> selection, walls
-```
-
-Extrudes faces along a line, for handles, pipes and horns. The faces turn with the line. Returns the faces at the end and the walls.
-
-| Name | Value | Default | Meaning |
-|---|---|---|---|
-| `points` | list of {x, y, z} | required | scene coordinates that the centre of the faces moves through |
-| `twist` | number | `0` | turn from the start to the end in degrees |
-| `scale` | number | `1` | size at the end compared with the start |
-
-```lua
-local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
-local side = pot:faces("right", {near = {0.15, 0, 0}})
-local from = side:center()
-side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})
-```
-
 ### inset
 
 ```
@@ -1041,23 +1008,6 @@ Joins the faces next to the edges, around the vertices or in the selection, with
 ```lua
 local crate = box("crate", {1, 1, 1, seg = 4})
 crate:faces("front"):dissolve()
-```
-
-### merge
-
-```
-selection:merge([distance]) -> selection
-```
-
-Joins vertices that are in the same place, for example after an import. Returns the joined vertices.
-
-| Name | Value | Default | Meaning |
-|---|---|---|---|
-| `distance` | number | `0.0001` | largest distance between vertices that become one |
-
-```lua
-local crate = box("crate", 1)
-print(#crate:verts():merge())
 ```
 
 ### collapse
@@ -1180,48 +1130,6 @@ local rim, top = ball:cut({0, 0, 0}, {0, 1, 0}, {keep = "back"})
 top:inset(0.02):extrude(-0.1)
 ```
 
-### split
-
-```
-selection:split() -> selection
-```
-
-Cuts the mesh open along edges, or separates faces from the others, without moving anything. Returns the same selection.
-
-```lua
-local chest = box("chest", 1)
-chest:faces("top"):split():move({0, 0.2, 0})
-```
-
-### triangulate
-
-```
-selection:triangulate() -> selection
-```
-
-Splits the faces into triangles and returns them.
-
-```lua
-cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()
-```
-
-### to_quads
-
-```
-selection:to_quads([angle]) -> selection
-```
-
-Joins pairs of triangles with the same tags to quads, for example after an import. Returns the resulting faces.
-
-| Name | Value | Default | Meaning |
-|---|---|---|---|
-| `angle` | number | `40` | largest angle between two triangles in degrees |
-
-```lua
-local crate = box("crate", 1)
-crate:faces():triangulate():to_quads()
-```
-
 ### move
 
 ```
@@ -1282,6 +1190,605 @@ local rock = sphere("rock", {r = 0.5, at = {1, 0, 0}})
 rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})
 ```
 
+## boolean
+
+Combine closed objects. They return the faces that come from the others.
+
+### subtract
+
+```
+object:subtract(others, {keep=false}) -> selection
+```
+
+Cuts other objects out of this one, for holes, slots and recesses. The new faces have the tag cut and the tags that you gave the others, but no names such as top. Cutters should stick out where they shall cut through.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
+| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+
+```lua
+local crate = box("crate", {1, 0.6, 0.6})
+local drill = cylinder("drill", {r = 0.1, h = 1, rot = {90, 0, 0}})
+crate:subtract(drill):outline():bevel(0.01)
+```
+
+### union
+
+```
+object:union(others, {keep=false}) -> selection
+```
+
+Joins other objects with this one and removes everything inside. All faces keep their tags. Faces in one plane stay separate until you dissolve them.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
+| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+
+```lua
+local mug = cylinder("mug", {r = 0.04, h = 0.1})
+mug:union(torus("handle", {r = 0.025, tube = 0.006, at = {0.045, 0, 0}, rot = {90, 0, 0}}))
+```
+
+### intersect
+
+```
+object:intersect(others, {keep=false}) -> selection
+```
+
+Keeps only what this object has in common with all others. Faces of the others are tagged like those of subtract.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
+| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+
+```lua
+box("lens", {1, 1, 0.3}):intersect(sphere("ball", {r = 0.4}))
+```
+
+## files
+
+Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
+
+### export
+
+```
+export(path, [objects])
+```
+
+Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+| `objects` | object or list of objects |  | objects to export with everything below them, all if missing |
+
+```lua
+local crate = box("crate", 1)
+export("crate.glb")
+export("models/crate.obj", {crate})
+```
+
+### import
+
+```
+import(path) -> object
+```
+
+Adds the content of a file and returns the new object. Several objects are put into a group with the name of the file. Names that already exist get a number. Names of materials become face tags such as mat.wood.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+
+```lua
+box("crate", 1)
+export("crate.obj")
+print(import("crate.obj"):tags().faces.side)
+```
+
+## curves
+
+Flat plates with holes, pipes, turned parts and smooth bodies, made from outlines. An outline is a list of {x, y} points, made by hand in a loop or by circle, rect and fillet, with x to the right and y up as seen from the front. Points along a path are relative to the position of the object.
+
+### circle
+
+```
+circle(r, {seg=24, at={0, 0}}) -> outline
+```
+
+Returns the outline of a circle.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `r` | number | required | radius |
+| `seg` | whole number | `24` | number of points |
+| `at` | {x, y} | `{0, 0}` | position of the middle |
+
+```lua
+shape("washer", circle(0.01), {depth = 0.002, holes = circle(0.005)})
+```
+
+### rect
+
+```
+rect(size, {r=0, steps=4, at={0, 0}}) -> outline
+```
+
+Returns the outline of a rectangle, with round corners if wanted.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `size` | {x, y} or number | required | width and height |
+| `r` | number | `0` | radius of the corners |
+| `steps` | whole number | `4` | number of segments of a round corner of 90 degrees |
+| `at` | {x, y} | `{0, 0}` | position of the middle |
+
+```lua
+shape("phone", rect({0.07, 0.15}, {r = 0.01}), {depth = 0.008})
+```
+
+### fillet
+
+```
+fillet(outline, r, {steps=4, closed=true}) -> outline
+```
+
+Returns an outline with round corners. A radius that does not fit is reduced, with a warning.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `outline` | list of {x, y} | required | points of the line |
+| `r` | number or list of numbers | required | radius of all corners, or a list with one for each point, 0 keeps it sharp |
+| `steps` | whole number | `4` | number of segments of a round corner of 90 degrees |
+| `closed` | true or false | `true` | false for a line with two ends, as for lathe |
+
+```lua
+local corner = {{0, 0}, {0.1, 0}, {0.1, 0.02}, {0.02, 0.02}, {0.02, 0.08}, {0, 0.08}}
+shape("angle", fillet(corner, {0, 0, 0.004, 0.01, 0.004, 0}), {depth = 0.05})
+```
+
+### shape
+
+```
+shape(name, outline, {depth, [holes], at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a plate from an outline, with the face tags front (+Z), back, side and hole. It stands upright, rot = {-90, 0, 0} lays it down with the front up.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `outline` | list of {x, y} | required | points around the shape in any direction, the last one is connected with the first |
+| `depth` | number | required | thickness along Z, 0 for a flat face that looks to the front |
+| `holes` | list of outlines, each a list of {x, y} |  | one or several outlines of holes, their walls are tagged hole |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+local holes = {circle(0.008, {at = {-0.03, 0}}), circle(0.008, {at = {0.03, 0}}), rect(0.02)}
+local plate = shape("plate", rect({0.1, 0.04}, {r = 0.01}), {depth = 0.005, holes = holes})
+plate:edges({sharp = 30}):bevel(0.0005)
+```
+
+### sweep
+
+```
+sweep(name, outline, points, {bend=0, smooth=false, steps=6, closed=false, twist=0, scale=1, [holes], caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Moves an outline along a path, for rails, frames, mouldings and cables. Its faces are tagged side, start and end. The outline keeps y up where the path is not steep, and x points to the left along the path.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `outline` | list of {x, y} | required | points around the shape in any direction, the last one is connected with the first |
+| `points` | list of {x, y, z} | required | path of the middle |
+| `bend` | number | `0` | radius of the bends at the points, 0 for sharp corners |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `steps` | whole number | `6` | number of segments in a bend of 90 degrees, or from point to point if it is smooth |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `twist` | number | `0` | turn from the start to the end in degrees |
+| `scale` | number | `1` | size at the end compared with the start, 0 for a tip |
+| `holes` | list of outlines, each a list of {x, y} |  | one or several outlines of holes, their walls are tagged hole |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local path = {{0, 0.9, 0}, {1.5, 0.9, 0}, {2.5, 0.3, 0}, {2.5, 0.3, 1}}
+sweep("handrail", rect({0.04, 0.06}, {r = 0.015}), path, {bend = 0.15})
+local frame = {{-0.3, -0.2, 0}, {0.3, -0.2, 0}, {0.3, 0.2, 0}, {-0.3, 0.2, 0}}
+sweep("frame", rect({0.02, 0.04}), frame, {closed = true, at = {0, 2, 0}})
+```
+
+### pipe
+
+```
+pipe(name, points, {r, [wall], seg=16, [bend], smooth=false, steps=6, closed=false, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a round pipe, rod or hose along a path, with the face tags side, start and end, and inside if it has a wall. With eight segments or more it looks round.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, y, z} | required | path of the middle |
+| `r` | number | required | outer radius |
+| `wall` | number |  | thickness of the wall, without it the pipe is solid |
+| `seg` | whole number | `16` | number of segments around the pipe |
+| `bend` | number |  | radius of the bends at the points, 3 * r if missing, 0 for sharp corners |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `steps` | whole number | `6` | number of segments in a bend of 90 degrees, or from point to point if it is smooth |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+pipe("exhaust", {{0, 0, 0}, {0, 0, -1}, {0.3, 0, -1.2}, {0.3, 0.5, -1.2}}, {r = 0.03, wall = 0.002})
+pipe("hose", {{1, 0, 0}, {1.2, 0.3, 0}, {1.5, 0.1, 0.3}, {1.8, 0.4, 0}}, {r = 0.01, smooth = true})
+```
+
+### lathe
+
+```
+lathe(name, outline, {seg=32, smooth=false, steps=6, closed=false, angle=360, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Turns an outline around the Y axis, for bottles, wheels, knobs and columns. Faces that look straight up or down are tagged top and bottom, all others side. Less than a full turn has the ends start and end.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `outline` | list of {x, y} | required | line of {distance from the axis, height}, usually from the bottom to the top |
+| `seg` | whole number | `32` | number of segments of a full turn |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `steps` | whole number | `6` | number of segments in a bend of 90 degrees, or from point to point if it is smooth |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `angle` | number | `360` | degrees from the front (+Z) towards +X |
+| `caps` | true or false | `true` | whether the ends of the line are closed towards the axis, false for an open surface |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+lathe("knob", fillet({{0, 0}, {0.015, 0}, {0.015, 0.01}, {0.022, 0.02}, {0, 0.02}}, 0.003, {closed = false}))
+local vase = lathe("vase", {{0.05, 0}, {0.09, 0.1}, {0.04, 0.22}, {0.05, 0.26}}, {smooth = true, at = {0.3, 0, 0}})
+vase:faces("top"):delete()
+vase:solidify(0.004)
+lathe("seal", circle(0.01, {at = {0.1, 0}}), {closed = true, at = {0.6, 0, 0}})
+```
+
+### loft
+
+```
+loft(name, sections, {smooth=false, steps=6, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Connects outlines with each other, for hulls, ducts, handles and blades. Its faces are tagged side, start and end. An outline with a single point makes a tip.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `sections` | list of {outline, at = {x, y, z}, rot = {x, y, z}} | required | outlines in their order with their positions, which look to +Z unless they are turned, and may have different numbers of points |
+| `smooth` | true or false | `false` | a smooth surface through the sections instead of straight lines |
+| `steps` | whole number | `6` | number of segments from section to section if it is smooth |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+loft("duct", {{rect({0.4, 0.3}), at = {0, 0, 0}}, {circle(0.12), at = {0, 0.1, 0.5}}})
+loft("hull", {
+  {{{0, 0}}, at = {1, 0.1, 1.5}},
+  {rect({0.4, 0.3}, {r = 0.1}), at = {1, 0, 0.8}},
+  {rect({0.6, 0.4}, {r = 0.15}), at = {1, 0, -0.5}},
+}, {smooth = true})
+```
+
+### extrude_along
+
+```
+selection:extrude_along(points, {twist=0, scale=1}) -> selection, walls
+```
+
+Extrudes faces along a line, for handles, pipes and horns. The faces turn with the line. Returns the faces at the end and the walls.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, y, z} | required | scene coordinates that the centre of the faces moves through |
+| `twist` | number | `0` | turn from the start to the end in degrees |
+| `scale` | number | `1` | size at the end compared with the start |
+
+```lua
+local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
+local side = pot:faces("right", {near = {0.15, 0, 0}})
+local from = side:center()
+side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})
+```
+
+## smooth
+
+Round bodies made from coarse meshes, and which edges look hard. For a round body, build a simple shape from quads, add creases or supports to the edges that shall stay tight, and subdivide at the end.
+
+### subdivide
+
+```
+object:subdivide([levels], {smooth=true}) -> object
+```
+
+Divides all faces into quads and rounds the surface (Catmull-Clark). It shrinks at corners. Open borders become smooth lines.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `levels` | whole number | `1` | how often, each time there are four times as many faces. 2 is usually enough |
+| `smooth` | true or false | `true` | false keeps the shape and only adds faces |
+
+```lua
+local cushion = box("cushion", {0.5, 0.15, 0.5, seg = {3, 1, 3}})
+cushion:subdivide(2)
+```
+
+### crease
+
+```
+selection:crease([value]) -> selection
+```
+
+Sets how much edges resist a later subdivide. It adds no faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `value` | number | `1` | from 0 for round to 1 for sharp, 0.5 is a narrow rounding |
+
+```lua
+local knob = cylinder("knob", {r = 0.02, h = 0.02, seg = 8})
+knob:faces("bottom"):edges():crease()
+knob:faces("top"):edges():crease(0.5)
+knob:subdivide(3)
+```
+
+### support
+
+```
+selection:support(width) -> selection
+```
+
+Adds edges on both sides of the selected ones, so that they get a narrow rounding with a later subdivide. The shape and the tags stay the same. Support all edges that meet at a corner in one call. Returns the new faces.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `width` | number | required | distance of the new edges from the old ones, about the radius of the rounding |
+
+```lua
+local case = box("case", {0.3, 0.1, 0.2})
+case:faces("top"):inset(0.02):extrude(-0.02)
+case:edges({sharp = 30}):support(0.005)
+case:subdivide(2)
+```
+
+### shade
+
+```
+object:shade(angle) -> object
+```
+
+Sets which edges look smooth, without changing the shape. Use it for round parts with few segments and for a faceted look.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `angle` | number | required | largest angle between two faces in degrees at which the edge between them looks smooth. It is 30 for new objects, 0 shows every face flat, 180 nothing hard |
+
+```lua
+cylinder("rod", {r = 0.01, h = 0.5, seg = 8}):shade(50)
+sphere("gem", {r = 0.1, seg = 8, rings = 5, at = {0.3, 0, 0}}):shade(0)
+```
+
+### shade
+
+```
+selection:shade(look) -> selection
+```
+
+Lets edges, or all edges of faces, look hard or smooth whatever their angle is.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `look` | "hard" or "smooth" or "auto" | required | auto lets the angle decide again |
+
+```lua
+local dome = sphere("dome", {r = 0.2, seg = 16, rings = 8})
+dome:edges({y = {-0.01, 0.01}}):shade("hard")
+```
+
+## parts
+
+Ready-made details, groove makes panel lines. All of them are scripts: ask for bolt.luau or another name to read it as a start for your own version.
+
+### bolt
+
+```
+bolt(name, {r, h=0, head="hex", thread=false, [pitch], seg=16, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a bolt whose head sits on the position and looks up, with the face tags head, shaft, tip and drive.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | radius of the shaft, 0.004 for M8. The head is 1.6 to 1.9 times as wide |
+| `h` | number | `0` | length below the head, 0 for a head alone, which is enough where the shaft is hidden |
+| `head` | "hex" or "socket" or "round" or "flat" | `"hex"` | hexagonal, cylindrical, domed or countersunk, which ends at the surface |
+| `thread` | true or false | `false` | whether the shaft has a real thread, which needs many faces |
+| `pitch` | number |  | distance from one turn of the thread to the next, 0.3 * r if missing |
+| `seg` | whole number | `16` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local lid = cylinder("lid", {r = 0.1, h = 0.01})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.08, 0.005, 0}, parent = lid}):array_around(8)
+bolt("screw", {r = 0.004, h = 0.03, thread = true, at = {0.2, 0, 0}})
+```
+
+### gear
+
+```
+gear(name, {teeth, r, h, bore=0, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a spur gear around the Y axis with the face tags teeth, top, bottom and hole. Gears fit if r / teeth is the same for both and their distance is the sum of both r. The first tooth points to +Z, so turn the other gear by 180 / teeth if it has an even number of teeth and stands in this direction.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `teeth` | whole number | required | number of teeth |
+| `r` | number | required | radius at the middle of the teeth, where two gears touch |
+| `h` | number | required | thickness |
+| `bore` | number | `0` | radius of the hole for the axle |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+gear("drive", {teeth = 12, r = 0.03, h = 0.01, bore = 0.006})
+local wheel = gear("wheel", {teeth = 36, r = 0.09, h = 0.01, bore = 0.01, at = {0, 0, 0.12}, rot = {0, 5, 0}})
+wheel:edges({sharp = 50}):bevel(0.0004)
+```
+
+### thread
+
+```
+thread(name, {r, h, [pitch], seg=24, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a threaded rod along Y with the face tags thread, top and bottom. Subtract a slightly larger one for the thread of a nut or bottle cap.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | outer radius |
+| `h` | number | required | height |
+| `pitch` | number |  | distance from one turn of the thread to the next, 0.3 * r if missing |
+| `seg` | whole number | `24` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+thread("rod", {r = 0.004, h = 0.04})
+local nut = prism("nut", {n = 6, r = 0.0075, h = 0.0065})
+nut:subtract(thread("tap", {r = 0.0042, h = 0.02, pitch = 0.0012}))
+```
+
+### handle
+
+```
+handle(name, {w, h, r, [bend], foot=0, flat=false, seg=12, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a U-shaped handle that stands on the position and points up, with the face tags grip, foot and bottom. rot = {90, 0, 0} puts it on a front side.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `w` | number | required | distance between the feet, along X |
+| `h` | number | required | how far the grip is away from the surface |
+| `r` | number | required | radius of the bar |
+| `bend` | number |  | radius of the corners |
+| `foot` | number | `0` | radius of round plates at the ends, 0 for none |
+| `flat` | true or false | `false` | a flat bar instead of a round one |
+| `seg` | whole number | `12` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local door = box("door", {0.6, 0.8, 0.03})
+handle("pull", {w = 0.16, h = 0.04, r = 0.006, foot = 0.012, at = {0, 0.3, 0.015}, rot = {90, 0, 0}, parent = door})
+```
+
+### cable
+
+```
+cable(name, points, {r, sag=0.1, steps=10, seg=8, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a cable, rope or chain line that hangs from point to point, with the face tags side, start and end.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, y, z} | required | where it is fastened, relative to the position of the object |
+| `r` | number | required | radius |
+| `sag` | number | `0.1` | how far it hangs down between two points, as a part of their distance |
+| `steps` | whole number | `10` | number of segments from point to point |
+| `seg` | whole number | `8` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+cable("wire", {{0, 3, 0}, {4, 3, 0}, {8, 3.5, 1}}, {r = 0.01, sag = 0.08})
+```
+
+### vent
+
+```
+selection:vent(count, {depth, border, bar=0.6, slanted=false, upright=false}) -> selection
+```
+
+Cuts a row of slots into each selected flat face, for vents and grilles. Returns the floors of the slots, tagged vent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | required | number of slots in each face |
+| `depth` | number | required | depth of the slots |
+| `border` | number | required | distance of the slots from the edge of the face |
+| `bar` | number | `0.6` | width of the bars between the slots, as a part of the width of a slot |
+| `slanted` | true or false | `false` | slots with a slanted floor, as between the blades of a louver |
+| `upright` | true or false | `false` | slots from the bottom to the top instead of from side to side |
+
+```lua
+local case = box("case", {0.4, 0.3, 0.2})
+case:faces("front"):vent(8, {border = 0.03, depth = 0.01, slanted = true})
+case:faces("right"):vent(5, {border = 0.04, depth = 0.01, upright = true})
+```
+
+### groove
+
+```
+selection:groove(width, depth) -> selection
+```
+
+Cuts a groove along edges of a closed object, for panel lines and seams. Create the edges with cut or loop_cut first, and cut all grooves before you bevel. Returns the new faces, tagged groove.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `width` | number | required | width of the groove |
+| `depth` | number | required | depth of the groove |
+
+```lua
+local hull = box("hull", {2, 1, 1})
+hull:cut({0.3, 0, 0}, {1, 0, 0}):groove(0.01, 0.008)
+hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
+```
+
+## deform
+
+Bend, twist or taper whole objects, or lay flat ones onto a surface.
+
 ### bend
 
 ```
@@ -1340,43 +1847,214 @@ Makes the object thinner or thicker towards the upper end of one of its own axes
 box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)
 ```
 
-## files
-
-Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
-
-### export
+### wrap
 
 ```
-export(path, [objects])
+object:wrap(onto, {offset=0}) -> object
 ```
 
-Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+Lays a flat object onto the surface of another one, for vents, ribs and signs on round bodies. Place it in front of the surface, with its own +Z pointing away from it. Lengths along the surface stay the same, and the plane through its position comes to lie on the surface. Edges are added where the surface bends.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
-| `path` | text | required | file name with extension |
-| `objects` | list of objects |  | objects to export with everything below them, all if missing |
+| `onto` | object or its name | required | object with the surface |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+
+```lua
+local tank = cylinder("tank", {r = 0.5, h = 1, seg = 64})
+local vent = box("vent", {0.6, 0.3, 0.06, at = {0, 0, 1}})
+vent:faces("front"):vent(5, {border = 0.03, depth = 0.02})
+tank:union(vent:wrap(tank))
+```
+
+## modify
+
+Mirror, repeat or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+
+### mirror
+
+```
+object:mirror(side, {at=0, weld=0.0001, [name]}) -> object
+```
+
+Makes the object symmetric: one side replaces the other one, and both are joined at the plane. An object that is on one side only gets its other half. With a name, it creates a separate object for the other side instead.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `side` | "x" or "y" or "z" or "-x" or "-y" or "-z" | required | direction from the mirror plane to the side that is copied, "x" makes the left side like the right one |
+| `at` | number | `0` | position of the plane on this axis |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `name` | text |  | leave the object as it is and create a mirrored copy of it and everything below it with this name |
+
+```lua
+local hull = box("hull", {0.5, 0.4, 2, at = {0.25, 0, 0}})
+hull:faces("right"):inset(0.1):extrude(-0.05)
+hull:mirror("x")
+cylinder("wheel", {r = 0.2, h = 0.1, at = {0.6, -0.2, 0.7}, rot = {0, 0, 90}}):mirror("x", {name = "wheel2"})
+```
+
+### array
+
+```
+object:array(count, step, {join=false, weld=0.0001}) -> list of objects
+```
+
+Repeats the object in a straight line. Copies get the next free numbers as names, and the list starts with the object itself.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | required | number of objects, this one included |
+| `step` | {x, y, z} | required | distance from each object to the next |
+| `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+
+```lua
+local wall = box("wall", {2, 1, 0.1})
+wall:subtract(box("slot1", {0.1, 0.6, 1, at = {-0.8, 0, 0}}):array(9, {0.2, 0, 0}))
+box("stair", {1, 0.2, 0.3, at = {3, 0.1, 0}}):array(8, {0, 0.2, -0.3})
+```
+
+### array_around
+
+```
+object:array_around(count, {axis="y", around={0, 0, 0}, angle=360, rise=0, join=false, weld=0.0001}) -> list of objects
+```
+
+Repeats the object in a circle around an axis, for bolts, spokes and teeth. Names and list are like those of array.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | required | number of objects, this one included |
+| `axis` | "x" or "y" or "z" | `"y"` | direction of the axis |
+| `around` | {x, y, z} | `{0, 0, 0}` | point on the axis |
+| `angle` | number | `360` | degrees from the first to the last object, a full circle has equal gaps everywhere |
+| `rise` | number | `0` | distance along the axis from each object to the next, for spirals |
+| `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+
+```lua
+local hub = cylinder("hub", {r = 0.2, h = 0.05})
+hub:subtract(cylinder("hole1", {r = 0.02, h = 1, at = {0.15, 0, 0}}):array_around(6))
+box("step1", {1, 0.05, 0.3, at = {1.5, 0, 0}}):array_around(12, {angle = 270, rise = 0.18})
+```
+
+### array_along
+
+```
+object:array_along(points, {[count], [distance], smooth=false, closed=false, turn="path", join=false, weld=0.0001}) -> list of objects
+```
+
+Places the object and its copies at equal distances along a path, for fences, rivets and chains. The object itself moves to the first point. Names and list are like those of array.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, y, z} | required | path for the position of the objects |
+| `count` | whole number |  | number of objects, this one included |
+| `distance` | number |  | use as many objects as fit at about this distance instead |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `closed` | true or false | `false` | whether the path returns to its first point |
+| `turn` | "path" or "upright" or "none" | `"path"` | whether +Z of the objects follows the path, only to the sides, or not at all |
+| `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
+| `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+
+```lua
+local path = {{0, 0, 0}, {2, 0, 1}, {4, 0, 0}, {5, 0, -3}}
+box("post1", {0.1, 1, 0.1, anchor = "bottom"}):array_along(path, {distance = 0.8, smooth = true})
+local frame = {{0, 1, 0}, {1, 1, 0}, {1, 2, 0}, {0, 2, 0}}
+sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})
+```
+
+### solidify
+
+```
+object:solidify(thickness, {side="inside"}) -> inside, rim
+```
+
+Gives an open surface a thickness, for cups, pipes, sheets and housings. Returns the new faces on the inside and around the openings, which have the tags inside and rim. Bevel afterwards.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `thickness` | number | required | distance between both surfaces in scene units |
+| `side` | "inside" or "outside" or "center" | `"inside"` | where the material is added, inside keeps the outer size |
+
+```lua
+local cup = cylinder("cup", {r = 0.04, h = 0.1, seg = 32})
+cup:faces("top"):delete()
+local inside, rim = cup:solidify(0.004)
+rim:outline():bevel(0.001, {seg = 2})
+```
+
+## cleanup
+
+Join vertices, separate parts, convert triangles and quads, and apply scale.
+
+### merge
+
+```
+selection:merge([distance]) -> selection
+```
+
+Joins vertices that are in the same place, for example after an import. Returns the joined vertices.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `distance` | number | `0.0001` | largest distance between vertices that become one |
 
 ```lua
 local crate = box("crate", 1)
-export("crate.glb")
-export("models/crate.obj", {crate})
+print(#crate:verts():merge())
 ```
 
-### import
+### split
 
 ```
-import(path) -> object
+selection:split() -> selection
 ```
 
-Adds the content of a file and returns the new object. Several objects are put into a group with the name of the file. Names that already exist get a number. Names of materials become face tags such as mat.wood.
+Cuts the mesh open along edges, or separates faces from the others, without moving anything. Returns the same selection.
+
+```lua
+local chest = box("chest", 1)
+chest:faces("top"):split():move({0, 0.2, 0})
+```
+
+### triangulate
+
+```
+selection:triangulate() -> selection
+```
+
+Splits the faces into triangles and returns them.
+
+```lua
+cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()
+```
+
+### to_quads
+
+```
+selection:to_quads([angle]) -> selection
+```
+
+Joins pairs of triangles with the same tags to quads, for example after an import. Returns the resulting faces.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
-| `path` | text | required | file name with extension |
+| `angle` | number | `40` | largest angle between two triangles in degrees |
 
 ```lua
-box("crate", 1)
-export("crate.obj")
-print(import("crate.obj"):tags().faces.side)
+local crate = box("crate", 1)
+crate:faces():triangulate():to_quads()
+```
+
+### apply
+
+```
+object:apply() -> object
+```
+
+Moves rotation and scale into the mesh, so that the object has none. Nothing changes its place.
+
+```lua
+box("crate", 1):scale({2, 1, 1}):apply()
 ```

@@ -4,16 +4,15 @@ use super::shapes::rotation;
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::format::number;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
-use clai_mesh::glam::{DAffine3, DVec2, DVec3};
-use clai_mesh::{
-    Bevel, Deform, Direction, EditError, Element, Keep, Mesh, Motion, Path, Raised, Selection,
-};
+use clai_mesh::glam::{DAffine3, DVec3};
+use clai_mesh::{Bevel, Direction, EditError, Element, Keep, Mesh, Motion, Raised, Selection};
 use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
     name: "edit",
     doc: "Change the shape of selected parts. Lengths and directions are in scene coordinates. \
           Selections stay valid after an edit, and parts of a face keep its tags.",
+    is_special: false,
     funcs: FUNCS,
 };
 
@@ -37,20 +36,6 @@ const FALLOFF: Options = Options {
         "distance up to which vertices nearby follow, less the farther away they are",
     )]],
 };
-
-const ALONG: &[Param] = &[
-    Param::with(
-        "axis",
-        Kind::Choice(&["x", "y", "z"]),
-        Default::Text("y"),
-        "own axis from the lower to the upper end",
-    ),
-    Param::optional(
-        "range",
-        Kind::Range,
-        "part of the length that changes its shape, {0, 1} if missing",
-    ),
-];
 
 /// More would be a mistake in the script.
 const MAX_CUTS: u32 = 1000;
@@ -92,50 +77,6 @@ walls:tag("rim")"#,
                 (None, false) => Direction::Normals,
             };
             raise(call, |mesh, faces| mesh.extrude(faces, distance, direction))
-        },
-    },
-    Func {
-        on: On::Selection,
-        name: "extrude_along",
-        params: &[Param::required(
-            "points",
-            Kind::Points,
-            "scene coordinates that the centre of the faces moves through",
-        )],
-        options: Options {
-            list: None,
-            groups: &[&[
-                Param::with(
-                    "twist",
-                    Kind::Num,
-                    Default::Num(0.0),
-                    "turn from the start to the end in degrees",
-                ),
-                Param::with(
-                    "scale",
-                    Kind::Num,
-                    Default::Num(1.0),
-                    "size at the end compared with the start",
-                ),
-            ]],
-        },
-        returns: "selection, walls",
-        doc: "Extrudes faces along a line, for handles, pipes and horns. The faces turn with the \
-              line. Returns the faces at the end and the walls.",
-        example: r#"local pot = box("pot", {0.3, 0.2, 0.3, seg = 3})
-local side = pot:faces("right", {near = {0.15, 0, 0}})
-local from = side:center()
-side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 0.8})"#,
-        run: |call| {
-            let path = Path {
-                points: call.args.get("points")?,
-                twist: call.args.get("twist")?,
-                scale: call.args.get("scale")?,
-            };
-            if path.scale <= 0.0 {
-                return Err(Fail::new("'scale' must be larger than zero"));
-            }
-            raise(call, |mesh, faces| mesh.extrude_along(faces, &path))
         },
     },
     Func {
@@ -198,26 +139,6 @@ door:faces("front"):inset(0.12, {depth = -0.01}):inset(0.05):extrude(0.01)"#,
         example: r#"local crate = box("crate", {1, 1, 1, seg = 4})
 crate:faces("front"):dissolve()"#,
         run: |call| select(call, Mesh::dissolve),
-    },
-    Func {
-        on: On::Selection,
-        name: "merge",
-        params: &[Param::with(
-            "distance",
-            Kind::Num,
-            Default::Num(0.0001),
-            "largest distance between vertices that become one",
-        )],
-        options: Options::NONE,
-        returns: "selection",
-        doc: "Joins vertices that are in the same place, for example after an import. Returns \
-              the joined vertices.",
-        example: r#"local crate = box("crate", 1)
-print(#crate:verts():merge())"#,
-        run: |call| {
-            let distance = call.args.get("distance")?;
-            select(call, |mesh, selection| mesh.merge(selection, distance))
-        },
     },
     Func {
         on: On::Selection,
@@ -304,15 +225,7 @@ box("table", {1, 0.04, 1}):faces("top"):outline():bevel(0.01)"#,
                 profile: call.args.get("profile")?,
             };
             let (object, bevelled) = edit(call, |mesh, selection| mesh.bevel(selection, shape))?;
-            if bevelled.width < shape.width {
-                let name = call.state.scene.node(object)?.name();
-                let warning = format!(
-                    "bevel: only a width of {} fits on {name}, not {}",
-                    number(bevelled.width),
-                    number(shape.width)
-                );
-                call.state.warnings.push(warning);
-            }
+            warn_reduced(call, "bevel", object, [bevelled.width, shape.width])?;
             Ok(Ret::Selection(Selected {
                 object,
                 selection: bevelled.faces,
@@ -423,53 +336,6 @@ top:inset(0.02):extrude(-0.1)"#,
     },
     Func {
         on: On::Selection,
-        name: "split",
-        params: &[],
-        options: Options::NONE,
-        returns: "selection",
-        doc: "Cuts the mesh open along edges, or separates faces from the others, without moving \
-              anything. Returns the same selection.",
-        example: r#"local chest = box("chest", 1)
-chest:faces("top"):split():move({0, 0.2, 0})"#,
-        run: |call| {
-            select(call, |mesh, selection| {
-                mesh.split(selection)?;
-                Ok(selection.clone())
-            })
-        },
-    },
-    Func {
-        on: On::Selection,
-        name: "triangulate",
-        params: &[],
-        options: Options::NONE,
-        returns: "selection",
-        doc: "Splits the faces into triangles and returns them.",
-        example: r#"cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()"#,
-        run: |call| select(call, Mesh::split_into_triangles),
-    },
-    Func {
-        on: On::Selection,
-        name: "to_quads",
-        params: &[Param::with(
-            "angle",
-            Kind::Num,
-            Default::Num(40.0),
-            "largest angle between two triangles in degrees",
-        )],
-        options: Options::NONE,
-        returns: "selection",
-        doc: "Joins pairs of triangles with the same tags to quads, for example after an import. \
-              Returns the resulting faces.",
-        example: r#"local crate = box("crate", 1)
-crate:faces():triangulate():to_quads()"#,
-        run: |call| {
-            let angle = call.args.get("angle")?;
-            select(call, |mesh, faces| mesh.join_triangles(faces, angle))
-        },
-    },
-    Func {
-        on: On::Selection,
         name: "move",
         params: &[Param::required(
             "by",
@@ -524,95 +390,26 @@ rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})"#,
             move_by(call, |around| Motion::Scale { factor, around })
         },
     },
-    Func {
-        on: On::Object,
-        name: "bend",
-        params: &[Param::required(
-            "degrees",
-            Kind::Num,
-            "angle between both ends",
-        )],
-        options: Options {
-            list: None,
-            groups: &[
-                &[
-                    Param::optional(
-                        "toward",
-                        Kind::Vec3,
-                        "own direction to which the upper end goes, +X if missing, +Y for the axis x",
-                    ),
-                    Param::with(
-                        "center",
-                        Kind::Bool,
-                        Default::Bool(false),
-                        "keep the middle in place instead of the lower end, so that both ends move",
-                    ),
-                ],
-                ALONG,
-            ],
-        },
-        returns: "object",
-        doc: "Bends the object along one of its own axes. It needs enough edges across to become \
-              round.",
-        example: r#"local pipe = cylinder("pipe", {r = 0.05, h = 1, seg = 16, hseg = 12})
-pipe:bend(90)
-box("arch", {0.2, 3, 0.4, seg = {1, 24, 1}}):bend(180, {toward = {0, 0, 1}})"#,
-        run: |call| {
-            let angle = call.args.get("degrees")?;
-            let toward = call.args.opt("toward")?;
-            let is_centered = call.args.get("center")?;
-            deform(call, "bend", |axis| Deform::Bend {
-                angle,
-                toward: toward.unwrap_or(if axis == DVec3::X { DVec3::Y } else { DVec3::X }),
-                is_centered,
-            })
-        },
-    },
-    Func {
-        on: On::Object,
-        name: "twist",
-        params: &[Param::required(
-            "degrees",
-            Kind::Num,
-            "angle between both ends",
-        )],
-        options: Options {
-            list: None,
-            groups: &[ALONG],
-        },
-        returns: "object",
-        doc: "Turns the upper end of the object around one of its own axes. It needs enough \
-              edges across to become round.",
-        example: r#"box("bar", {0.05, 1, 0.05, seg = {1, 30, 1}}):twist(360, {range = {0.2, 0.8}})"#,
-        run: |call| {
-            let angle = call.args.get("degrees")?;
-            deform(call, "twist", |_| Deform::Twist(angle))
-        },
-    },
-    Func {
-        on: On::Object,
-        name: "taper",
-        params: &[Param::required(
-            "factor",
-            Kind::Num,
-            "size of the upper end compared with now",
-        )],
-        options: Options {
-            list: None,
-            groups: &[ALONG],
-        },
-        returns: "object",
-        doc: "Makes the object thinner or thicker towards the upper end of one of its own axes.",
-        example: r#"box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)"#,
-        run: |call| {
-            let factor = call.args.get("factor")?;
-            deform(call, "", |_| Deform::Taper(factor))
-        },
-    },
 ];
 
+/// Warns if only a smaller width fits than the wanted one.
+pub fn warn_reduced(
+    call: &mut Call,
+    function: &str,
+    object: NodeId,
+    [fits, wanted]: [f64; 2],
+) -> Result<(), Fail> {
+    if fits < wanted {
+        let name = call.state.scene.node(object)?.name();
+        let (fits, wanted) = (number(fits), number(wanted));
+        let warning = format!("{function}: only a width of {fits} fits on {name}, not {wanted}");
+        call.state.warnings.push(warning);
+    }
+    Ok(())
+}
+
 /// Edits the mesh of the selection in scene coordinates.
-fn edit<R>(
+pub fn edit<R>(
     call: &mut Call,
     operation: impl FnOnce(&mut Mesh, &Selection) -> Result<R, EditError>,
 ) -> Result<(NodeId, R), Fail> {
@@ -627,7 +424,7 @@ fn edit<R>(
 }
 
 /// Edits the mesh and returns a part of it.
-fn select(
+pub fn select(
     call: &mut Call,
     operation: impl FnOnce(&mut Mesh, &Selection) -> Result<Selection, EditError>,
 ) -> Result<Ret, Fail> {
@@ -635,7 +432,7 @@ fn select(
     Ok(Ret::Selection(Selected { object, selection }))
 }
 
-fn raise(
+pub fn raise(
     call: &mut Call,
     operation: impl FnOnce(&mut Mesh, &Selection) -> Result<Raised, EditError>,
 ) -> Result<Ret, Fail> {
@@ -660,34 +457,4 @@ fn move_by(call: &mut Call, motion: impl FnOnce(DVec3) -> Motion) -> Result<Ret,
         mesh.move_by(selection, motion(around), falloff)?;
         Ok(selection.clone())
     })
-}
-
-/// Deforms an object along one of its own axes. The name is for a warning if the object has
-/// too few vertices for a round shape.
-fn deform(call: &mut Call, name: &str, shape: impl FnOnce(DVec3) -> Deform) -> Result<Ret, Fail> {
-    let object = call.object()?;
-    let axis = match call.args.get::<String>("axis")?.as_str() {
-        "x" => DVec3::X,
-        "z" => DVec3::Z,
-        _ => DVec3::Y,
-    };
-    let range = call.args.opt::<DVec2>("range")?;
-    let range = range.map_or([0.0, 1.0], |range| range.to_array());
-    // The own axes, but the size in the scene
-    let world = call.state.scene.world(object)?;
-    let size = world.to_scale_rotation_translation().0;
-    let mesh = call.state.scene.mesh_mut(object)?;
-    let is_round = name.is_empty() || mesh.has_sections(axis);
-    mesh.edit_in(&DAffine3::from_scale(size), |mesh| {
-        mesh.deform(axis, range, shape(axis))
-    })?;
-    if !is_round {
-        let object = call.state.scene.node(object)?.name();
-        let warning = format!(
-            "{name}: {object} has no edges between both ends and stays angular, add some with \
-             seg, hseg or loop_cut first"
-        );
-        call.state.warnings.push(warning);
-    }
-    Ok(Ret::Object(object))
 }

@@ -4,7 +4,7 @@ mod common;
 
 use clai_mesh::glam::{DVec3, dvec3};
 use clai_mesh::primitives::{cuboid, cylinder, sphere, torus};
-use clai_mesh::{Bevel, Direction, Element, Mesh, Polygons, Selection};
+use clai_mesh::{Bevel, Direction, Element, Mesh, Motion, Polygons, Selection};
 use common::*;
 
 fn bevel(width: f64, segments: u32) -> Bevel {
@@ -285,6 +285,33 @@ fn bevels_can_end_at_hollow_corners() {
         assert_eq!(lower.len(), 9, "{depth} {segments}");
         close(upper.iter().map(|&f| mesh.face_area(f)).sum(), 1.0);
     }
+}
+
+#[test]
+fn bevels_beside_edges_without_length_stay_closed() {
+    // Thin walls can have such edges where both sides meet
+    let block = cuboid(DVec3::ONE, [2; 3]).unwrap();
+    let mut successes = 0;
+    for short in block.edges().step_by(5) {
+        let mut mesh = block.clone();
+        let line = Selection::of_edges(&mesh, [short]);
+        let [a, b] = mesh.edge_verts(short).map(|v| mesh.point(v));
+        let to_point = Motion::Scale {
+            factor: DVec3::ZERO,
+            around: a.midpoint(b),
+        };
+        mesh.move_by(&line, to_point, 0.0).unwrap();
+        for e in block.edges() {
+            for segments in 1..4 {
+                let mut mesh = mesh.clone();
+                let edge = Selection::of_edges(&mesh, [e]);
+                let result = mesh.bevel(&edge, bevel(0.05, segments));
+                assert!(mesh.is_closed(), "{short:?} {e:?} {segments}");
+                successes += usize::from(result.is_ok());
+            }
+        }
+    }
+    assert!(successes > 1000, "{successes}");
 }
 
 #[test]

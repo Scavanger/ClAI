@@ -1,9 +1,10 @@
 //! Turns the objects of a scene into triangles and lines for the graphics adapter.
 
+use crate::section::{Plane, Remains};
 use crate::theme::Theme;
 use crate::{Mode, RenderError, Shot, Target};
 use clai_mesh::glam::{DAffine3, DVec3};
-use clai_mesh::{Bounds, EdgeId, Element, FaceId, HalfId, Mesh, SMOOTH_ANGLE};
+use clai_mesh::{Bounds, EdgeId, Element, FaceId, HalfId, Mesh};
 use clai_scene::{NodeId, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,6 +26,8 @@ pub struct Model {
     pub focus: Vec<DVec3>,
     /// Names and colours of the tags that are shown.
     pub legend: Vec<(String, [u8; 3])>,
+    /// Where the model is cut open.
+    pub section: Option<Plane>,
     theme: &'static Theme,
 }
 
@@ -32,6 +35,8 @@ pub struct Model {
 type LineStyle = ([u8; 4], f32);
 
 const CLAY: [u8; 3] = [214, 178, 146];
+/// Faces that close a section.
+const CUT: [u8; 3] = [92, 142, 205];
 /// Faces without a tag.
 const UNTAGGED: [u8; 3] = [168, 172, 178];
 
@@ -110,9 +115,16 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(mesh: &Mesh, mode: Mode, theme: &Theme, palette: &mut Palette) -> Self {
+    /// The caps are faces that do not belong to the model but close a section.
+    fn new(mesh: &Mesh, caps: &[FaceId], mode: Mode, theme: &Theme, palette: &mut Palette) -> Self {
+        let mut is_cap = vec![false; mesh.faces().map(|f| f.index() + 1).max().unwrap_or(0)];
+        for f in caps {
+            is_cap[f.index()] = true;
+        }
         let face_counts = mesh.tag_counts(Element::Face);
         let mut color = |f: FaceId| match mode {
+            Mode::Tags if is_cap[f.index()] => palette.color("(cut)"),
+            _ if is_cap[f.index()] => CUT,
             Mode::Clay | Mode::Normals => CLAY,
             Mode::Wire => theme.paper,
             Mode::Tags => {
@@ -132,13 +144,18 @@ impl Shape {
             {
                 let [r, g, b] = palette.color(tag);
                 Some(([r, g, b, 255], 3.5))
-            } else if mesh.is_sharp(e, SMOOTH_ANGLE) {
+            } else if mesh.looks_hard(e) {
                 Some(mode.sharp_edges(theme))
             } else {
                 mode.other_edges(theme)
             }
         };
-        let edges = mesh.edges().filter_map(|e| Some((e, style(e)?)));
+        let is_inside_cap = |e: &EdgeId| {
+            let faces = mesh.edge_faces(*e);
+            faces.iter().all(|f| f.is_some_and(|f| is_cap[f.index()]))
+        };
+        let edges = mesh.edges().filter(|e| !is_inside_cap(e));
+        let edges = edges.filter_map(|e| Some((e, style(e)?)));
         Self {
             normals: mesh.corner_normals(),
             edges: edges.collect(),
@@ -162,33 +179,57 @@ impl Model {
             }
         }
         let bounds = scene.bounds(meshes.iter().map(|m| m.0))?;
-        let origin = bounds.ok_or(RenderError::Empty)?.center();
+        let bounds = bounds.ok_or(RenderError::Empty)?;
+        let origin = bounds.center();
+        let mut focus = Vec::new();
+        for target in &shot.focus {
+            focus.extend(points_of(scene, target, origin)?);
+        }
+        if !shot.focus.is_empty() && focus.is_empty() {
+            return Err(RenderError::Empty);
+        }
+        let section = match shot.section {
+            Some(section) => {
+                let shown = Bounds::of(focus.iter().map(|&p| p + origin)).unwrap_or(bounds);
+                Some(Plane::new(section, &shot.views, bounds, shown)?)
+            }
+            None => None,
+        };
 
         let mut model = Self {
             origin,
             triangles: Vec::new(),
             lines: Vec::new(),
             points: Vec::new(),
-            focus: Vec::new(),
+            focus,
             legend: Vec::new(),
+            section,
             theme,
         };
         let mut palette = Palette::default();
         let mut shapes: HashMap<*const Mesh, Shape> = HashMap::new();
         for (_, mesh, world) in meshes {
-            let shape = shapes
-                .entry(Arc::as_ptr(mesh))
-                .or_insert_with(|| Shape::new(mesh, shot.mode, theme, &mut palette));
-            model.add(mesh, shape, &world);
+            let remains = match &model.section {
+                Some(plane) => plane.cut(mesh, &world)?,
+                None => Remains::Everything,
+            };
+            match remains {
+                Remains::Nothing => {}
+                Remains::Everything => {
+                    let shape = shapes
+                        .entry(Arc::as_ptr(mesh))
+                        .or_insert_with(|| Shape::new(mesh, &[], shot.mode, theme, &mut palette));
+                    model.add(mesh, shape, &world);
+                }
+                Remains::Part(mesh, caps) => {
+                    let shape = Shape::new(&mesh, &caps, shot.mode, theme, &mut palette);
+                    model.add(&mesh, &shape, &world);
+                }
+            }
         }
         model.legend = palette.entries;
-        for target in &shot.focus {
-            model.focus.extend(points_of(scene, target, origin)?);
-        }
         if shot.focus.is_empty() {
             model.focus.clone_from(&model.points);
-        } else if model.focus.is_empty() {
-            return Err(RenderError::Empty);
         }
         Ok(model)
     }

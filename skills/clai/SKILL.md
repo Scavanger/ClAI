@@ -10,13 +10,13 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 | `run` | Runs a Luau script. The scene stays between calls. If the script fails, nothing changes. |
 | `view` | Renders the scene as one image. `run` returns the same image when it gets `view`. |
 | `inspect` | Lists all objects, or measures one of them. |
-| `docs` | Short reference of all script functions, or details of some. |
+| `docs` | Short reference that names all script functions, or details of some. |
 | `session` | Undo, redo, checkpoints, `.clai` project files, and the preview window. |
 
 ## Workflow
 
 1. **Plan.** Note the real size of the object in metres, its parts, and which parts touch.
-2. **Read** `docs` without a query once. This reference has the conventions and every function in one line each. Look up details only when a line leaves something open, several names in one query.
+2. **Read** `docs` without a query once. This reference has the conventions and one line for each main function. Special topics at its end only name their functions: ask for the topic before you use one. Otherwise look up details only when a line leaves something open, several names in one query.
 3. **Build** with a few large scripts, not part by part: first all main forms with their cuts and recesses, then all small parts together. Every call sends the whole conversation again, so one script for ten parts is much cheaper than ten scripts. Look at the result of each: `run` with `view: {}`.
 4. **Correct** everything you have noticed with one script. Set a checkpoint before you try something risky, and use `undo` instead of repairing a wrong step.
 5. **Check** before you call it done, see below.
@@ -60,7 +60,73 @@ top:tag("worktop")
 cabinet:edges({sharp = 30}):bevel(0.003, {seg = 2})
 ```
 
-- **Order:** large forms first, then cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
+Holes, slots and shapes that grow into each other are made with closed objects:
+
+```lua
+local plate = box("plate", {0.2, 0.02, 0.1})
+plate:union(cylinder("boss", {r = 0.02, h = 0.03, at = {0, 0.02, 0}}))
+local drills = {}
+for i, x in {-0.08, 0, 0.08} do
+  drills[i] = cylinder("drill" .. i, {r = 0.006, h = 0.2, at = {x, 0, 0}})
+end
+plate:subtract(drills):tag("hole")
+plate:edges({sharp = 30}):bevel(0.001, {seg = 2})
+```
+
+Plates, pipes, turned parts and smooth bodies come from outlines, see `docs` with `curves`:
+
+```lua
+-- A flat plate with holes, a pipe with round bends, a turned knob and a grip between two outlines
+local holes = {circle(0.004, {at = {-0.03, 0}}), circle(0.004, {at = {0.03, 0}})}
+shape("flange", rect({0.08, 0.03}, {r = 0.01}), {depth = 0.004, holes = holes})
+pipe("tube", {{0, 0, 0}, {0, 0, 0.1}, {0, 0.08, 0.1}}, {r = 0.01, wall = 0.001})
+local line = {{0, 0}, {0.01, 0}, {0.006, 0.01}, {0.015, 0.02}, {0, 0.025}}
+lathe("knob", fillet(line, 0.003, {closed = false}), {at = {0, 0.075, 0.1}})
+loft("grip", {{rect(0.02), at = {0.1, 0, 0}}, {circle(0.006), at = {0.1, 0, 0.08}}})
+```
+
+- **Booleans:** pass all cutters in one call, and let them stick out where they shall cut through. They are deleted afterwards unless you set `keep = true`. First `union` what belongs together, then cut the holes: a face with a hole needs edges from the hole to its rim, and short pieces of them limit later bevels. Use `inset` and `extrude` for recesses that follow a whole face, they leave fewer edges.
+
+Symmetric and repeated parts need to be built only once, see `docs` with `modify`:
+
+```lua
+-- One half of a tray with a handle, then the other half. The walls get a thickness at the end
+local tray = box("tray", {0.2, 0.05, 0.3, at = {0.1, 0.025, 0}})
+tray:faces("top"):delete()
+tray:faces("right"):inset(0.015):extrude(0.02)
+tray:mirror("x")
+tray:solidify(0.003)
+-- Four feet in a circle, and a mirrored copy as a separate object
+cylinder("foot1", {r = 0.01, h = 0.01, at = {0.15, -0.004, 0.1}}):array_around(4, {angle = 360})
+box("clip", {0.02, 0.01, 0.04, at = {0.21, 0.05, 0}}):mirror("x", {name = "clip2"})
+```
+
+Cushions, handles and other soft bodies come from coarse meshes, see `docs` with `smooth`:
+
+```lua
+local soap = box("soap", {0.09, 0.03, 0.06})
+-- Edges with a support or a crease stay tight, all others become round
+soap:faces("bottom"):outline():crease(0.6)
+soap:faces("top"):inset(0.012):extrude(-0.004):outline():support(0.002)
+soap:subdivide(3)
+```
+
+- **Shading:** edges look smooth up to an angle of 30°. Small round parts with 6 to 10 segments need `:shade(50)`, and `:shade(0)` gives a faceted look.
+
+Do not build common details by hand: bolts, gears, threads, handles, cables, vents and panel lines are ready-made, see `docs` with `parts`:
+
+```lua
+local unit = box("unit", {0.5, 0.3, 0.3, at = {0, 0.15, 0}})
+unit:faces("right"):vent(7, {border = 0.05, depth = 0.01, slanted = true})
+unit:cut({-0.1, 0, 0}, {1, 0, 0}):groove(0.004, 0.004)
+unit:edges({sharp = 30}):bevel(0.0015)
+handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0.15}, rot = {90, 0, 0}, parent = unit})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})
+```
+
+- **Details on round bodies:** build them flat, place them in front of the body and use `detail:wrap(body)` from the topic `deform`. Then `union` or `subtract` joins or cuts them as usual.
+- **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected.
+- **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.
 - **All edges of a corner in one call,** for example `edges({sharp = 30}):bevel(0.01)`. Bevelling them one after the other makes untidy corners.
 - **Read the warnings.** If a bevel was narrower than wanted, there was no space: bevel earlier, or select fewer edges.
@@ -76,6 +142,7 @@ cabinet:edges({sharp = 30}):bevel(0.003, {seg = 2})
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
+- `section: "x"` cuts the model open in the middle, `"x=0.2"` at a position. Use it for hollow things, drilled holes, threads, and to see how deep parts reach into each other.
 - Compare the size that `inspect` reports with your plan.
 
 The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time. They can look at an exported file with `clai view model.glb`, which also works without you.
@@ -84,7 +151,7 @@ An image costs about width x height / 750 tokens, so the default is about 850. F
 
 ## Limits of this version
 
-There are no functions yet for cutting one shape out of another, mirroring, UVs or materials. For a hole, `inset` a face on both sides and `bridge` them. Use `mesh` with your own points and faces for shapes that nothing else can make.
+There are no functions yet for UVs or materials. Use `mesh` with your own points and faces for shapes that nothing else can make.
 
 ## Without MCP
 

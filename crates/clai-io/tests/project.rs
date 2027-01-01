@@ -57,6 +57,7 @@ fn a_project_keeps_everything() {
         assert_eq!(parent(&scene, a), parent(&copy, b));
         let parts = |node: &clai_scene::Node| node.mesh().map(|mesh| mesh.to_parts());
         assert_eq!(parts(a), parts(b));
+        assert!(parts(a).is_none_or(|parts| parts.surfaces.len() == 1));
     }
     let meshes: Vec<_> = copy.iter().filter_map(|(_, node)| node.mesh()).collect();
     assert!(Arc::ptr_eq(meshes[0], meshes[1]));
@@ -106,6 +107,9 @@ fn wrong_files_are_explained() {
         ("\"points\":24", "\"points\":99999999999999999"),
         ("\"name\":\"group\"", "\"name\":\"post\""),
         ("\"type\":\"vec2\"", "\"type\":\"vec9\""),
+        ("\"faces\":[[0,12]]", "\"faces\":[[0,99]]"),
+        ("\"faces\":[[0,12]]", "\"faces\":[[3,2],[0,2]]"),
+        ("\"frame\":[0.1,", "\"frame\":[0.0,"),
         ("\"nodes\"", "\"other\""),
     ] {
         assert!(open(&replaced(old, new)).is_err(), "{old} {new}");

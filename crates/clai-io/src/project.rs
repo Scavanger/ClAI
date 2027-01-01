@@ -6,8 +6,8 @@
 
 use crate::IoError;
 use clai_mesh::attr::Values;
-use clai_mesh::glam::{DQuat, DVec2, DVec3, DVec4};
-use clai_mesh::{Domain, Mesh, Parts};
+use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, DVec4};
+use clai_mesh::{CurvedSurface, Domain, Mesh, Parts, SurfaceKind};
 use clai_scene::{NodeId, Scene, Transform};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -52,6 +52,30 @@ struct MeshData {
     tag_names: Vec<String>,
     tag_sets: Vec<Vec<u32>>,
     layers: Vec<LayerData>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    surfaces: Vec<SurfaceData>,
+}
+
+/// A round surface that faces stand for.
+#[derive(Serialize, Deserialize)]
+struct SurfaceData {
+    kind: KindName,
+    /// Radius of the tube of a torus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tube: Option<f64>,
+    /// The columns of the transform.
+    frame: [f64; 12],
+    /// Groups of faces as the number of the first one and how many there are.
+    faces: Vec<[u32; 2]>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum KindName {
+    Cylinder,
+    Cone,
+    Sphere,
+    Torus,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -145,6 +169,47 @@ fn describe(parts: Parts) -> MeshData {
         tag_names: parts.tag_names,
         tag_sets: parts.tag_sets,
         layers: parts.layers.into_iter().map(layer).collect(),
+        surfaces: parts.surfaces.into_iter().map(SurfaceData::new).collect(),
+    }
+}
+
+impl SurfaceData {
+    fn new((surface, list): (CurvedSurface, Vec<u32>)) -> Self {
+        let (kind, tube) = match surface.kind {
+            SurfaceKind::Cylinder => (KindName::Cylinder, None),
+            SurfaceKind::Cone => (KindName::Cone, None),
+            SurfaceKind::Sphere => (KindName::Sphere, None),
+            SurfaceKind::Torus(tube) => (KindName::Torus, Some(tube)),
+        };
+        let groups = list.chunk_by(|a, b| a + 1 == *b);
+        Self {
+            kind,
+            tube,
+            frame: surface.frame.to_cols_array(),
+            faces: groups.map(|g| [g[0], g.len() as u32]).collect(),
+        }
+    }
+
+    fn surface(&self, face_count: u64) -> Result<(CurvedSurface, Vec<u32>), IoError> {
+        let kind = match self.kind {
+            KindName::Cylinder => SurfaceKind::Cylinder,
+            KindName::Cone => SurfaceKind::Cone,
+            KindName::Sphere => SurfaceKind::Sphere,
+            KindName::Torus => SurfaceKind::Torus(self.tube.ok_or_else(missing_part)?),
+        };
+        let mut list = Vec::new();
+        // In ascending order, so the list cannot become longer than the number of faces
+        let mut end = 0;
+        for &[first, count] in &self.faces {
+            let (first, count) = (u64::from(first), u64::from(count));
+            if first < end || first + count > face_count {
+                return Err(missing_part());
+            }
+            end = first + count;
+            list.extend(first as u32..end as u32);
+        }
+        let frame = DAffine3::from_cols_array(&self.frame);
+        Ok((CurvedSurface { kind, frame }, list))
     }
 }
 
@@ -370,6 +435,9 @@ impl MeshData {
             let values = numbers.values(&layer.r#type, self.count(layer.domain))?;
             layers.push((domain, layer.name.clone(), values));
         }
+        let surfaces = self.surfaces.iter();
+        let surfaces = surfaces.map(|surface| surface.surface(self.faces));
+        let surfaces = surfaces.collect::<Result<_, _>>()?;
         Ok(Parts {
             points,
             sizes,
@@ -380,6 +448,7 @@ impl MeshData {
             edge_tags,
             face_tags,
             layers,
+            surfaces,
         })
     }
 }

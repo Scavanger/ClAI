@@ -8,6 +8,7 @@ use clai_mesh::glam::DVec3;
 pub const TOPIC: Topic = Topic {
     name: "scene",
     doc: "Find existing objects.",
+    is_special: false,
     funcs: FUNCS,
 };
 

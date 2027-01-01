@@ -1,0 +1,24 @@
+# Several parts in the right places
+budget = 1.0
+
+prompt = """
+Build a 3D model with exact dimensions in millimetres. Use only the connected modelling tools.
+
+A table, with one object for each part:
+- The top is 1600 wide, 800 deep and 40 thick. Its upper side is at a height of 750.
+- 4 square legs of 60 x 60 reach from the ground to the top. Their outer sides are 50 away from the edges of the top.
+- 4 rails below the top connect neighbouring legs. They are 80 high and 20 thick, touch the top, and run along the middle of the legs.
+- No bevels. Parts that touch may overlap by a few millimetres inside each other.
+- The middle of the table is above the origin.
+
+In the exported file, 1 unit is 1 metre, Y is up and +Z is the front.
+The scene contains no model at the start. If there is a camera or a light, leave it alone and do not export it.
+Check the dimensions and correct mistakes. Then export the model to {W}/result.glb and answer with one sentence. Nobody is there to answer questions.
+"""
+
+[expected]
+min = [-800, 0, -400]
+max = [800, 750, 400]
+closed = true
+inside = [[720, 10, 320], [-720, 10, 320], [720, 10, -320], [-720, 10, -320], [745, 300, 345], [695, 300, 295], [0, 640, 320], [0, 640, -320], [720, 640, 0], [-720, 640, 0], [0, 700, 327], [790, 715, 390]]
+outside = [[755, 300, 320], [685, 300, 320], [720, 300, 355], [0, 620, 320], [0, 640, 335], [0, 640, 305], [0, 640, 0], [790, 705, 390], [0, 300, 0]]

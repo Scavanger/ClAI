@@ -1,0 +1,24 @@
+# One solid object that grows step by step
+budget = 1.0
+
+prompt = """
+Build a 3D model with exact dimensions in millimetres. Use only the connected modelling tools.
+
+A straight flight of stairs with 5 steps, as one solid and closed object:
+- 900 wide. Each step is 180 high and 280 deep, so the stairs are 900 high and 1400 deep.
+- The lowest step is at the front, and the stairs rise towards the back.
+- Solid down to the ground everywhere, with a vertical back.
+- It stands on the ground, and the middle of its base is at the origin.
+
+In the exported file, 1 unit is 1 metre, Y is up and +Z is the front.
+The scene contains no model at the start. If there is a camera or a light, leave it alone and do not export it.
+Check the dimensions and correct mistakes. Then export the model to {W}/result.glb and answer with one sentence. Nobody is there to answer questions.
+"""
+
+[expected]
+min = [-450, 0, -700]
+max = [450, 900, 700]
+closed = true
+volume = 680400
+inside = [[440, 170, 560], [-440, 350, 280], [440, 530, 0], [-440, 710, -280], [440, 890, -560], [0, 10, 690], [0, 10, -690]]
+outside = [[0, 190, 560], [0, 370, 280], [0, 550, 0], [0, 730, -280]]

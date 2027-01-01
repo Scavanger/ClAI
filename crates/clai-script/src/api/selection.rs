@@ -12,6 +12,7 @@ pub const TOPIC: Topic = Topic {
     name: "selection",
     doc: "Tag, measure and combine faces, edges and vertices. Positions are in scene \
           coordinates.",
+    is_special: false,
     funcs: FUNCS,
 };
 
@@ -200,7 +201,7 @@ ball:faces():where(function(f) return f.center.x > f.center.y end):tag("half")"#
         params: &[],
         options: Options::NONE,
         returns: "list of selections",
-        doc: "Splits the selection into one selection per element, for loops.",
+        doc: "Splits the selection into one for each element, for loops.",
         example: r#"for i, face in box("crate", 1):faces("side"):each() do
   sphere("knob" .. i, {r = 0.05, at = face:center()})
 end"#,

@@ -24,7 +24,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
   crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
-  bridge or bevel. Selections stay valid, so steps can be chained:
+  bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces(\"front\"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
@@ -57,11 +57,15 @@ fn call(func: &Func, left_out: &[Param]) -> String {
         });
         args.push(format!("{{{}}}", groups.collect::<Vec<_>>().join(", ")));
     }
-    let prefix = match func.on {
-        On::Global => String::new(),
-        on => format!("{}:", on.noun()),
-    };
-    format!("{prefix}{}({})", func.name, args.join(", "))
+    format!("{}({})", full_name(func), args.join(", "))
+}
+
+/// The name with the kind of value it belongs to, as in `object:bend`.
+fn full_name(func: &Func) -> String {
+    match func.on {
+        On::Global => func.name.to_owned(),
+        on => format!("{}:{}", on.noun(), func.name),
+    }
 }
 
 fn options(params: &[Param]) -> String {
@@ -85,25 +89,31 @@ fn default_text(param: &Param) -> String {
         Default::Int(n) => n.to_string(),
         Default::Bool(b) => b.to_string(),
         Default::Text(text) => format!("\"{text}\""),
+        Default::Zero2 => "{0, 0}".to_owned(),
         Default::Zero3 => "{0, 0, 0}".to_owned(),
     }
 }
 
 fn summary(func: &Func) -> &str {
-    let end = func.doc.find(". ").map_or(func.doc.len(), |at| at + 1);
-    &func.doc[..end]
+    first_sentence(func.doc)
 }
 
-/// The basics and one line for each function. Agents read it before the first script and carry it
-/// through the whole conversation, so nothing is explained twice.
+fn first_sentence(text: &str) -> &str {
+    let end = text.find(". ").map_or(text.len(), |at| at + 1);
+    &text[..end]
+}
+
+/// The basics, one line for each main function, and the names of the special ones. Agents read it
+/// before the first script and carry it through the whole conversation, so nothing is explained
+/// twice and the size hardly depends on the number of special functions.
 pub fn reference() -> String {
     let mut text = String::from(BASICS);
     text.push_str(
-        "\nAll functions follow. Ask for some by name to see every parameter and an example. \
+        "\nThe main functions follow. Ask for some by name to see every parameter and an example. \
          Without an arrow they return an object or selection, whichever is before the colon.\n",
     );
     let mut explained: Vec<&Param> = Vec::new();
-    for topic in TOPICS {
+    for topic in TOPICS.iter().filter(|topic| !topic.is_special) {
         text.push_str(&format!("\n{}: {}\n", topic.name, topic.doc));
         let shared = shared_options(topic);
         if !shared.is_empty() {
@@ -128,6 +138,15 @@ pub fn reference() -> String {
             let (call, summary) = (call(func, shared), summary(func).trim_end_matches('.'));
             text.push_str(&format!("  {call}{returns} - {summary}\n"));
         }
+    }
+    text.push_str(
+        "\nSpecial topics with more functions. Ask for a topic by name before you use one:\n",
+    );
+    for topic in TOPICS.iter().filter(|topic| topic.is_special) {
+        let names: Vec<String> = topic.funcs.iter().map(full_name).collect();
+        let (names, doc) = (names.join(", "), first_sentence(topic.doc));
+        let doc = doc.trim_end_matches('.');
+        text.push_str(&format!("  {} ({names}) - {doc}\n", topic.name));
     }
     text
 }
@@ -180,6 +199,13 @@ pub fn lookup(query: &str) -> Result<String, String> {
 fn add_entry(word: &str, texts: &mut Vec<String>, found: &mut Vec<&'static Func>) -> bool {
     let word = word.trim_end_matches("()");
     let (owner, name) = word.rsplit_once([':', '.']).unwrap_or(("", word));
+    if let Some(source) = word
+        .strip_suffix(".luau")
+        .and_then(crate::api::parts::source)
+    {
+        texts.push(source.to_owned());
+        return true;
+    }
     if name == "basics" {
         texts.push(BASICS.to_owned());
         return true;
@@ -243,6 +269,21 @@ fn describe(funcs: &[&Func]) -> String {
     let line =
         |param: &Param| format!("  {}: {} - {}\n", param.name, param.kind.label(), param.doc);
     let common = common_params(funcs);
+    // Of several meanings of a name, only the most frequent one counts as common
+    let uses = |param: &Param| {
+        funcs
+            .iter()
+            .flat_map(|func| params(func))
+            .filter(|p| *p == param)
+            .count()
+    };
+    let is_usual = |param: &&&Param| {
+        let mut others = common
+            .iter()
+            .filter(|other| other.name == param.name && *other != *param);
+        others.all(|other| uses(other) < uses(param))
+    };
+    let common: Vec<&Param> = common.iter().filter(is_usual).copied().collect();
     let mut parts: Vec<String> = Vec::new();
     if !common.is_empty() {
         let lines: String = common.iter().map(|param| line(param)).collect();

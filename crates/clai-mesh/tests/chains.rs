@@ -5,8 +5,8 @@ mod common;
 use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, EulerRot, dvec3};
 use clai_mesh::primitives::{cylinder, torus};
 use clai_mesh::{
-    Bevel, Deform, Direction, Domain, EditError, Element, FaceId, Keep, Mesh, Motion, Path,
-    Selection, attr,
+    Bevel, Boolean, Deform, Direction, Domain, EditError, Element, FaceId, Keep, Mesh, Motion,
+    Path, Selection, attr,
 };
 use common::*;
 use proptest::prelude::*;
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_FACES: usize = 3000;
 
 /// Tags for surfaces that did not exist before.
-const NEW: [&str; 5] = ["wall", "rim", "fill", "bridge", "bevel"];
+const NEW: [&str; 7] = ["wall", "rim", "fill", "bridge", "bevel", "cut", "inside"];
 
 /// Random numbers that decide what a step does.
 #[derive(Clone, Debug)]
@@ -160,6 +160,68 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
             profile: 0.1 + step.size * 0.8,
         };
         Ok(vec![mesh.bevel(parts, shape)?.faces])
+    }),
+    ("boolean", Rule::Closed, |mesh, parts, step| {
+        let mut other = match step.choice {
+            0..3 => cube(step.count),
+            _ => cylinder(0.3, 2.0, 6, 1, true).unwrap(),
+        };
+        let all = other.select_all(Element::Face);
+        other.add_tag(&all, "cut").unwrap();
+        let place = center(mesh, parts) + step.direction() * 0.5;
+        other.transform(&DAffine3::from_translation(place));
+        let operation = match step.count {
+            1 => Boolean::Union,
+            2 => Boolean::Intersect,
+            _ => Boolean::Subtract,
+        };
+        mesh.boolean(&[other], operation)
+    }),
+    ("subdivide", Rule::Closed, |mesh, _, step| {
+        mesh.subdivide(1, step.count % 2 == 0)?;
+        Ok(Vec::new())
+    }),
+    ("crease", Rule::Closed, |mesh, edges, step| {
+        mesh.set_crease(edges, step.size)?;
+        Ok(Vec::new())
+    }),
+    ("support", Rule::Closed, |mesh, edges, step| {
+        Ok(vec![mesh.support(edges, step.size * 0.3)?.0])
+    }),
+    ("mirror", Rule::Closed, |mesh, parts, step| {
+        let point = center(mesh, parts);
+        mesh.mirror(point, step.direction(), step.size * 0.01)?;
+        Ok(Vec::new())
+    }),
+    ("repeat", Rule::Closed, |mesh, _, step| {
+        // Often exactly as far as the mesh is long, so that the copies touch
+        let size = mesh.bounds().unwrap().size();
+        let by = match step.choice {
+            0..3 => DVec3::AXES[step.choice] * size,
+            _ => step.direction(),
+        };
+        let place = |i| DAffine3::from_translation(by * f64::from(i));
+        let places: Vec<DAffine3> = (1..=step.count.min(2)).map(place).collect();
+        mesh.repeat(&places, step.size * 0.01)?;
+        Ok(Vec::new())
+    }),
+    ("solidify", Rule::Closed, |mesh, _, step| {
+        let outward = f64::from(step.count % 3) / 2.0;
+        let shell = mesh.solidify(step.size * 0.1, outward)?;
+        assert!(mesh.is_closed());
+        Ok(vec![shell.inside, shell.rim])
+    }),
+    ("wrap", Rule::Closed, |mesh, _, step| {
+        let target = match step.choice {
+            0..2 => cylinder(0.6, 3.0, 9, 1, step.count > 1).unwrap(),
+            2..4 => torus(1.0, 0.4, 16, 8).unwrap(),
+            _ => cube(2),
+        };
+        let z = step.direction().normalize();
+        let turn = DQuat::from_rotation_arc(DVec3::Z, z);
+        let frame = DAffine3::from_rotation_translation(turn, z * 2.0);
+        mesh.wrap(&target, &frame, step.size * 0.1)?;
+        Ok(Vec::new())
     }),
     ("move", Rule::Closed, |mesh, parts, step| {
         let around = center(mesh, parts);
@@ -358,7 +420,7 @@ proptest! {
 fn every_operation_succeeds_sometimes() {
     let mut runner = proptest::test_runner::TestRunner::deterministic();
     let mut successes = vec![0; OPERATIONS.len()];
-    for i in 0..3000 {
+    for i in 0..5000 {
         let steps = steps().new_tree(&mut runner).unwrap().current();
         let step = &steps[0];
         let mut mesh = start(i % 6);

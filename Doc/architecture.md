@@ -33,6 +33,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - At most two faces meet at an edge, and all faces around a vertex can be reached from each other by walking around it. A vertex may lie on several borders, but two closed surfaces never share one. `Mesh::from_polygons` cuts other input open and reports it.
 - Removed elements leave gaps, so indices stay valid while a script runs. `Mesh::compact` closes the gaps afterwards.
 - Every element stores one number for all its tags: the index of a tag combination in a table of the mesh. Operations carry tags over by copying it.
+- A face can refer to the exact round surface it stands for (`CurvedSurface`): a cylinder, cone, sphere or torus of a standard size and a transform from there into the mesh, which covers uneven scale as well. Basic shapes set it. Flat faces have no entry, because their plane follows from their corners. `Mesh::surface` returns both.
 - A `Selection` remembers for which layout of the mesh it was made, so using it after a rebuild is an error instead of a wrong result.
 - `Mesh::validate` checks the structure. Tests call it after every operation.
 
@@ -42,11 +43,22 @@ Operations live in `src/edit/` and follow common rules:
 
 - They are atomic: `Mesh::atomic` restores the mesh if an operation fails. Reasons for a refusal are written for agents, because they end up in the message of the script.
 - Elements that still exist keep their index. A selection made before an operation can be used after it.
-- Parts of a face keep its tags. New surfaces only get a tag that says what they are (`wall`, `rim`, `fill`, `bridge`, `bevel`), because they do not belong to the front or top any more. A rim also keeps the tags of its face, and a bevel gets those of its edge. Joined faces keep the tags they have in common.
+- Parts of a face keep its tags. New surfaces only get a tag that says what they are (`wall`, `rim`, `fill`, `bridge`, `bevel`, `cut`), because they do not belong to the front or top any more. A rim also keeps the tags of its face, and a bevel gets those of its edge. Joined faces keep the tags they have in common.
+- Parts of a face keep its round surface, new surfaces have none. After an operation, `Mesh::check_surfaces` compares all faces that have changed with their old distance from the surface and removes the entry where it is not true any more.
 - Scripts use scene coordinates. `Mesh::edit_in` moves the mesh there and back, and points that were not touched keep their exact values.
 - There are two ways to change the structure. Local changes such as extrusions and cuts edit the half-edges directly. Everything that joins or replaces faces in a wider area describes the new list of faces as a `Draft`, which builds the mesh again and hands over indices, tags and attributes.
 - A bevel is planned for a width of one. All new points move in proportion to the width, so the largest width that fits follows from the edges that shrink.
-- Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel.
+- Booleans (`boolean.rs`) use Manifold for the shape only. All objects are put into one mesh, and every triangle that goes to Manifold has the number of its flat section, which comes back with the result. Points on straight lines are removed, the triangles of a section are joined to as few faces as possible, and a `Draft` connects them with the old faces, corners and edges. Attributes of new corners are calculated from the place in the old face.
+- Coordinates of the other objects that almost match those of the first one are moved exactly there before a boolean. Otherwise, rounding in a script would leave thin gaps between faces that should touch.
+- Mirroring and joined arrays both use `Mesh::repeat`. It joins vertices of different copies only, removes faces that lie on each other between two copies, and leaves the rest to `from_polygons`, which keeps solids apart that only touch. A mirror cuts away everything behind its plane first. A copy of a round face refers to the same surface if the surface did not change, as in both halves of a cylinder.
+- `Curve` is the path for everything that follows a line. Things on it stay upright. Only where it is so steep that this would turn them around suddenly, each direction follows from the one before.
+- Shapes from outlines (`outline.rs` for the lines, `sweep.rs` for the bodies) all connect copies of a line from section to section, whether it moves along a path, around an axis or changes its form. They are finished meshes like the basic shapes and not operations. Lines that cross themselves, and bends that are too tight for a profile, are refused, because the faces would run through each other.
+- In sharp corners of a path, a section is stretched so that the profile keeps its size before and after it. Round bends use the exact directions of their arcs instead.
+- Smooth subdivision (`subdivide.rs`) follows Catmull and Clark. An edge with a crease stays sharp for some steps and then becomes round, as in OpenSubdiv, and the crease is stored as an edge layer. A face whose middle does not see all of its corners is divided into quads first.
+- Support edges (`support.rs`) are not bevels. They divide the faces next to an edge without moving anything, so that they also work at corners that point inwards.
+- `wrap.rs` lays a flat mesh onto another one. Each vertex goes straight ahead on the surface from triangle to triangle, first along the longer side of the flat mesh and then across, so that lengths stay the same. The ways follow the smooth normals, because on the bare triangles two ways would part behind a vertex that lies between them. Before that, the flat mesh is cut where the surface bends by more than 10 degrees.
+- Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel. All connected faces in the same plane count as one for this.
+- Whether an edge looks hard depends on the angle between its faces. Faces carry the limit and edges a fixed look, if a script has set them, so that both survive every operation and the project file. `Mesh::looks_hard` is the one place that decides, for exported normals and for the lines in images. `Mesh::is_sharp` only measures the angle.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
 
 ## Scene
@@ -63,8 +75,10 @@ Operations live in `src/edit/` and follow common rules:
 `clai-script` runs each script in a new Luau state with a copy of the scene and replaces the scene only if the script succeeds.
 
 - Every function is one `Func` entry in `src/api/`: parameters with types and defaults, description, example and the Rust code. The registry checks arguments before the code runs, and `docs.rs` turns the same entries into help texts and `Doc/api.md`. Tests run every example.
-- `docs` without a query returns the reference: the basics and one line for each function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
+- `docs` without a query returns the reference: the basics and one line for each main function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
+- Agents carry the reference through the whole conversation, and a test limits it to 4,000 tokens. Functions that only some models need therefore belong to a topic with `is_special`. The reference has one line for such a topic, which names its functions, and `docs` with the name of the topic explains them. Names alone must be enough to find a function, and errors about a wrong call of a special function end with its signature, because agents may call it without having read more.
 - Functions return a `Ret` value and never touch Luau themselves.
+- Ready-made parts such as bolts and gears are Luau scripts in `src/generators/` that use the same functions as agents do. Their entries in `src/api/parts.rs` have parameters and documentation like all others, so the script gets a table of checked arguments. It builds the part at the origin, and the host puts the result in its place. A part that fails leaves nothing behind, and the error names the line of the agent's script. `docs` with `gear.luau` shows the source.
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.
 
@@ -89,6 +103,7 @@ Operations live in `src/edit/` and follow common rules:
 - The camera moves as close as the content allows, and the shape of the image follows the shape of the content. Empty space in an image costs tokens but shows nothing.
 - Back sides of faces have red stripes in every mode, which makes flipped faces visible.
 - In the tag mode, a face has the colour of its rarest tag, because that one says most about it. Edges with tags are drawn as thick lines.
+- A section cuts a copy of each mesh with `plane_cut`, closes it and draws the half behind the plane. The half towards the camera of the first view that does not look along the plane is left out. Open surfaces stay open there, so a wall without thickness shows as a line.
 - Names of views, axes, scale and legend are drawn into the finished image on the CPU.
 - Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.
@@ -120,7 +135,7 @@ Operations live in `src/edit/` and follow common rules:
 
 A project (`.clai`) keeps a scene without loss. It is a ZIP archive:
 
-- `scene.json` has the format version, the nodes with parent, transform and mesh, and for each mesh the element counts, tags and attribute layers.
+- `scene.json` has the format version, the nodes with parent, transform and mesh, and for each mesh the element counts, tags, attribute layers and round surfaces.
 - `meshes/<n>.bin` has the numbers of one mesh, little-endian and without gaps: points (`f64`), corners per face, point of each corner, tag combination of each vertex, edge and face, then the layers.
 - Meshes are stored as polygons and not as half-edges, see `Parts` in `clai-mesh`. The format therefore does not depend on the kernel. Edges have no entry of their own; they are numbered in the order in which the corners reach them.
 - Change `VERSION` in `project.rs` when older versions of ClAI would misread a new file. New optional fields do not need it.

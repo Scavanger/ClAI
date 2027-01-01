@@ -68,18 +68,23 @@ struct Shown {
     legend: Vec<(String, [u8; 3])>,
 }
 
+/// The controls in the colours of the window.
+fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.style_mut_of(egui::Theme::Dark, |style| {
+        // Darker than the background of the model, so that this stands out
+        style.visuals.panel_fill = Color32::from_rgb(28, 30, 34);
+        style.visuals.error_fg_color = Color32::from_rgb(255, 104, 96);
+        style.visuals.widgets.noninteractive.fg_stroke.color = Color32::from_gray(205);
+    });
+    ctx
+}
+
 impl Viewer {
     pub fn new(scene: Scene) -> Self {
-        let ctx = egui::Context::default();
-        ctx.set_theme(egui::Theme::Dark);
-        ctx.style_mut_of(egui::Theme::Dark, |style| {
-            // Darker than the background of the model, so that this stands out
-            style.visuals.panel_fill = Color32::from_rgb(28, 30, 34);
-            style.visuals.error_fg_color = Color32::from_rgb(255, 104, 96);
-            style.visuals.widgets.noninteractive.fg_stroke.color = Color32::from_gray(205);
-        });
         Self {
-            ctx,
+            ctx: context(),
             scene,
             mode: Mode::default(),
             orbit: Orbit::default(),
@@ -96,6 +101,13 @@ impl Viewer {
             has_new_marks: false,
             scrolls: false,
         }
+    }
+
+    /// Has to be called before drawing on another graphics device, because nothing of the model
+    /// and the controls is there. What the user has chosen stays.
+    pub fn renew(&mut self) {
+        self.ctx = context();
+        self.is_outdated = true;
     }
 
     /// Replaces the scene. The camera stays where it is if the user has moved it.

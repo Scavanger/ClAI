@@ -6,7 +6,7 @@
 use super::draft::{Draft, DraftCorner, DraftFace};
 use super::extrude::between;
 use super::{EditError, refuse};
-use crate::id::{EdgeId, HalfId, VertId};
+use crate::id::{EdgeId, HalfId, NONE, VertId};
 use crate::mesh::Mesh;
 use crate::primitives::MAX_FACES;
 use crate::select::{Element, Selection};
@@ -368,7 +368,7 @@ impl<'a> Plan<'a> {
         self.corners[after.index()].push(left);
         for &at in chosen {
             // An arc through the old corner has a point at the vertex
-            for i in 0..=self.segments {
+            for i in 1..self.segments {
                 let point = self.arcs[ring[at].index()][i];
                 if self.offset(point).length() < 1e-9 {
                     self.arcs[ring[at].index()][i] = v.0;
@@ -596,8 +596,10 @@ impl<'a> Plan<'a> {
                 if let Some(like) = mesh.face(like) {
                     draft.faces.push(DraftFace {
                         id: None,
+                        is_part: false,
                         like,
                         tags,
+                        surface: NONE,
                         corners,
                     });
                 }

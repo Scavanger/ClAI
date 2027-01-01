@@ -729,7 +729,8 @@ fn errors_explain_what_to_do() {
         ),
         (
             "box('a', 1):explode(1)",
-            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, bend, twist, taper",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
+             union, intersect, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -742,6 +743,35 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):move(1)",
             "1: move: 'by' must be {x, y, z}, got 1",
+        ),
+        // The reference only names these functions, so errors explain how to call them
+        (
+            "box('a', 1):twist()",
+            "1: twist: value 'degrees' is missing (number): angle between both ends\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):taper(0.5, {along = 'x'})",
+            "1: taper: unknown option 'along', there is: axis, range\nusage: object:taper(factor, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):taper(1, {}, 2)",
+            "1: taper: too many values, it takes 2: object:taper(factor, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1).twist(90)",
+            "1: twist: write a colon before the name: object:twist(...)\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):faces():twist(90)",
+            "1: selection has no function 'twist', but objects have it\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):merge()",
+            "1: object has no function 'merge', but selections have it: object:faces():merge\nusage: selection:merge([distance]) -> selection",
+        ),
+        (
+            "twist(box('a', 1), 90)",
+            "1: unknown name 'twist'\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
         ),
         (
             "box('a', 1):faces('tpo')",
@@ -949,6 +979,17 @@ fn docs_find_topics_and_functions() {
     }
     // Means something else for each shape
     assert!(!reference.contains("\n  size: "), "{reference}");
+    // Special functions are named, and their topic explains them
+    let line =
+        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Bend, twist or taper";
+    assert!(reference.contains(line), "{reference}");
+    assert!(!reference.contains("object:bend("), "{reference}");
+    let help = docs::lookup("deform").unwrap();
+    assert!(
+        help.contains("\nobject:bend(degrees, {[toward], "),
+        "{help}"
+    );
+    assert_eq!(help.matches("Example:").count(), 4);
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));
@@ -972,4 +1013,681 @@ fn docs_find_topics_and_functions() {
     let found = docs::lookup("write objects file").unwrap();
     assert!(found.starts_with("export(path, [objects]) - "), "{found}");
     assert!(docs::lookup("hyperspace").is_err());
+}
+
+#[test]
+fn objects_are_combined() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local crate = box("crate", {1, 1, 1, at = {3, 0.5, 0}, rot = {0, 90, 0}})
+        local lid = crate:faces("top"):tag("lid")
+        local drills = {}
+        for i, z in {-0.25, 0.25} do
+            drills[i] = cylinder("drill" .. i, {r = 0.1, h = 2, seg = 16, at = {3, 0.5, z}})
+        end
+        sphere("bulb", {r = 0.02, parent = "drill1"})
+        local holes = crate:subtract(drills)
+        print(#holes, #crate:faces("cut"), #(lid * crate:faces("lid")), crate:stats().closed)
+        print(#holes:outline():bevel(0.01), #find("drill*"), get("bulb"):parent())
+        print(get("bulb"):bounds().center)
+
+        local cup = cylinder("cup", {r = 0.2, h = 0.2, seg = 16})
+        local grip = box("grip", {0.3, 0.05, 0.05, at = {0.2, 0, 0}})
+        grip:faces():tag("grip")
+        print(#cup:union("grip", {keep = true}), #cup:faces("grip"), #find("grip"))
+        cup:intersect(grip, {keep = true})
+        print(cup:stats().volume)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(report.log[0], "32 32 1 true");
+    assert_eq!(report.log[1], "64 0 nil");
+    assert_eq!(report.log[2], "{3, 0.5, -0.25}");
+    assert_eq!(report.log[3], "5 5 1");
+    let volume: f64 = report.log[4].parse().unwrap();
+    assert!((volume - 0.3 * 0.05 * 0.05).abs() < 1e-6, "{volume}");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+    let report = try_run(
+        &mut scene,
+        r#"
+        local block = box("block", 1)
+        block:subtract({box("far", {1, 1, 1, at = {5, 0, 0}}), box("near", {1, 1, 1, at = {0.5, 0, 0}})})
+        block:union(box("core", {0.1, 0.1, 0.1, at = {-0.25, 0, 0}}))
+        "#,
+    );
+    assert_eq!(
+        report.unwrap().warnings,
+        [
+            "'far' cuts nothing out of 'block'",
+            "'core' adds nothing to 'block', it is inside"
+        ]
+    );
+}
+
+#[test]
+fn objects_are_mirrored() {
+    let printed = output(
+        r#"
+        -- The plane is relative to the parent
+        local car = group("car"):move({10, 0, 0})
+        local body = box("body", {1, 1, 4, at = {0.5, 1, 0}, parent = car, rot = {0, 180, 0}})
+        body:faces("left"):tag("door")
+        print(body:mirror("x"), body:bounds().center, body:bounds().size, body:stats().closed)
+        print(#body:faces("door"), body:tags().faces.right)
+        body:mirror("-z", {at = -1})
+        print(body:bounds().min, body:bounds().max)
+
+        -- Separate objects with everything below them, also for groups
+        local arm = group("arm", {box("hand", {0.1, 0.2, 0.3, at = {1, 2, 0}, rot = {0, 30, 0}})})
+        local other = arm:mirror("x", {name = "arm2"})
+        print(other, other:children(), get("arm2.hand"):bounds().center)
+        print(other:children()[1]:stats().volume)
+        local _, wheel = pcall(function() return box("wheel1", 1):move({2, 0, 0}):mirror("y", {at = 1, name = "wheel2"}) end)
+        print(wheel, wheel:position())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "body (12v 10f) {10, 1, 0} {2, 1, 4} true",
+            "2 nil",
+            "{9, 0.5, -2} {11, 1.5, 0}",
+            "arm2 (group) {arm2.hand (8v 6f)} {-1, 2, 0}",
+            "0.006",
+            "wheel2 (8v 6f) {2, 2, 0}",
+        ]
+    );
+}
+
+#[test]
+fn objects_are_repeated() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        box("bolt3", 0.1)
+        local bolts = box("bolt1", {0.1, at = {1, 0, 0}}):array(3, {0, 0.5, 0})
+        print(bolts, bolts[3]:position())
+        local posts = box("post", {0.1, 1, 0.2, at = {2, 0, 0}}):array_around(4)
+        print(#posts, posts[2]:position(), posts[2]:rotation())
+        local steps = box("step", {1, at = {3, 0, 0}})
+            :array_around(3, {axis = "z", around = {2, 0, 0}, angle = 180, rise = 2})
+        print(steps[2]:position(), steps[3]:position())
+
+        local path = {{0, 0, 0}, {4, 0, 0}, {4, 0, 4}}
+        local fence = box("fence1", {0.1, 1, 0.1, at = {9, 9, 9}}):array_along(path, {distance = 1.1})
+        print(#fence, fence[1]:position(), fence[3]:rotation().y, fence[8]:position())
+        print(#box("lamp", 1):array_along(path, {count = 5, closed = true, smooth = true, turn = "none"}))
+        print(box("single", 1):array(1, {1, 0, 0}))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "{bolt1 (8v 6f), bolt2 (8v 6f), bolt4 (8v 6f)} {1, 1, 0}",
+            "4 {0, 0, -2} {0, 90, 0}",
+            "{2, 1, 2} {1, 0, 4}",
+            "8 {0, 0, 0} 90 {4, 0, 4}",
+            "5",
+            "{single (8v 6f)}",
+        ]
+    );
+    // Numbers as names keep the reply short
+    assert_eq!(report.changes[0], "+ bolt3 .. bolt4 (4x) 8v 6f, closed");
+    assert_eq!(report.changes.len(), 10, "{:?}", report.changes);
+
+    let printed = output(
+        r#"
+        local beam = box("beam", {1, 0.1, 0.1, at = {5, 0, 0}})
+        box("sign", {0.1, parent = beam})
+        print(beam:array(5, {1, 0, 0}, {join = true}), beam:bounds().max, #beam:children())
+        print(beam:stats().closed, #find("*"))
+        -- A sixth of a pipe becomes the whole one
+        local pipe = cylinder("pipe", {r = 1, h = 1, seg = 24, caps = false, at = {0, 0, 3}})
+        pipe:cut({0, 0, 3}, {1, 0, 0}, {keep = "front", fill = false})
+        pipe:cut({0, 0, 3}, {-0.5, 0, 3 ^ 0.5 / 2}, {keep = "front", fill = false})
+        print(#pipe:faces(), pipe:array_around(6, {around = {0, 0, 3}, join = true}))
+        print(#pipe:edges({border = true}))
+        -- Cutters can come from an array
+        local plate = box("plate", {1, 0.1, 1})
+        print(#plate:subtract(box("slot", {0.1, 1, 0.5, at = {-0.3, 0, 0}}):array(3, {0.3, 0, 0})))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "beam (24v 22f) {9.5, 0.05, 0.05} 1",
+            "true 2",
+            "4 pipe (48v 24f)",
+            "48",
+            "12",
+        ]
+    );
+}
+
+#[test]
+fn surfaces_are_thickened() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        -- The thickness is in scene units, whatever the scale
+        local tray = box("tray", {1, at = {0, 1, 0}}):scale({2, 1, 1})
+        tray:faces("top"):delete()
+        local inside, rim = tray:solidify(0.1)
+        print(#inside, #rim, tray:stats().volume, tray:bounds().size)
+        print(#tray:faces("inside"), rim:center())
+        plane("sheet", 1):solidify(0.5, {side = "outside"})
+        print(get("sheet"):bounds().min.y, get("sheet"):bounds().max.y)
+        box("crate", 1):solidify(0.1, {side = "center"})
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        ["5 4 0.704 {2, 1, 1}", "5 {0, 1.5, 0}", "0 0.5",]
+    );
+    assert_eq!(
+        report.warnings,
+        [
+            "solidify: 'crate' has no opening, so its inside cannot be seen. Delete faces first if \
+          there should be one"
+        ]
+    );
+}
+
+#[test]
+fn outlines_become_objects() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        print(rect({2, 1}), #circle(1), #rect(1, {r = 0.1}), circle(1, {seg = 4, at = {1, 0}})[1])
+        print(#fillet({{0, 0}, {1, 0}, {1, 1}}, {0, 0.1, 0}, {closed = false, steps = 2}))
+        -- The depth alone, and one hole without a list around it
+        print(shape("plate", rect({0.2, 0.1}), 0.01):bounds().size)
+        local washer = shape("washer", circle(0.01), {depth = 0.002, holes = circle(0.005), anchor = "bottom"})
+        print(washer:tags().faces, washer:bounds().min.y)
+        -- By hand, also with a third value
+        local star = {}
+        for i = 1, 10 do
+          local angle, r = math.rad(36 * i), if i % 2 == 0 then 1 else 0.5
+          star[i] = {r * math.cos(angle), r * math.sin(angle), 0}
+        end
+        print(shape("star", star, {depth = 0}):stats().faces)
+
+        local rail = sweep("rail", rect(0.1), {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}}, {at = {0, 0, 5}})
+        print(rail:bounds().min, rail:stats().volume, rail:faces("end"):center())
+        local tube = pipe("tube", {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}}, {r = 0.1, wall = 0.02, seg = 8, steps = 3})
+        print(tube:tags().faces, tube:stats().closed)
+        pipe("wire", {{0, 0, 0}, {1, 0, 0}, {1, 0.01, 0}}, {r = 0.001, bend = 0.05, seg = 6})
+        local bottle = lathe("bottle", {{0.05, 0}, {0.05, 0.1}, {0.02, 0.15}}, {smooth = true, steps = 4})
+        print(bottle:tags().faces, bottle:bounds().size.y)
+        print(loft("duct", {{rect(1)}, {circle(0.5), at = {0, 0, 1}, rot = {0, 0, 45}}}):tags().faces)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "{{1, -0.5}, {1, 0.5}, {-1, 0.5}, {-1, -0.5}} 24 20 {2, 0}",
+            "5",
+            "{0.2, 0.1, 0.01}",
+            "{back=24, front=24, hole=24, side=24} 0",
+            "1",
+            "{0, -0.05, 4.95} 0.02 {1, 1, 5}",
+            "{end=8, inside=40, side=40, start=8} true",
+            "{bottom=1, side=256, top=1} 0.15",
+            "{end=1, side=24, start=1}",
+        ]
+    );
+    assert_eq!(
+        report.warnings,
+        ["pipe: only a bend of 0.01 fits at some corners, not 0.05"]
+    );
+}
+
+#[test]
+fn impossible_curves_are_explained() {
+    for (source, expected) in [
+        (
+            r#"shape("a", {{0, 0}, {1, 0, 2}, {1, 1}}, 1)"#,
+            "shape: 'outline': entry 2 must be {x, y}, got a list with 3 entries",
+        ),
+        (
+            r#"shape("a", rect(1), {depth = 1, holes = {circle(0.1), circle(2)}})"#,
+            "shape: hole 2 is not inside the outline",
+        ),
+        (
+            r#"shape("a", rect(1), {depth = 1, holes = {circle(0.1), 5}})"#,
+            "shape: 'holes': entry 2 must be a list of {x, y}, got 5",
+        ),
+        (
+            r#"fillet(rect(1), {0.1, 0.2})"#,
+            "fillet: 'r' needs one radius for all or one for each of the 4 points, got 2",
+        ),
+        (
+            r#"pipe("a", {{0, 0, 0}, {1, 0, 0}}, {r = 0.1, wall = 0.1})"#,
+            "pipe: 'wall' must be larger than 0 and smaller than 'r'",
+        ),
+        (
+            r#"sweep("a", rect(0.1), {{0, 0, 0}, {1, 0, 0}, {1, 0, 0}}, {bend = 1})"#,
+            "sweep: point 3 is in the same place as the one before",
+        ),
+        (
+            r#"sweep("a", rect(0.1), {{0, 0, 0}, {1, 0, 0}}, {bend = 1, smooth = true})"#,
+            "sweep: use either 'bend' or 'smooth'",
+        ),
+        (
+            r#"loft("a", {{rect(1)}, {rect(1), pos = {0, 0, 1}}})"#,
+            "loft: 'sections': entry 2: unknown option 'pos', did you mean 'at'?",
+        ),
+        (
+            r#"loft("a", {rect(1), rect(2)})"#,
+            "loft: 'sections': entry 1 must be {outline, at = {x, y, z}}, got a list with 4 entries",
+        ),
+        (
+            r#"revolve("a", {{0, 0}, {1, 1}})"#,
+            "unknown name 'revolve', did you mean 'lathe'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn coarse_meshes_become_round() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local ball = box("ball", 2):subdivide(3)
+        print(ball:stats().faces, ball:stats().closed, ball:bounds().size.x < 2)
+        print(box("grid", 1):subdivide({smooth = false}):stats().volume, get("grid"):tags().faces)
+        local can = box("can", 2)
+        can:faces("top | bottom"):edges():crease()
+        print(can:subdivide(2):bounds().size.y)
+        -- The width is measured in the scene
+        local case = box("case", 1):scale(0.1)
+        local new = case:edges({sharp = 30}):support(0.01)
+        print(#new, case:stats().volume, case:faces("top"):size())
+        case:edges({sharp = 30}):support(1)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "384 true true",
+            "1 {back=4, bottom=4, front=4, left=4, right=4, side=16, top=4}",
+            "2",
+            "48 0.001 0.01",
+        ]
+    );
+    assert_eq!(report.warnings.len(), 1);
+    assert!(report.warnings[0].starts_with("support: only a width of 0.00"));
+    for (source, expected) in [
+        (
+            r#"box("a", 1):subdivide(9)"#,
+            "subdivide: the level must be from 1 to 6",
+        ),
+        (
+            r#"box("a", 1):edges():crease(2)"#,
+            "crease: the crease must be from 0 to 1",
+        ),
+        (
+            r#"box("a", 1):faces():crease()"#,
+            "crease: this works on edges, not on faces",
+        ),
+        (
+            r#"box("a", 1):subsurf()"#,
+            "object has no function 'subsurf', did you mean 'subdivide'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn edges_look_hard_or_smooth() {
+    let mut scene = Scene::new();
+    try_run(
+        &mut scene,
+        r#"
+        local rod = cylinder("rod", {r = 1, h = 1, seg = 8}):shade(50)
+        rod:faces("top"):outline():shade("smooth")
+        local gem = sphere("gem", {r = 1}):shade(0)
+        gem:faces("top"):shade("auto")
+        local bent = {{3, 0, 0}, {4, 0, 0}, {4, 1, 0}}
+        pipe("hose", bent, {r = 0.1, seg = 8})
+        pipe("bar", bent, {r = 0.1, seg = 6})
+        "#,
+    )
+    .unwrap();
+    let hard = |name: &str| {
+        let mesh = scene.node(scene.find(name).unwrap()).unwrap().mesh();
+        let mesh = mesh.unwrap();
+        mesh.edges().filter(|&e| mesh.looks_hard(e)).count()
+    };
+    assert_eq!(hard("rod"), 8);
+    assert!(hard("gem") > 900);
+    // Only the rims at both ends, but a pipe with few segments has flat sides
+    assert_eq!(hard("hose"), 16);
+    assert!(hard("bar") > 12);
+    for (source, expected) in [
+        (
+            r#"box("a", 1):shade(200)"#,
+            "shade: the angle must be from 0 to 180",
+        ),
+        (
+            r#"box("a", 1):verts():shade("hard")"#,
+            "shade: select edges or faces",
+        ),
+        (
+            r#"box("a", 1):edges():shade("sharp")"#,
+            "shade: 'look' must be \"hard\" or \"smooth\" or \"auto\", got \"sharp\"",
+        ),
+        (
+            r#"box("a", 1):shade_smooth()"#,
+            "object has no function 'shade_smooth', did you mean 'shade'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn flat_details_lie_on_round_bodies() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local base = group("base", {at = {0, 3, 0}, rot = {0, 90, 0}})
+        local tank = cylinder("tank", {r = 0.5, h = 1, seg = 64, parent = base})
+        local vent = box("vent", {0.6, 0.3, 0.06, at = {0, 0, 1}, parent = base})
+        vent:faces("front"):vent(5, {border = 0.03, depth = 0.02})
+        vent:wrap(tank)
+        -- The group has turned the front to +X
+        print(vent:stats().closed, vent:bounds().max.x, vent:bounds().size.y, vent:tags().faces.vent > 5)
+        local before = tank:stats().volume
+        tank:union(vent)
+        print(tank:stats().closed, tank:stats().volume > before)
+
+        local ring = box("ring", {1, 0.1, 0.02, at = {2, 3, 0}, rot = {0, 90, 0}})
+        ring:position({2, 3.2, 0}):wrap(tank, {offset = 0.01})
+        print(ring:bounds().max.x, ring:bounds().min.y)
+
+        plane("sheet", 1)
+        box("label", {0.4, 0.2, 0.01, at = {0.4, 1, 0}, rot = {-90, 0, 0}}):wrap(get("sheet"))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(report.log, ["true 0.53 0.3 true", "true true", "0.52 3.15"]);
+    assert_eq!(
+        report.warnings,
+        ["wrap: a part of label lies beyond the border of sheet"]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):wrap(get("a"))"#,
+            "wrap: an object cannot lie on itself",
+        ),
+        (
+            r#"box("a", 1); box("b", {1, at = {5, 0, 0}}):wrap(get("a"))"#,
+            "wrap: the line along its own Z axis misses the surface, place the object in front of \
+             it with +Z pointing away",
+        ),
+        (
+            r#"box("a", 1); box("b", 1):shrinkwrap(get("a"))"#,
+            "object has no function 'shrinkwrap', did you mean 'wrap'?",
+        ),
+    ] {
+        let message = failure(source);
+        assert!(message.contains(expected), "{source}: {message}");
+    }
+}
+
+#[test]
+fn ready_made_parts_fit() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        -- Parts do not use what the script has defined
+        function prism() error("not this one") end
+        local base = box("base", {1, 0.1, 1, at = {0, 2, 0}})
+        for _, head in {"hex", "socket", "round", "flat"} do
+          local b = bolt(head, {r = 0.1, h = 0.5, head = head, at = {1, 0.05, 0}, parent = base})
+          assert(b:stats().closed and b:parent() == base)
+          print(head, b:bounds().min.y, b:bounds().max.y > 2.05, #b:faces("tip"))
+        end
+        local screw = bolt("screw", {r = 0.1, h = 0.5, thread = true, rot = {0, 0, 90}})
+        print(screw:tags().faces.head, screw:stats().closed, screw:bounds().max.x)
+        local rod = thread("rod", {r = 1, h = 4, pitch = 0.5, anchor = "bottom"})
+        print(rod:bounds().min.y, rod:bounds().max, rod:stats().closed)
+        -- Two gears in contact share no space, but they would after half a tooth
+        local function overlap(turn)
+          local a = gear("a", {teeth = 12, r = 1, h = 1, bore = 0.2})
+          local b = gear("b", {teeth = 24, r = 2, h = 1, at = {0, 0, 3}, rot = {0, turn, 0}})
+          assert(a:stats().closed and b:stats().closed)
+          local is_hit = pcall(function() a:intersect(b) end)
+          local volume = if is_hit then a:stats().volume else 0
+          a:delete()
+          if #find("b") > 0 then b:delete() end
+          return volume
+        end
+        print(overlap(7.5) < 0.0001, overlap(0) > 0.01)
+        local pull = handle("pull", {w = 1, h = 0.4, r = 0.05, foot = 0.1})
+        print(pull:tags().faces.foot > 0, pull:stats().closed, pull:bounds().size)
+        local wire = cable("wire", {{0, 1, 0}, {2, 1, 0}}, {r = 0.01, sag = 0.1})
+        print(wire:bounds().min.y, wire:bounds().size.x)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "hex 1.55 true 1",
+            "socket 1.55 true 1",
+            "round 1.55 true 1",
+            "flat 1.55 false 1",
+            "15 true 0.5",
+            "0 {1, 4, 1} true",
+            "true true",
+            "true true {1.2, 0.45, 0.2}",
+            "0.789992 2.00677",
+        ]
+    );
+}
+
+#[test]
+fn surfaces_get_slots_and_grooves() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local case = box("case", {2, 1, 1, at = {0, 5, 0}})
+        local slots = case:faces("front"):vent(4, {border = 0.1, depth = 0.1, bar = 1})
+        -- 7 strips of the same height, 4 of them are slots
+        print(#slots, slots:size(), slots:center().z, case:stats().volume)
+        local slanted = case:faces("right"):vent(2, {border = 0.1, depth = 0.1, slanted = true})
+        print(#slanted, slanted:normal().y > 0.05, case:tags().faces.vent)
+        print(#case:faces("top"):vent(3, {border = 0.1, depth = 0.1, upright = true}))
+
+        local hull = box("hull", 1)
+        box("part", {1, 1, 1, at = {3, 0, 0}, parent = hull})
+        local floor = hull:cut({0, 0, 0}, {1, 0, 0}):groove(0.1, 0.05)
+        -- Open at the ends and around the corners
+        print(hull:stats().closed, hull:stats().volume, #hull:children())
+        hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.1, 0.05)
+        print(hull:stats().closed, hull:stats().volume, hull:faces("groove"):bounds().size)
+        print(#find("*~*"))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "4 0.822859 0.4 1.91771",
+            "2 true 6",
+            "3",
+            "true 0.981 1",
+            "true 0.9765 {1, 1, 1}",
+            "0",
+        ]
+    );
+}
+
+#[test]
+fn impossible_parts_are_explained() {
+    for (source, expected) in [
+        (
+            r#"bolt("a", {r = -1})"#,
+            "bolt: 'r' must be larger than zero",
+        ),
+        (
+            r#"gear("a", {teeth = 20, r = 1, h = 1, bore = 0.9})"#,
+            "gear: 'bore' must be smaller than 0.875 here",
+        ),
+        (
+            r#"thread("a", {r = 1, h = 1, pitch = 2})"#,
+            "thread: 'pitch' is too large for this radius",
+        ),
+        (
+            r#"handle("a", {w = 1, h = 1})"#,
+            "handle: option 'r' is missing (number): radius of the bar",
+        ),
+        (
+            r#"box("a", 1):faces("front"):vent(3, {border = 0.6, depth = 0.1})"#,
+            "vent: inset: the width must be smaller than 0.5 here",
+        ),
+        (
+            r#"plane("a", 1):edges():groove(0.1, 0.1)"#,
+            "groove: only closed objects can have grooves, use solidify or fill first",
+        ),
+        (
+            r#"box("a", 1); cable("a", {{0, 0, 0}, {1, 0, 0}}, {r = 0.1})"#,
+            "cable: pipe: there is already an object named 'a'",
+        ),
+        (
+            r#"screw("a", {r = 1})"#,
+            "unknown name 'screw', did you mean 'bolt'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+    // Nothing remains of a part that could not be finished
+    let mut scene = Scene::new();
+    let source =
+        r#"print(pcall(function() bolt("a", {r = 1, h = 9, thread = true, pitch = 5}) end))"#;
+    let report = try_run(&mut scene, source).unwrap();
+    assert!(report.log[0].contains("'pitch' is too large"), "{report:?}");
+    assert!(report.changes.is_empty(), "{report:?}");
+    let short = Settings {
+        time_limit: Duration::from_millis(200),
+        ..Settings::default()
+    };
+    let source = "for i = 1, 1e9 do thread('a' .. i, {r = 1, h = 100}) end";
+    let error = run(&mut Scene::new(), "test.luau", source, &short).unwrap_err();
+    assert!(error.message.contains("stopped after 0.2 s"), "{error}");
+
+    let source = docs::lookup("gear.luau").unwrap();
+    assert!(source.contains("involute"));
+}
+
+#[test]
+fn impossible_copies_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):array(0, {1, 0, 0})"#,
+            "array: the number of objects must be from 1 to 1000, got 0",
+        ),
+        (
+            r#"box("a", 1):array(2, {0, 0, 0})"#,
+            "array: 'step' must not be zero",
+        ),
+        (
+            r#"box("a", 1):array_around(5, {angle = 0})"#,
+            "array_around: 'angle' must not be zero",
+        ),
+        (
+            r#"box("a", 1):array_along({{0, 0, 0}, {1, 0, 0}})"#,
+            "array_along: give either 'count' or 'distance'",
+        ),
+        (
+            r#"box("a", 1):array_along({{0, 0, 0}, {1, 0, 0}}, {distance = 0.0001})"#,
+            "array_along: the number of objects must be from 1 to 1000, got 10001",
+        ),
+        (
+            r#"box("a", 1):array_along({{0, 0, 0}}, {count = 2})"#,
+            "array_along: the path needs at least 2 points",
+        ),
+        (
+            r#"group("a"):mirror("x")"#,
+            "mirror: 'a' is a group without a mesh",
+        ),
+        (
+            r#"box("a", 1):mirror("x", {name = "a"})"#,
+            "mirror: there is already an object named 'a'",
+        ),
+        (
+            r#"local a = box("a", 1) a:faces("top"):delete() a:solidify(0.6)"#,
+            "solidify: the thickness must be smaller than 0.5 here, because narrow faces such as \
+             bevels would turn inside out",
+        ),
+        (
+            r#"box("a", 1):radial_array(3)"#,
+            "object has no function 'radial_array', did you mean 'array_around'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn impossible_booleans_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):subtract(plane("b", 1))"#,
+            "'b' is not closed, close it with object:edges({border = true}):fill() first",
+        ),
+        (
+            r#"box("a", 1):flip():union(box("b", 1))"#,
+            "'a' is inside out, turn it with object:flip() first",
+        ),
+        (
+            r#"local a = box("a", 1) a:union(a)"#,
+            "an object cannot be combined with itself",
+        ),
+        (
+            r#"box("a", 1):union(find("drill*"))"#,
+            "'others' contains no objects",
+        ),
+        (
+            r#"box("a", 1):intersect(box("b", {1, 1, 1, at = {3, 0, 0}}))"#,
+            "nothing would remain, the objects have nothing in common",
+        ),
+        (
+            r#"box("a", 1):subtract(group("b", {}))"#,
+            "'b' is a group without a mesh",
+        ),
+        (r#"box("a", 1):difference("b")"#, "did you mean 'subtract'?"),
+    ] {
+        let message = failure(source);
+        assert!(message.contains(expected), "{message}");
+    }
 }

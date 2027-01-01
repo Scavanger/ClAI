@@ -48,6 +48,8 @@ struct Shared {
     /// Wakes the main thread while it waits for events of the window.
     proxy: Mutex<Option<EventLoopProxy<()>>>,
     is_open: AtomicBool,
+    /// Why the window was closed if the user did not do it.
+    failure: Mutex<Option<String>>,
 }
 
 /// Controls the window from other threads.
@@ -90,6 +92,11 @@ impl Preview {
         self.shared.is_open.load(Ordering::Acquire)
     }
 
+    /// Why the window has closed itself. `None` while it is open or if somebody closed it.
+    pub fn failure(&self) -> Option<String> {
+        self.shared.failure().clone()
+    }
+
     fn send(&self, request: Request) {
         // Nobody listens any more after a crash of the window, and nothing depends on it
         let _ = self.requests.send(request);
@@ -102,6 +109,10 @@ impl Preview {
 impl Shared {
     fn proxy(&self) -> std::sync::MutexGuard<'_, Option<EventLoopProxy<()>>> {
         self.proxy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn failure(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.failure.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -240,6 +251,7 @@ impl App<'_> {
         }
         let Options { title, takes_focus } = self.host.options;
         self.window = Some(Window::open(event_loop, title, *takes_focus, scene)?);
+        *self.host.shared.failure() = None;
         self.host.shared.is_open.store(true, Ordering::Release);
         Ok(())
     }
@@ -279,6 +291,7 @@ impl ApplicationHandler for App<'_> {
         {
             // The rest of the program does not need the window
             eprintln!("the preview window was closed: {message}");
+            *self.host.shared.failure() = Some(message);
             self.close();
         }
     }

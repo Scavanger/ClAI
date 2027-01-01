@@ -132,6 +132,7 @@ impl Mesh {
         // The outline of each joined face as the half-edge that starts at each vertex
         let mut outlines: HashMap<u32, HashMap<VertId, HalfId>> = HashMap::new();
         let mut tags: HashMap<u32, u32> = HashMap::new();
+        let mut surfaces: HashMap<u32, u32> = HashMap::new();
         for face in &old_faces {
             let f = root(&mut roots, face.like.0);
             if sizes[f as usize] < 2 {
@@ -139,6 +140,10 @@ impl Mesh {
             }
             let common = tags.get(&f).copied().unwrap_or(face.tags);
             tags.insert(f, draft.tag_sets.common(common, face.tags));
+            let surface = surfaces.entry(f).or_insert(face.surface);
+            if *surface != face.surface {
+                *surface = NONE;
+            }
             let outline = outlines.entry(f).or_default();
             for h in face.corners.iter().map(|corner| corner.like) {
                 if group(self, &mut roots, h.twin()) != f
@@ -169,6 +174,7 @@ impl Mesh {
                     return refuse("the joined face would have a hole");
                 }
                 face.tags = tags.get(&f).copied().unwrap_or(0);
+                face.surface = surfaces.get(&f).copied().unwrap_or(NONE);
                 joined.push(face.like);
             }
             face.corners.retain(|c| !dropped[c.vert as usize]);
@@ -182,33 +188,15 @@ impl Mesh {
         if distance < 0.0 {
             return refuse("the distance must not be negative");
         }
-        let verts = self.verts_of(selection)?;
-        // Vertices in neighbouring cells of a grid may be close enough
-        let size = distance.max(1e-12);
-        let cell = |v: VertId| {
-            let place = self.point(v) / size;
-            [place.x.floor(), place.y.floor(), place.z.floor()].map(|c| c as i64)
-        };
-        let mut cells: HashMap<[i64; 3], Vec<VertId>> = HashMap::new();
+        let mut cells = Cells::new(distance);
         let mut targets = HashMap::new();
-        for v in verts {
-            let [x, y, z] = cell(v);
-            let mut near = None;
-            for i in 0..27 {
-                let place = [
-                    x.saturating_add(i / 9 - 1),
-                    y.saturating_add(i / 3 % 3 - 1),
-                    z.saturating_add(i % 3 - 1),
-                ];
-                let others = cells.get(&place).map_or(&[][..], Vec::as_slice);
-                let is_near = |&&o: &&VertId| self.point(o).distance(self.point(v)) <= distance;
-                near = near.or(others.iter().find(is_near).copied());
-            }
+        for v in self.verts_of(selection)? {
+            let near = cells.near(self.point(v)).next();
             match near {
-                Some(target) => {
-                    targets.insert(v, target);
+                Some((target, _)) => {
+                    targets.insert(v, VertId(target));
                 }
-                None => cells.entry([x, y, z]).or_default().push(v),
+                None => cells.add(v.0, self.point(v)),
             }
         }
         self.join_verts(&targets)
@@ -283,7 +271,7 @@ impl Mesh {
             if draft.faces.is_empty() {
                 return refuse("nothing would remain");
             }
-            cancel_opposite_faces(&mut draft.faces);
+            cancel_opposite_faces(&mut draft.faces, |i, _| Some(i));
             *mesh = draft.build_loosely()?.mesh;
             let joined = sums.keys().copied().filter(|&v| mesh.has_vert(v));
             let joined: Vec<VertId> = joined.collect();
@@ -523,7 +511,8 @@ pub(super) struct Line {
     pub is_closed: bool,
 }
 
-fn root(roots: &mut [u32], mut f: u32) -> u32 {
+/// The first element of the group that an element belongs to.
+pub(crate) fn root(roots: &mut [u32], mut f: u32) -> u32 {
     while roots[f as usize] != f {
         roots[f as usize] = roots[roots[f as usize] as usize];
         f = roots[f as usize];
@@ -531,9 +520,54 @@ fn root(roots: &mut [u32], mut f: u32) -> u32 {
     f
 }
 
+/// Points in a grid of cubes, so that close ones are found quickly.
+pub(super) struct Cells {
+    distance: f64,
+    cells: HashMap<[i64; 3], Vec<(u32, DVec3)>>,
+}
+
+impl Cells {
+    pub fn new(distance: f64) -> Self {
+        Self {
+            distance,
+            cells: HashMap::new(),
+        }
+    }
+
+    fn cell(&self, point: DVec3) -> [i64; 3] {
+        let place = point / self.distance.max(1e-12);
+        [place.x.floor(), place.y.floor(), place.z.floor()].map(|c| c as i64)
+    }
+
+    pub fn add(&mut self, id: u32, point: DVec3) {
+        let cell = self.cell(point);
+        self.cells.entry(cell).or_default().push((id, point));
+    }
+
+    /// The points that are not farther away than the distance, and how far they are.
+    pub fn near(&self, point: DVec3) -> impl Iterator<Item = (u32, f64)> {
+        let [x, y, z] = self.cell(point);
+        // Points in neighbouring cells may be close enough
+        let around = (0..27).map(move |i| {
+            [
+                x.saturating_add(i / 9 - 1),
+                y.saturating_add(i / 3 % 3 - 1),
+                z.saturating_add(i % 3 - 1),
+            ]
+        });
+        let others = around.filter_map(|cell| self.cells.get(&cell)).flatten();
+        let others = others.map(move |(id, other)| (*id, other.distance(point)));
+        others.filter(|(_, distance)| *distance <= self.distance)
+    }
+}
+
 /// Removes pairs of faces that lie on each other and look in opposite directions, as where
-/// two boxes are joined.
-fn cancel_opposite_faces(faces: &mut Vec<DraftFace>) {
+/// two boxes are joined. Only faces of different groups are compared, and those without a group
+/// stay. Returns the old indices of the remaining faces.
+pub(super) fn cancel_opposite_faces(
+    faces: &mut Vec<DraftFace>,
+    group: impl Fn(usize, &DraftFace) -> Option<usize>,
+) -> Vec<usize> {
     // The corners from the smallest one on, in one direction
     let key = |face: &DraftFace, forward: bool| {
         let mut verts: Vec<u32> = face.corners.iter().map(|c| c.vert).collect();
@@ -544,14 +578,22 @@ fn cancel_opposite_faces(faces: &mut Vec<DraftFace>) {
         verts.rotate_left(first);
         verts
     };
-    let mut open: HashMap<Vec<u32>, usize> = HashMap::new();
+    let mut open: HashMap<Vec<u32>, (usize, usize)> = HashMap::new();
     let mut is_gone = vec![false; faces.len()];
     for (i, face) in faces.iter().enumerate() {
-        if let Some(other) = open.remove(&key(face, false)) {
-            is_gone[i] = true;
-            is_gone[other] = true;
-        } else {
-            open.insert(key(face, true), i);
+        let Some(group) = group(i, face) else {
+            continue;
+        };
+        let opposite = key(face, false);
+        match open.get(&opposite) {
+            Some(&(other, other_group)) if other_group != group => {
+                open.remove(&opposite);
+                is_gone[i] = true;
+                is_gone[other] = true;
+            }
+            _ => {
+                open.insert(key(face, true), (i, group));
+            }
         }
     }
     let mut i = 0;
@@ -559,4 +601,5 @@ fn cancel_opposite_faces(faces: &mut Vec<DraftFace>) {
         i += 1;
         !is_gone[i - 1]
     });
+    (0..is_gone.len()).filter(|&i| !is_gone[i]).collect()
 }

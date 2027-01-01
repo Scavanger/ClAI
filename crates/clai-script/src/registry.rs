@@ -44,11 +44,21 @@ pub enum Kind {
     Choice(&'static [&'static str]),
     /// An object or its name.
     Object,
-    /// A list of objects or names.
+    /// Objects or names in a list, or one alone.
     Objects,
     Points,
     /// Lists of point numbers that start at 1.
     Corners,
+    /// A place in the plane of an outline.
+    Flat,
+    /// Width and height, or one number for both.
+    FlatSize,
+    /// The points of a flat line.
+    Outline,
+    /// Several outlines in a list, or one alone.
+    Outlines,
+    /// Outlines with a position and a turn.
+    Sections,
     /// Lowest and highest value. Both may be infinite.
     Range,
     /// Several numbers, or one.
@@ -73,9 +83,14 @@ impl Kind {
                 quoted.join(" or ")
             }
             Kind::Object => "object or its name".to_owned(),
-            Kind::Objects => "list of objects".to_owned(),
+            Kind::Objects => "object or list of objects".to_owned(),
             Kind::Points => "list of {x, y, z}".to_owned(),
             Kind::Corners => "list of faces, each a list of point numbers".to_owned(),
+            Kind::Flat => "{x, y}".to_owned(),
+            Kind::FlatSize => "{x, y} or number".to_owned(),
+            Kind::Outline => "list of {x, y}".to_owned(),
+            Kind::Outlines => "list of outlines, each a list of {x, y}".to_owned(),
+            Kind::Sections => "list of {outline, at = {x, y, z}, rot = {x, y, z}}".to_owned(),
             Kind::Range => "{from, to}".to_owned(),
             Kind::Nums => "number or list of numbers".to_owned(),
             Kind::Function => "function".to_owned(),
@@ -101,6 +116,7 @@ pub enum Default {
     Int(u32),
     Bool(bool),
     Text(&'static str),
+    Zero2,
     Zero3,
 }
 
@@ -168,6 +184,9 @@ pub struct Func {
 pub struct Topic {
     pub name: &'static str,
     pub doc: &'static str,
+    /// Agents need it only for some models. The reference names its functions, and everything
+    /// else about them is loaded when it is needed.
+    pub is_special: bool,
     pub funcs: &'static [Func],
 }
 
@@ -177,47 +196,98 @@ pub static TOPICS: &[Topic] = &[
     crate::api::object::TOPIC,
     crate::api::selection::TOPIC,
     crate::api::edit::TOPIC,
+    crate::api::boolean::TOPIC,
     crate::api::files::TOPIC,
+    crate::api::curves::TOPIC,
+    crate::api::smooth::TOPIC,
+    crate::api::parts::TOPIC,
+    crate::api::deform::TOPIC,
+    crate::api::modify::TOPIC,
+    crate::api::cleanup::TOPIC,
 ];
 
 pub fn funcs() -> impl Iterator<Item = &'static Func> {
     TOPICS.iter().flat_map(|topic| topic.funcs)
 }
 
+/// Whether the reference only names this function.
+pub fn is_special(func: &Func) -> bool {
+    let is_same = |other: &Func| (other.on, other.name) == (func.on, func.name);
+    let mut special = TOPICS.iter().filter(|topic| topic.is_special);
+    special.any(|topic| topic.funcs.iter().any(is_same))
+}
+
 /// Names agents know from other programs.
 const SYNONYMS: &[(&str, &str)] = &[
     ("angle", "rot"),
+    ("auto_smooth", "shade"),
     ("ball", "sphere"),
+    ("carve", "subtract"),
     ("clone", "duplicate"),
+    ("conform", "wrap"),
     ("copy", "duplicate"),
     ("cube", "box"),
     ("cuboid", "box"),
     ("cyl", "cylinder"),
     ("destroy", "delete"),
+    ("difference", "subtract"),
     ("dimensions", "size"),
     ("donut", "torus"),
+    ("extrude_shape", "shape"),
     ("height", "h"),
+    ("hollow", "solidify"),
+    ("intersection", "intersect"),
+    ("hose", "pipe"),
+    ("join", "union"),
+    ("grille", "vent"),
+    ("knob", "lathe"),
+    ("linear_array", "array"),
     ("load", "import"),
     ("location", "at"),
     ("name", "rename"),
     ("ngon", "prism"),
     ("offset", "move"),
     ("origin", "anchor"),
+    ("panel_line", "groove"),
+    ("path_array", "array_along"),
     ("pivot", "anchor"),
     ("points", "verts"),
-    ("polygon", "mesh"),
+    ("polar_array", "array_around"),
+    ("plate", "shape"),
+    ("polygon", "shape"),
     ("pos", "at"),
     ("pos", "position"),
     ("position", "at"),
+    ("radial_array", "array_around"),
     ("radius", "r"),
+    ("rectangle", "rect"),
+    ("project", "wrap"),
     ("remove", "delete"),
+    ("revolve", "lathe"),
     ("ring", "torus"),
     ("rotation", "rot"),
+    ("round", "fillet"),
+    ("rounded_rect", "rect"),
+    ("rope", "cable"),
     ("save", "export"),
+    ("screw", "bolt"),
     ("segments", "seg"),
+    ("shade_flat", "shade"),
+    ("shade_smooth", "shade"),
+    ("shell", "solidify"),
+    ("shrinkwrap", "wrap"),
     ("sides", "n"),
+    ("skin", "loft"),
+    ("smooth", "shade"),
+    ("spin", "lathe"),
+    ("subdivide_edges", "loop_cut"),
     ("subdivisions", "seg"),
+    ("subsurf", "subdivide"),
+    ("symmetrize", "mirror"),
+    ("thicken", "solidify"),
+    ("thickness", "depth"),
     ("translate", "move"),
+    ("tube", "pipe"),
     ("vec3", "vec"),
     ("vector3", "vec"),
     ("vertices", "verts"),
