@@ -23,8 +23,14 @@ struct Client {
 
 impl Client {
     fn start(directory: &Path) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_clai"))
-            .args(["mcp", "--time-limit", "20"])
+        Self::start_with(directory, |_| {})
+    }
+
+    fn start_with(directory: &Path, change: impl FnOnce(&mut Command)) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clai"));
+        command.args(["mcp", "--time-limit", "20"]);
+        change(&mut command);
+        let mut process = command
             .current_dir(directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -112,6 +118,19 @@ impl Client {
 
     fn session(&mut self, arguments: Value) -> String {
         self.text("session", arguments)
+    }
+
+    /// Closes the connection. The server has to end by itself.
+    fn end(mut self) {
+        self.input = None;
+        for _ in 0..200 {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                assert!(status.success());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("the server is still running");
     }
 }
 
@@ -376,13 +395,56 @@ fn the_server_ends_with_the_connection() {
     let directory = Directory::new("mcp-end");
     let mut client = Client::start(directory.path());
     client.run(r#"box("a", 1)"#);
-    client.input = None;
-    for _ in 0..200 {
-        if let Some(status) = client.process.try_wait().unwrap() {
-            assert!(status.success());
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    client.end();
+}
+
+/// Needs a display. On Linux, run the tests with `xvfb-run` if there is none.
+#[test]
+fn the_preview_window_can_be_opened_again() {
+    let directory = Directory::new("mcp-preview");
+    let mut client = Client::start_with(directory.path(), |command| {
+        command.arg("--preview");
+    });
+    let window = |client: &mut Client| {
+        let status = client.session(json!({"action": "status"}));
+        status.contains("preview window: open")
+    };
+    assert!(window(&mut client));
+    for _ in 0..2 {
+        client.run("box('a', 1) get('a'):delete() box('b', 1) get('b'):rename('c'):delete()");
+        client.run("box('a', 1)");
+        client.session(json!({"action": "preview_off"}));
+        client.session(json!({"action": "undo"}));
+        let reply = client.session(json!({"action": "preview_on"}));
+        assert_eq!(reply, "the preview window is open");
+        assert!(window(&mut client));
+        // It is already open
+        client.session(json!({"action": "preview_on"}));
     }
-    panic!("the server is still running");
+    // Images do not depend on the window
+    let reply = client.call(
+        "run",
+        json!({"script": "box('d', 1)", "view": {"size": 64}}),
+    );
+    reply.image_size();
+    client.end();
+}
+
+/// Other systems always have a display.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_server_works_without_a_display() {
+    let directory = Directory::new("mcp-no-display");
+    let mut client = Client::start_with(directory.path(), |command| {
+        command.arg("--preview");
+        for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+            command.env_remove(name);
+        }
+    });
+    for _ in 0..2 {
+        let error = client.error("session", json!({"action": "preview_on"}));
+        assert!(error.contains("no display"), "{error}");
+    }
+    assert_eq!(client.run("box('a', 1)"), "+ a 8v 6f, closed");
+    client.end();
 }

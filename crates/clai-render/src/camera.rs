@@ -25,7 +25,7 @@ pub enum View {
     },
 }
 
-const NAMED: [(&str, View); 7] = [
+pub(crate) const NAMED: [(&str, View); 7] = [
     ("persp", View::PERSPECTIVE),
     ("front", View::Front),
     ("back", View::Back),
@@ -42,7 +42,7 @@ impl View {
         pitch: 25.0,
     };
 
-    fn angles(self) -> (f64, f64) {
+    pub(crate) fn angles(self) -> (f64, f64) {
         match self {
             View::Front => (0.0, 0.0),
             View::Back => (180.0, 0.0),
@@ -116,7 +116,7 @@ impl FromStr for View {
 }
 
 /// Tangent of half the vertical opening angle, about that of a portrait lens.
-const TANGENT: f64 = 0.25;
+pub(crate) const TANGENT: f64 = 0.25;
 /// Part of the image that stays free around the content.
 const MARGIN: f64 = 0.1;
 
@@ -138,6 +138,47 @@ pub(crate) struct Camera {
 }
 
 impl Camera {
+    /// Looks at a point from a distance. Without perspective, the visible area has the same
+    /// size as it would have with perspective at this distance.
+    pub fn around(view: View, target: DVec3, distance: f64, aspect: f64) -> Self {
+        let axes = view.axes();
+        Self {
+            axes,
+            position: target + axes.z_axis * distance,
+            projection: if view.has_perspective() {
+                Projection::Perspective
+            } else {
+                Projection::Parallel(TANGENT * distance)
+            },
+            near: 0.0,
+            far: 1.0,
+            aspect,
+        }
+    }
+
+    /// The opposite of [`Camera::around`]: the point in the middle of the image that is as
+    /// far away as `center`, and its distance.
+    pub fn target(&self, center: DVec3) -> (DVec3, f64) {
+        let back = self.axes.z_axis;
+        let depth = back.dot(self.position - center);
+        let distance = match self.projection {
+            Projection::Parallel(half_height) => half_height / TANGENT,
+            Projection::Perspective => depth,
+        };
+        (self.position - back * depth, distance)
+    }
+
+    /// Start and direction of the line of sight through a point of the image. The image
+    /// reaches from -1 to 1 in both directions.
+    pub fn ray(&self, at: DVec2) -> (DVec3, DVec3) {
+        let half_height = self.half_height().unwrap_or(TANGENT);
+        let offset = self.axes * DVec3::new(at.x * self.aspect, at.y, 0.0) * half_height;
+        match self.projection {
+            Projection::Parallel(_) => (self.position + offset, -self.axes.z_axis),
+            Projection::Perspective => (self.position, offset - self.axes.z_axis),
+        }
+    }
+
     /// Width and height that points cover in the direction of a view, without perspective.
     pub fn extent(view: View, points: &[DVec3]) -> DVec2 {
         let turn = view.axes().transpose();
@@ -193,6 +234,10 @@ impl Camera {
         }
     }
 
+    pub fn has_perspective(&self) -> bool {
+        matches!(self.projection, Projection::Perspective)
+    }
+
     /// Half the height of the visible area, `None` with perspective.
     pub fn half_height(&self) -> Option<f64> {
         match self.projection {
@@ -234,6 +279,12 @@ impl Camera {
                 self.near = (0.98 * (own - max)).max(2e-3 * self.far);
             }
         }
+        self
+    }
+
+    /// Keeps things visible that are this close, even if the scene is large.
+    pub fn with_near_below(mut self, limit: f64) -> Self {
+        self.near = self.near.min(limit);
         self
     }
 

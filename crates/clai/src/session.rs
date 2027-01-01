@@ -2,6 +2,7 @@
 
 use crate::tools::{Action, DocsArgs, InspectArgs, Mode, RunArgs, SessionArgs, ViewArgs, Views};
 use clai_io::{FileAccess, project};
+use clai_render::preview::Preview;
 use clai_render::{RenderError, Renderer, Shot, Target};
 use clai_scene::{History, NodeId, Scene};
 use clai_script::{Settings, changes, docs, inspect};
@@ -32,6 +33,8 @@ pub struct Session {
     settings: Settings,
     /// Opened when the first image is needed.
     renderer: Option<Renderer>,
+    /// The window for the user.
+    preview: Option<Preview>,
     /// Projects that were opened or saved here and may be replaced without asking.
     own_files: HashSet<PathBuf>,
 }
@@ -42,18 +45,19 @@ fn read<T: DeserializeOwned>(args: Value) -> Result<T, String> {
 }
 
 impl Session {
-    pub fn new(settings: Settings) -> Self {
+    pub fn new(settings: Settings, preview: Option<Preview>) -> Self {
         Self {
             history: History::default(),
             settings,
             renderer: None,
+            preview,
             own_files: HashSet::new(),
         }
     }
 
     /// Runs a tool. `None` if there is no tool with this name.
     pub fn call(&mut self, tool: &str, args: Value) -> Option<Result<Reply, String>> {
-        Some(match tool {
+        let result = match tool {
             "run" => read(args).and_then(|args| self.run(&args)),
             "view" => read(args).and_then(|args| self.view(&args)),
             "inspect" => read(args).and_then(|args| self.inspect(&args)),
@@ -62,7 +66,11 @@ impl Session {
             }
             "session" => read(args).and_then(|args| self.manage(&args)),
             _ => return None,
-        })
+        };
+        if let Some(preview) = &self.preview {
+            preview.show(self.history.scene());
+        }
+        Some(result)
     }
 
     fn run(&mut self, args: &RunArgs) -> Result<Reply, String> {
@@ -157,6 +165,18 @@ impl Session {
                 self.history.set_checkpoint(name()?);
                 return Ok(Reply::text(format!("checkpoint '{}' set", name()?)));
             }
+            Action::PreviewOn => {
+                let preview = self.preview.as_ref().ok_or("there is no window here")?;
+                let opened = preview.open(self.history.scene());
+                opened.map_err(|error| format!("cannot open the preview window: {error}"))?;
+                return Ok(Reply::text("the preview window is open"));
+            }
+            Action::PreviewOff => {
+                if let Some(preview) = &self.preview {
+                    preview.close();
+                }
+                return Ok(Reply::text("the preview window is closed"));
+            }
             Action::New => {
                 self.history.commit(Scene::new());
                 return Ok(Reply::text("the scene is empty now"));
@@ -198,12 +218,18 @@ impl Session {
             true => "none".to_owned(),
             false => checkpoints.join(", "),
         };
+        let has_window = self.preview.as_ref().is_some_and(Preview::is_open);
+        let window = if has_window {
+            "\npreview window: open"
+        } else {
+            ""
+        };
         let objects = self.history.scene().len();
         let directory = self.files().map(FileAccess::base).unwrap_or_default();
         format!(
             "{objects} objects, {undo} undo steps, {redo} redo steps\n\
              checkpoints: {checkpoints}\n\
-             working directory: {directory}"
+             working directory: {directory}{window}"
         )
     }
 

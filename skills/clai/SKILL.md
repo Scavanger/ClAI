@@ -11,7 +11,7 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 | `view` | Renders the scene as one image. `run` returns the same image when it gets `view`. |
 | `inspect` | Lists all objects, or measures one of them. |
 | `docs` | Explains script functions. |
-| `session` | Undo, redo, checkpoints, and `.clai` project files. |
+| `session` | Undo, redo, checkpoints, `.clai` project files, and the preview window. |
 
 ## Workflow
 
@@ -77,6 +77,8 @@ cabinet:edges({sharp = 30}):bevel(0.003, {seg = 2})
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
 - Compare the size that `inspect` reports with your plan.
+
+The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time. They can look at an exported file with `clai view model.glb`, which also works without you.
 
 An image costs about width x height / 750 tokens, so the default is about 850. For a quick look, `views: ["persp"]` with `size: 400` is enough.
 

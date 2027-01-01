@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- A block of clay from which a bright cube is carved. icon.png is this image with 256 x 256 pixels. -->
+  <defs>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d9bd"/><stop offset="1" stop-color="#e3b48c"/></linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cf9a70"/><stop offset="1" stop-color="#b57d54"/></linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c6a48"/><stop offset="1" stop-color="#7b4f34"/></linearGradient>
+    <mask id="block"><polygon points="128,46.2 198.9,87.1 198.9,168.9 128,209.8 57.1,168.9 57.1,87.1" fill="#fff" stroke="#fff" stroke-width="80" stroke-linejoin="round"/></mask>
+    <mask id="core"><polygon points="128,83.2 160.8,102.1 160.8,139.9 128,158.8 95.2,139.9 95.2,102.1" fill="#fff" stroke="#fff" stroke-width="28" stroke-linejoin="round"/></mask>
+  </defs>
+  <g mask="url(#block)">
+    <polygon points="17.1,64 128,128 128,256 17.1,192" fill="url(#left)"/>
+    <polygon points="128,128 238.9,64 238.9,192 128,256" fill="url(#right)"/>
+    <polygon points="128,0 238.9,64 128,128 17.1,64" fill="url(#top)"/>
+  </g>
+  <polygon points="128,128 69.1,162 69.1,94 128,60" fill="#5f3c27"/>
+  <polygon points="128,128 128,60 186.9,94 186.9,162" fill="#8a5a3c"/>
+  <polygon points="128,128 186.9,162 128,196 69.1,162" fill="#c99670"/>
+  <g mask="url(#core)">
+    <polygon points="81.2,94 128,121 128,175 81.2,148" fill="#ff9f30"/>
+    <polygon points="128,121 174.8,94 174.8,148 128,175" fill="#e2700f"/>
+    <polygon points="128,67 174.8,94 128,121 81.2,94" fill="#ffe3a8"/>
+  </g>
+</svg>

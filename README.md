@@ -2,11 +2,11 @@
 
 A headless polygon mesh modeller for AI agents, written in Rust. The name plays on *clay* and *AI*.
 
-ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and video through a small built-in MCP interface. It has no graphical interface apart from an optional preview window.
+ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and video through a small built-in MCP interface. It has no graphical interface apart from an optional window to look at models.
 
-![A stone well with a wooden roof, rendered by ClAI](Doc/images/well.png)
+![A sci-fi supply box with rounded corners, latches, vents and a display, rendered by ClAI](Doc/images/scifi-box.png)
 
-> **Status:** early development. Agents can build models from basic shapes, edit them with tools such as bevel, extrude and loop cut, look at them and export them. A preview window, booleans, UVs and textures follow.
+> **Status:** early development. Agents can build models from basic shapes, edit them with tools such as bevel, extrude and loop cut, look at them and export them. A preview window shows the model while the agent works. Booleans, UVs and textures follow.
 
 ## Goals
 
@@ -24,7 +24,7 @@ claude mcp add --scope user clai -- clai mcp    # registers ClAI in Claude Code
 clai skill --out ~/.claude/skills               # teaches Claude how to use it
 ```
 
-Then ask for a model, for example: *Build a wooden stool with ClAI, show it to me and export it as stool.glb.* The [setup guide](Doc/mcp.md) covers other clients and all options.
+Then ask for a model, for example: *Build a wooden stool with ClAI, show it to me and export it as stool.glb.* Ask the agent to open the preview if you want to watch it work. The [setup guide](Doc/mcp.md) covers other clients, the preview window and all options.
 
 | Tool | Purpose |
 |---|---|
@@ -32,7 +32,7 @@ Then ask for a model, for example: *Build a wooden stool with ClAI, show it to m
 | `view` | Renders one image with one or more labelled views, as clay, wireframe, tags or normals |
 | `inspect` | Lists the objects or measures one of them |
 | `docs` | Explains script functions |
-| `session` | Undo, redo, checkpoints and `.clai` project files |
+| `session` | Undo, redo, checkpoints, `.clai` project files and the preview window |
 
 ## Scripts
 
@@ -48,6 +48,7 @@ export("crate.glb")
 
 ```sh
 clai run crate.luau     # runs the script and writes crate.glb
+clai view crate.glb     # shows it in a window, and again after each change
 clai docs               # lists all script functions
 clai docs box           # explains one of them
 ```
@@ -55,7 +56,7 @@ clai docs box           # explains one of them
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
 - Files can be imported and exported as glTF (`.glb`, `.gltf`) and OBJ. More formats will follow.
-- Larger examples: [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau) (see the image above), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
+- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
 
 ![A chair with rounded edges and a crate with iron corners, rendered by ClAI](Doc/images/chair-and-crate.png)
 

@@ -1,4 +1,4 @@
-//! Access to a graphics adapter without a window.
+//! Access to a graphics adapter.
 
 use wgpu::{RequestAdapterError, RequestDeviceError};
 
@@ -15,7 +15,8 @@ pub enum GpuError {
     Readback(String),
 }
 
-/// An open graphics device for offscreen work.
+/// An open graphics device. Copies refer to the same one.
+#[derive(Clone)]
 pub struct Gpu {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
@@ -29,28 +30,52 @@ impl Gpu {
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
             );
-            match Self::open(&instance, false).await {
-                Ok(gpu) => Ok(gpu),
-                // The first error says more about the problem
-                Err(error) => Self::open(&instance, true).await.map_err(|_| error),
-            }
+            Ok(Self::open(&instance, None).await?.0)
         })
     }
 
-    async fn open(instance: &wgpu::Instance, software: bool) -> Result<Self, GpuError> {
+    /// Opens an adapter that can draw into a window.
+    pub(crate) fn for_window(
+        instance: &wgpu::Instance,
+        surface: &wgpu::Surface,
+    ) -> Result<(Self, wgpu::Adapter), GpuError> {
+        pollster::block_on(Self::open(instance, Some(surface)))
+    }
+
+    async fn open(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<(Self, wgpu::Adapter), GpuError> {
+        match Self::open_one(instance, surface, false).await {
+            Ok(opened) => Ok(opened),
+            // The first error says more about the problem
+            Err(error) => {
+                let software = Self::open_one(instance, surface, true).await;
+                software.map_err(|_| error)
+            }
+        }
+    }
+
+    async fn open_one(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        software: bool,
+    ) -> Result<(Self, wgpu::Adapter), GpuError> {
         let options = wgpu::RequestAdapterOptions {
             force_fallback_adapter: software,
+            compatible_surface: surface,
             ..Default::default()
         };
         let adapter = instance.request_adapter(&options).await;
         let adapter = adapter.map_err(GpuError::NoAdapter)?;
         let opened = adapter.request_device(&Default::default()).await;
         let (device, queue) = opened.map_err(GpuError::NoDevice)?;
-        Ok(Self {
+        let gpu = Self {
             device,
             queue,
             info: adapter.get_info(),
-        })
+        };
+        Ok((gpu, adapter))
     }
 
     /// Adapter name and graphics API, for example `llvmpipe (vulkan)`.

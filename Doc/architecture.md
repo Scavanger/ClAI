@@ -93,6 +93,21 @@ Operations live in `src/edit/` and follow common rules:
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.
 - Tests compare images with `crates/clai-render/tests/images`. Adapters differ slightly, so a small share of the pixels may be different. CI runs them on all three platforms and keeps the images of failed comparisons as artifacts. After a wanted change, run `UPDATE_IMAGES=1 cargo test -p clai-render` and look at the new images.
 
+## Preview window
+
+`clai-render::preview` shows the same model in a window for the user. It uses the pipelines, shader and model of the images (`painter.rs`, `model.rs`), but opens its own graphics device, so that a problem of the window does not affect the images.
+
+- `preview::run` keeps the main thread for the window and does all other work on a second thread, which controls the window through a `Preview`. The event loop starts with the first request to open the window. It can be created only once in a program, so it keeps running after the window was closed.
+- Every message contains a whole scene. That is cheap, because scenes share their meshes. The window compares it with the one before and builds the model only if something has changed.
+- The window draws only after input or changes. While nothing happens it needs no computing time.
+- The camera keeps the whole model in view until the user pans or zooms. After that it stays where the user has put it, whatever the agent does.
+- An error of the window closes it and is written to the error output. Nothing else depends on the window.
+- `clai view` looks at the time and size of its files five times per second instead of asking the system for changes, which works the same everywhere, also on network drives. It loads them only after they have stayed the same for one interval, so it rarely meets a half-written file. If it does, the last model stays visible below the message.
+- Hidden and selected objects are remembered by name, so they stay the same when the scene is replaced by a similar one. They belong to the window and never change the scene.
+- The window is dark, the images are light. `theme.rs` has the colours that differ. The colours of the model and its tags are the same in both.
+- `icon.png` is drawn from `icon.svg`. Windows shows it in the title bar and the taskbar, X11 in the way the desktop wants it. Wayland and macOS have no icons for single windows.
+- `viewer.rs` handles input and controls, `objects.rs` prepares the list and the numbers, and `screen.rs` draws into any image. None of them knows the window, so tests run them without a display and send them events. `window.rs` connects them with winit.
+
 ## Files
 
 `clai-io` turns objects into bytes and back. It does not open files itself, apart from `FileAccess`, which decides whether a script may use a path.

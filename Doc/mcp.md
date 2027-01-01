@@ -68,12 +68,36 @@ Ask your agent for something simple:
 | `--dir <DIR>` | Working directory. All paths are relative to it. Default: the directory in which the client starts the server; for Claude Code that is the directory in which you started Claude Code. The agent can ask for it with the `status` action of the `session` tool. |
 | `--allow <DIR>` | Another directory the agent may read and write. Can be repeated. |
 | `--time-limit <SECONDS>` | Time after which a script is stopped. Default: 30. |
+| `--preview` | Opens the preview window at once. Without it, the window opens when you ask the agent for it. |
 
 The agent can read and write models and projects in the working directory and the allowed directories, and nothing else. It can replace files there, so do not choose a directory with files you cannot lose.
+
+## Preview window
+
+The window shows the model while the agent works on it. Ask the agent to open it, for example *Open the preview so I can watch*, or start the server with `--preview`. You can close it at any time and have it opened again; the server and the scene do not depend on it.
+
+| Input | Effect |
+|---|---|
+| Drag with the left button | Turn |
+| Drag with the right or middle button, or with Shift and the left button | Move |
+| Mouse wheel, or pinch on a trackpad | Zoom to the pointer |
+| Click an object, or its name in the list | Select it and show its size, tags and other details |
+| Click the background, or `Esc` | Select nothing |
+| Double-click an object | Show it as large as possible |
+| Double-click the background | Show everything |
+| `F` | Show the selected object, or everything if none is selected |
+| `1`, `2`, `3`, `4` | Clay, wireframe, tags, normals |
+
+The bar at the top has buttons for the same modes and for the directions to look from. The list on the left hides and shows objects. This only affects the window, not the model, the images of the agent or exported files.
+
+While the agent works, the camera keeps the whole model in view until you move or zoom. Showing everything turns that on again.
+
+The same window shows files without an agent: `clai view chair.glb` opens a model (`.glb`, `.gltf`, `.obj`) or a project (`.clai`), and loads it again whenever the file changes.
 
 ## Problems
 
 - **"started in '/', choose a working directory with --dir":** the client starts servers in the root of the file system. Add `--dir`.
 - **The client does not find `clai`:** many clients do not use the `PATH` of your terminal. Write the full path. In JSON, write `/` or `\\` instead of `\` in Windows paths.
 - **No images:** run `clai doctor`. On Linux without a graphics card, install a software Vulkan driver (`mesa-vulkan-drivers` on Debian and Ubuntu). Everything except images works without it.
+- **No preview window:** it needs a display. On a server without one, or in a container, the agent gets a message and everything else works.
 - **The scene is gone:** it lives in the running server. Ask the agent to save a project before you close the client.

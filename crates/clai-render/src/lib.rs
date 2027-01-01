@@ -5,7 +5,10 @@ mod gpu;
 mod image;
 mod model;
 mod overlay;
+mod painter;
+pub mod preview;
 mod renderer;
+mod theme;
 
 pub use camera::{UnknownView, View};
 pub use gpu::{Gpu, GpuError};
@@ -51,6 +54,15 @@ pub struct Shot {
     pub focus: Vec<Target>,
     /// The image has about `size` x `size` pixels. Its shape follows the content.
     pub size: u32,
+}
+
+impl Mode {
+    pub(crate) const ALL: [(&str, Mode); 4] = [
+        ("Clay", Mode::Clay),
+        ("Wire", Mode::Wire),
+        ("Tags", Mode::Tags),
+        ("Normals", Mode::Normals),
+    ];
 }
 
 impl Shot {

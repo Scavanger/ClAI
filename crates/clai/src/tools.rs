@@ -94,7 +94,7 @@ pub struct SessionArgs {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Action {
     Status,
     New,
@@ -104,6 +104,8 @@ pub enum Action {
     Redo,
     Checkpoint,
     Restore,
+    PreviewOn,
+    PreviewOff,
 }
 
 fn view_properties() -> Value {
@@ -181,11 +183,13 @@ pub fn definitions() -> Vec<Tool> {
         )),
         tool(
             "session",
-            "Manage the project. Everything except save can be undone.",
+            "Manage the project. Everything that changes the scene can be undone. preview_on opens \
+             a window in which the user can watch the model.",
             json!({
                 "action": {
                     "enum": [
-                        "status", "new", "open", "save", "undo", "redo", "checkpoint", "restore"
+                        "status", "new", "open", "save", "undo", "redo", "checkpoint", "restore",
+                        "preview_on", "preview_off"
                     ]
                 },
                 "path": {"type": "string", "description": "open, save: a .clai file"},
