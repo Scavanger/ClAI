@@ -1787,7 +1787,7 @@ hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
 
 ## deform
 
-Bend, twist or taper whole objects.
+Bend, twist or taper whole objects, or lay flat ones onto a surface.
 
 ### bend
 
@@ -1845,6 +1845,26 @@ Makes the object thinner or thicker towards the upper end of one of its own axes
 
 ```lua
 box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)
+```
+
+### wrap
+
+```
+object:wrap(onto, {offset=0}) -> object
+```
+
+Lays a flat object onto the surface of another one, for vents, ribs and signs on round bodies. Place it in front of the surface, with its own +Z pointing away from it. Lengths along the surface stay the same, and the plane through its position comes to lie on the surface. Edges are added where the surface bends.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `onto` | object or its name | required | object with the surface |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+
+```lua
+local tank = cylinder("tank", {r = 0.5, h = 1, seg = 64})
+local vent = box("vent", {0.6, 0.3, 0.06, at = {0, 0, 1}})
+vent:faces("front"):vent(5, {border = 0.03, depth = 0.02})
+tank:union(vent:wrap(tank))
 ```
 
 ## modify

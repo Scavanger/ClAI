@@ -124,6 +124,7 @@ handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0
 bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})
 ```
 
+- **Details on round bodies:** build them flat, place them in front of the body and use `detail:wrap(body)` from the topic `deform`. Then `union` or `subtract` joins or cuts them as usual.
 - **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected.
 - **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.

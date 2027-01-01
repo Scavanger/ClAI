@@ -18,6 +18,7 @@ mod repeat;
 mod solidify;
 mod subdivide;
 mod support;
+mod wrap;
 
 use crate::mesh::Mesh;
 use crate::primitives::ShapeError;

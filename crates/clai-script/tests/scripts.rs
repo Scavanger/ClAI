@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, subdivide, shade, bend, twist, taper, mirror, array, array_around, array_along, solidify, apply",
+             union, intersect, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -980,7 +980,8 @@ fn docs_find_topics_and_functions() {
     // Means something else for each shape
     assert!(!reference.contains("\n  size: "), "{reference}");
     // Special functions are named, and their topic explains them
-    let line = "\n  deform (object:bend, object:twist, object:taper) - Bend, twist or taper";
+    let line =
+        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Bend, twist or taper";
     assert!(reference.contains(line), "{reference}");
     assert!(!reference.contains("object:bend("), "{reference}");
     let help = docs::lookup("deform").unwrap();
@@ -988,7 +989,7 @@ fn docs_find_topics_and_functions() {
         help.contains("\nobject:bend(degrees, {[toward], "),
         "{help}"
     );
-    assert_eq!(help.matches("Example:").count(), 3);
+    assert_eq!(help.matches("Example:").count(), 4);
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));
@@ -1396,6 +1397,57 @@ fn edges_look_hard_or_smooth() {
         let message = failure(source);
         let message = message.lines().next().unwrap();
         assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn flat_details_lie_on_round_bodies() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local base = group("base", {at = {0, 3, 0}, rot = {0, 90, 0}})
+        local tank = cylinder("tank", {r = 0.5, h = 1, seg = 64, parent = base})
+        local vent = box("vent", {0.6, 0.3, 0.06, at = {0, 0, 1}, parent = base})
+        vent:faces("front"):vent(5, {border = 0.03, depth = 0.02})
+        vent:wrap(tank)
+        -- The group has turned the front to +X
+        print(vent:stats().closed, vent:bounds().max.x, vent:bounds().size.y, vent:tags().faces.vent > 5)
+        local before = tank:stats().volume
+        tank:union(vent)
+        print(tank:stats().closed, tank:stats().volume > before)
+
+        local ring = box("ring", {1, 0.1, 0.02, at = {2, 3, 0}, rot = {0, 90, 0}})
+        ring:position({2, 3.2, 0}):wrap(tank, {offset = 0.01})
+        print(ring:bounds().max.x, ring:bounds().min.y)
+
+        plane("sheet", 1)
+        box("label", {0.4, 0.2, 0.01, at = {0.4, 1, 0}, rot = {-90, 0, 0}}):wrap(get("sheet"))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(report.log, ["true 0.53 0.3 true", "true true", "0.52 3.15"]);
+    assert_eq!(
+        report.warnings,
+        ["wrap: a part of label lies beyond the border of sheet"]
+    );
+    for (source, expected) in [
+        (
+            r#"box("a", 1):wrap(get("a"))"#,
+            "wrap: an object cannot lie on itself",
+        ),
+        (
+            r#"box("a", 1); box("b", {1, at = {5, 0, 0}}):wrap(get("a"))"#,
+            "wrap: the line along its own Z axis misses the surface, place the object in front of \
+             it with +Z pointing away",
+        ),
+        (
+            r#"box("a", 1); box("b", 1):shrinkwrap(get("a"))"#,
+            "object has no function 'shrinkwrap', did you mean 'wrap'?",
+        ),
+    ] {
+        let message = failure(source);
+        assert!(message.contains(expected), "{source}: {message}");
     }
 }
 

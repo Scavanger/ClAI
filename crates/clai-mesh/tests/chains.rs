@@ -211,6 +211,18 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
         assert!(mesh.is_closed());
         Ok(vec![shell.inside, shell.rim])
     }),
+    ("wrap", Rule::Closed, |mesh, _, step| {
+        let target = match step.choice {
+            0..2 => cylinder(0.6, 3.0, 9, 1, step.count > 1).unwrap(),
+            2..4 => torus(1.0, 0.4, 16, 8).unwrap(),
+            _ => cube(2),
+        };
+        let z = step.direction().normalize();
+        let turn = DQuat::from_rotation_arc(DVec3::Z, z);
+        let frame = DAffine3::from_rotation_translation(turn, z * 2.0);
+        mesh.wrap(&target, &frame, step.size * 0.1)?;
+        Ok(Vec::new())
+    }),
     ("move", Rule::Closed, |mesh, parts, step| {
         let around = center(mesh, parts);
         let [x, y, z] = step.direction;

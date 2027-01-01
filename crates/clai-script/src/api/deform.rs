@@ -2,12 +2,13 @@
 
 use crate::call::{Call, Fail, Ret};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
-use clai_mesh::Deform;
 use clai_mesh::glam::{DAffine3, DVec2, DVec3};
+use clai_mesh::{Deform, Mesh};
+use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
     name: "deform",
-    doc: "Bend, twist or taper whole objects.",
+    doc: "Bend, twist or taper whole objects, or lay flat ones onto a surface.",
     is_special: true,
     funcs: FUNCS,
 };
@@ -110,6 +111,58 @@ box("arch", {0.2, 3, 0.4, seg = {1, 24, 1}}):bend(180, {toward = {0, 0, 1}})"#,
         run: |call| {
             let factor = call.args.get("factor")?;
             deform(call, "", |_| Deform::Taper(factor))
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "wrap",
+        params: &[Param::required(
+            "onto",
+            Kind::Object,
+            "object with the surface",
+        )],
+        options: Options {
+            list: None,
+            groups: &[&[Param::with(
+                "offset",
+                Kind::Num,
+                Default::Num(0.0),
+                "distance from the surface, negative to sink in",
+            )]],
+        },
+        returns: "object",
+        doc: "Lays a flat object onto the surface of another one, for vents, ribs and signs on \
+              round bodies. Place it in front of the surface, with its own +Z pointing away from \
+              it. Lengths along the surface stay the same, and the plane through its position \
+              comes to lie on the surface. Edges are added where the surface bends.",
+        example: r#"local tank = cylinder("tank", {r = 0.5, h = 1, seg = 64})
+local vent = box("vent", {0.6, 0.3, 0.06, at = {0, 0, 1}})
+vent:faces("front"):vent(5, {border = 0.03, depth = 0.02})
+tank:union(vent:wrap(tank))"#,
+        run: |call| {
+            let (object, onto): (_, NodeId) = (call.object()?, call.args.get("onto")?);
+            let offset = call.args.get("offset")?;
+            if object == onto {
+                return Err(Fail::new("an object cannot lie on itself"));
+            }
+            let scene = &mut call.state.scene;
+            let mut target = Mesh::clone(scene.mesh(onto)?);
+            target.transform(&scene.world(onto)?);
+            let world = scene.world(object)?;
+            let z = world.matrix3.z_axis.normalize_or_zero();
+            let x = world.matrix3.x_axis.reject_from(z).normalize_or_zero();
+            let frame = DAffine3::from_cols(x, z.cross(x), z, world.translation);
+            let mesh = scene.mesh_mut(object)?;
+            let beyond = mesh.edit_in(&world, |mesh| mesh.wrap(&target, &frame, offset))?;
+            if beyond > 0 {
+                let [object, onto] = [object, onto].map(|id| scene.node(id).map(|n| n.name()));
+                let warning = format!(
+                    "wrap: a part of {} lies beyond the border of {}",
+                    object?, onto?
+                );
+                call.state.warnings.push(warning);
+            }
+            Ok(Ret::Object(object))
         },
     },
 ];
