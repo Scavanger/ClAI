@@ -63,7 +63,8 @@ Operations live in `src/edit/` and follow common rules:
 `clai-script` runs each script in a new Luau state with a copy of the scene and replaces the scene only if the script succeeds.
 
 - Every function is one `Func` entry in `src/api/`: parameters with types and defaults, description, example and the Rust code. The registry checks arguments before the code runs, and `docs.rs` turns the same entries into help texts and `Doc/api.md`. Tests run every example.
-- `docs` without a query returns the reference: the basics and one line for each function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
+- `docs` without a query returns the reference: the basics and one line for each main function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
+- Agents carry the reference through the whole conversation, and a test limits it to 4,000 tokens. Functions that only some models need therefore belong to a topic with `is_special`. The reference has one line for such a topic, which names its functions, and `docs` with the name of the topic explains them. Names alone must be enough to find a function, and errors about a wrong call of a special function end with its signature, because agents may call it without having read more.
 - Functions return a `Ret` value and never touch Luau themselves.
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.

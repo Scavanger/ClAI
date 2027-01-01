@@ -10,13 +10,13 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 | `run` | Runs a Luau script. The scene stays between calls. If the script fails, nothing changes. |
 | `view` | Renders the scene as one image. `run` returns the same image when it gets `view`. |
 | `inspect` | Lists all objects, or measures one of them. |
-| `docs` | Short reference of all script functions, or details of some. |
+| `docs` | Short reference that names all script functions, or details of some. |
 | `session` | Undo, redo, checkpoints, `.clai` project files, and the preview window. |
 
 ## Workflow
 
 1. **Plan.** Note the real size of the object in metres, its parts, and which parts touch.
-2. **Read** `docs` without a query once. This reference has the conventions and every function in one line each. Look up details only when a line leaves something open, several names in one query.
+2. **Read** `docs` without a query once. This reference has the conventions and one line for each main function. Special topics at its end only name their functions: ask for the topic before you use one. Otherwise look up details only when a line leaves something open, several names in one query.
 3. **Build** with a few large scripts, not part by part: first all main forms with their cuts and recesses, then all small parts together. Every call sends the whole conversation again, so one script for ten parts is much cheaper than ten scripts. Look at the result of each: `run` with `view: {}`.
 4. **Correct** everything you have noticed with one script. Set a checkpoint before you try something risky, and use `undo` instead of repairing a wrong step.
 5. **Check** before you call it done, see below.

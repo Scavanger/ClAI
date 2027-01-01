@@ -3,8 +3,9 @@
 use crate::api::bounds_fields;
 use crate::args;
 use crate::call::{Call, Fail, PendingFile, Ret, Selected, State, This};
+use crate::docs;
 use crate::format;
-use crate::registry::{Func, On, funcs, hint, suggest};
+use crate::registry::{Func, On, funcs, hint, is_special, suggest};
 use clai_io::FileAccess;
 use clai_mesh::{Measurement, Selection, SelectionError};
 use clai_scene::{NodeId, Scene};
@@ -250,9 +251,10 @@ fn invoke(func: &'static Func, values: Vec<Value>, state: &mut State) -> Result<
         (On::Global, _) => &values[..],
         (on, This::Nothing) => {
             return Err(Fail(format!(
-                "write a colon before the name: {}:{}(...)",
+                "write a colon before the name: {}:{}(...){}",
                 on.noun(),
-                func.name
+                func.name,
+                usage(func)
             )));
         }
         _ => &values[1..],
@@ -260,8 +262,22 @@ fn invoke(func: &'static Func, values: Vec<Value>, state: &mut State) -> Result<
     if let This::Object(id) = this {
         state.scene.node(id)?;
     }
-    let args = args::read(func, values, &state.scene)?;
+    let args = args::read(func, values, &state.scene).map_err(|Fail(message)| {
+        let usage = usage(func);
+        match message.contains(&docs::signature(func)) {
+            true => Fail(message),
+            false => Fail(message + &usage),
+        }
+    })?;
     (func.run)(&mut Call { state, this, args })
+}
+
+/// Ends an error message about a call with the signature, if the reference only names the function.
+fn usage(func: &Func) -> String {
+    match is_special(func) {
+        true => format!("\nusage: {}", docs::signature(func)),
+        false => String::new(),
+    }
 }
 
 fn shared(lua: &Lua) -> mlua::Result<Shared> {
@@ -309,9 +325,11 @@ fn explain(error: &Error, settings: &Settings) -> String {
 fn unknown_global(lua: &Lua, (_, key): (Value, Value)) -> mlua::Result<()> {
     let name = key.to_string()?;
     let globals = funcs().filter(|f| f.on == On::Global).map(|f| f.name);
-    let hint = match suggest(&name, globals) {
-        Some(meant) => format!(", did you mean '{meant}'?"),
-        None => String::new(),
+    let special = funcs().find(|f| f.name == name && is_special(f));
+    let hint = match (suggest(&name, globals), special) {
+        (_, Some(func)) => usage(func),
+        (Some(meant), None) => format!(", did you mean '{meant}'?"),
+        (None, None) => String::new(),
     };
     let message = format!("{}unknown name '{name}'{hint}", position(lua, 1));
     Err(Error::runtime(message))
@@ -391,9 +409,12 @@ fn method(lua: &Lua, on: On, key: &Value) -> mlua::Result<Function> {
         let noun = on.noun();
         let names = funcs().filter(|f| f.on == on).map(|f| f.name);
         let other = funcs().find(|f| f.on != on && f.on != On::Global && f.name == name);
-        let hint = match other.map(|f| f.on) {
-            Some(On::Selection) => format!(", but selections have it: object:faces():{name}"),
-            Some(_) => ", but objects have it".to_owned(),
+        let hint = match other {
+            Some(f) if f.on == On::Selection => {
+                let usage = usage(f);
+                format!(", but selections have it: object:faces():{name}{usage}")
+            }
+            Some(f) => format!(", but objects have it{}", usage(f)),
             None => hint(&name, names),
         };
         let at = position(lua, 1);

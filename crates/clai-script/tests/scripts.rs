@@ -743,6 +743,35 @@ fn errors_explain_what_to_do() {
             "box('a', 1):move(1)",
             "1: move: 'by' must be {x, y, z}, got 1",
         ),
+        // The reference only names these functions, so errors explain how to call them
+        (
+            "box('a', 1):twist()",
+            "1: twist: value 'degrees' is missing (number): angle between both ends\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):taper(0.5, {along = 'x'})",
+            "1: taper: unknown option 'along', there is: axis, range\nusage: object:taper(factor, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):taper(1, {}, 2)",
+            "1: taper: too many values, it takes 2: object:taper(factor, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1).twist(90)",
+            "1: twist: write a colon before the name: object:twist(...)\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):faces():twist(90)",
+            "1: selection has no function 'twist', but objects have it\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
+        (
+            "box('a', 1):merge()",
+            "1: object has no function 'merge', but selections have it: object:faces():merge\nusage: selection:merge([distance]) -> selection",
+        ),
+        (
+            "twist(box('a', 1), 90)",
+            "1: unknown name 'twist'\nusage: object:twist(degrees, {axis=\"y\", [range]}) -> object",
+        ),
         (
             "box('a', 1):faces('tpo')",
             "1: faces: no face of 'a' has the tag 'tpo', did you mean 'top'?",
@@ -949,6 +978,16 @@ fn docs_find_topics_and_functions() {
     }
     // Means something else for each shape
     assert!(!reference.contains("\n  size: "), "{reference}");
+    // Special functions are named, and their topic explains them
+    let line = "\n  deform (object:bend, object:twist, object:taper) - Bend, twist or taper";
+    assert!(reference.contains(line), "{reference}");
+    assert!(!reference.contains("object:bend("), "{reference}");
+    let help = docs::lookup("deform").unwrap();
+    assert!(
+        help.contains("\nobject:bend(degrees, {[toward], "),
+        "{help}"
+    );
+    assert_eq!(help.matches("Example:").count(), 3);
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));

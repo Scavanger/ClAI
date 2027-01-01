@@ -31,7 +31,7 @@ Then ask for a model, for example: *Build a wooden stool with ClAI, show it to m
 | `run` | Runs a script that edits the scene, and shows the result on request |
 | `view` | Renders one image with one or more labelled views, as clay, wireframe, tags or normals |
 | `inspect` | Lists the objects or measures one of them |
-| `docs` | Short reference of all script functions, or details of some |
+| `docs` | Short reference that names all script functions, or details of some |
 | `session` | Undo, redo, checkpoints, `.clai` project files and the preview window |
 
 ## Scripts
@@ -49,8 +49,8 @@ export("crate.glb")
 ```sh
 clai run crate.luau     # runs the script and writes crate.glb
 clai view crate.glb     # shows it in a window, and again after each change
-clai docs               # short reference of all script functions
-clai docs box           # explains one of them
+clai docs               # short reference that names all script functions
+clai docs box           # explains one of them, or a topic such as deform
 ```
 
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.

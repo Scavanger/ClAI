@@ -57,11 +57,15 @@ fn call(func: &Func, left_out: &[Param]) -> String {
         });
         args.push(format!("{{{}}}", groups.collect::<Vec<_>>().join(", ")));
     }
-    let prefix = match func.on {
-        On::Global => String::new(),
-        on => format!("{}:", on.noun()),
-    };
-    format!("{prefix}{}({})", func.name, args.join(", "))
+    format!("{}({})", full_name(func), args.join(", "))
+}
+
+/// The name with the kind of value it belongs to, as in `object:bend`.
+fn full_name(func: &Func) -> String {
+    match func.on {
+        On::Global => func.name.to_owned(),
+        on => format!("{}:{}", on.noun(), func.name),
+    }
 }
 
 fn options(params: &[Param]) -> String {
@@ -94,16 +98,17 @@ fn summary(func: &Func) -> &str {
     &func.doc[..end]
 }
 
-/// The basics and one line for each function. Agents read it before the first script and carry it
-/// through the whole conversation, so nothing is explained twice.
+/// The basics, one line for each main function, and the names of the special ones. Agents read it
+/// before the first script and carry it through the whole conversation, so nothing is explained
+/// twice and the size hardly depends on the number of special functions.
 pub fn reference() -> String {
     let mut text = String::from(BASICS);
     text.push_str(
-        "\nAll functions follow. Ask for some by name to see every parameter and an example. \
+        "\nThe main functions follow. Ask for some by name to see every parameter and an example. \
          Without an arrow they return an object or selection, whichever is before the colon.\n",
     );
     let mut explained: Vec<&Param> = Vec::new();
-    for topic in TOPICS {
+    for topic in TOPICS.iter().filter(|topic| !topic.is_special) {
         text.push_str(&format!("\n{}: {}\n", topic.name, topic.doc));
         let shared = shared_options(topic);
         if !shared.is_empty() {
@@ -128,6 +133,14 @@ pub fn reference() -> String {
             let (call, summary) = (call(func, shared), summary(func).trim_end_matches('.'));
             text.push_str(&format!("  {call}{returns} - {summary}\n"));
         }
+    }
+    text.push_str(
+        "\nSpecial topics with more functions. Ask for a topic by name before you use one:\n",
+    );
+    for topic in TOPICS.iter().filter(|topic| topic.is_special) {
+        let names: Vec<String> = topic.funcs.iter().map(full_name).collect();
+        let (names, doc) = (names.join(", "), topic.doc.trim_end_matches('.'));
+        text.push_str(&format!("  {} ({names}) - {doc}\n", topic.name));
     }
     text
 }

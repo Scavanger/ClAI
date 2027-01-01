@@ -172,7 +172,7 @@ pub fn definitions() -> Vec<Tool> {
         )),
         reads(tool(
             "docs",
-            "Help for scripts. Without a query, a short reference of everything.",
+            "Help for scripts. Without a query, a short reference that names every function.",
             json!({
                 "query": {
                     "type": "string",

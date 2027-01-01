@@ -12,6 +12,7 @@ use clai_scene::Transform;
 pub const TOPIC: Topic = Topic {
     name: "object",
     doc: "Move, measure and organise objects, and select parts of them.",
+    is_special: false,
     funcs: FUNCS,
 };
 

@@ -1043,23 +1043,6 @@ local crate = box("crate", {1, 1, 1, seg = 4})
 crate:faces("front"):dissolve()
 ```
 
-### merge
-
-```
-selection:merge([distance]) -> selection
-```
-
-Joins vertices that are in the same place, for example after an import. Returns the joined vertices.
-
-| Name | Value | Default | Meaning |
-|---|---|---|---|
-| `distance` | number | `0.0001` | largest distance between vertices that become one |
-
-```lua
-local crate = box("crate", 1)
-print(#crate:verts():merge())
-```
-
 ### collapse
 
 ```
@@ -1180,48 +1163,6 @@ local rim, top = ball:cut({0, 0, 0}, {0, 1, 0}, {keep = "back"})
 top:inset(0.02):extrude(-0.1)
 ```
 
-### split
-
-```
-selection:split() -> selection
-```
-
-Cuts the mesh open along edges, or separates faces from the others, without moving anything. Returns the same selection.
-
-```lua
-local chest = box("chest", 1)
-chest:faces("top"):split():move({0, 0.2, 0})
-```
-
-### triangulate
-
-```
-selection:triangulate() -> selection
-```
-
-Splits the faces into triangles and returns them.
-
-```lua
-cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()
-```
-
-### to_quads
-
-```
-selection:to_quads([angle]) -> selection
-```
-
-Joins pairs of triangles with the same tags to quads, for example after an import. Returns the resulting faces.
-
-| Name | Value | Default | Meaning |
-|---|---|---|---|
-| `angle` | number | `40` | largest angle between two triangles in degrees |
-
-```lua
-local crate = box("crate", 1)
-crate:faces():triangulate():to_quads()
-```
-
 ### move
 
 ```
@@ -1282,6 +1223,51 @@ local rock = sphere("rock", {r = 0.5, at = {1, 0, 0}})
 rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})
 ```
 
+## files
+
+Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
+
+### export
+
+```
+export(path, [objects])
+```
+
+Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+| `objects` | list of objects |  | objects to export with everything below them, all if missing |
+
+```lua
+local crate = box("crate", 1)
+export("crate.glb")
+export("models/crate.obj", {crate})
+```
+
+### import
+
+```
+import(path) -> object
+```
+
+Adds the content of a file and returns the new object. Several objects are put into a group with the name of the file. Names that already exist get a number. Names of materials become face tags such as mat.wood.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+
+```lua
+box("crate", 1)
+export("crate.obj")
+print(import("crate.obj"):tags().faces.side)
+```
+
+## deform
+
+Bend, twist or taper whole objects.
+
 ### bend
 
 ```
@@ -1340,43 +1326,65 @@ Makes the object thinner or thicker towards the upper end of one of its own axes
 box("leg", {0.06, 0.7, 0.06}):rotate({180, 0, 0}):taper(0.6)
 ```
 
-## files
+## cleanup
 
-Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
+Join vertices, separate parts, and convert between triangles and quads.
 
-### export
+### merge
 
 ```
-export(path, [objects])
+selection:merge([distance]) -> selection
 ```
 
-Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+Joins vertices that are in the same place, for example after an import. Returns the joined vertices.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
-| `path` | text | required | file name with extension |
-| `objects` | list of objects |  | objects to export with everything below them, all if missing |
+| `distance` | number | `0.0001` | largest distance between vertices that become one |
 
 ```lua
 local crate = box("crate", 1)
-export("crate.glb")
-export("models/crate.obj", {crate})
+print(#crate:verts():merge())
 ```
 
-### import
+### split
 
 ```
-import(path) -> object
+selection:split() -> selection
 ```
 
-Adds the content of a file and returns the new object. Several objects are put into a group with the name of the file. Names that already exist get a number. Names of materials become face tags such as mat.wood.
+Cuts the mesh open along edges, or separates faces from the others, without moving anything. Returns the same selection.
+
+```lua
+local chest = box("chest", 1)
+chest:faces("top"):split():move({0, 0.2, 0})
+```
+
+### triangulate
+
+```
+selection:triangulate() -> selection
+```
+
+Splits the faces into triangles and returns them.
+
+```lua
+cylinder("can", {r = 0.1, h = 0.2}):faces("top"):triangulate()
+```
+
+### to_quads
+
+```
+selection:to_quads([angle]) -> selection
+```
+
+Joins pairs of triangles with the same tags to quads, for example after an import. Returns the resulting faces.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
-| `path` | text | required | file name with extension |
+| `angle` | number | `40` | largest angle between two triangles in degrees |
 
 ```lua
-box("crate", 1)
-export("crate.obj")
-print(import("crate.obj"):tags().faces.side)
+local crate = box("crate", 1)
+crate:faces():triangulate():to_quads()
 ```

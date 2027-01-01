@@ -168,6 +168,9 @@ pub struct Func {
 pub struct Topic {
     pub name: &'static str,
     pub doc: &'static str,
+    /// Agents need it only for some models. The reference names its functions, and everything
+    /// else about them is loaded when it is needed.
+    pub is_special: bool,
     pub funcs: &'static [Func],
 }
 
@@ -178,10 +181,19 @@ pub static TOPICS: &[Topic] = &[
     crate::api::selection::TOPIC,
     crate::api::edit::TOPIC,
     crate::api::files::TOPIC,
+    crate::api::deform::TOPIC,
+    crate::api::cleanup::TOPIC,
 ];
 
 pub fn funcs() -> impl Iterator<Item = &'static Func> {
     TOPICS.iter().flat_map(|topic| topic.funcs)
+}
+
+/// Whether the reference only names this function.
+pub fn is_special(func: &Func) -> bool {
+    let is_same = |other: &Func| (other.on, other.name) == (func.on, func.name);
+    let mut special = TOPICS.iter().filter(|topic| topic.is_special);
+    special.any(|topic| topic.funcs.iter().any(is_same))
 }
 
 /// Names agents know from other programs.
