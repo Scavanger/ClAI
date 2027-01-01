@@ -1413,7 +1413,7 @@ sweep("frame", rect({0.02, 0.04}), frame, {closed = true, at = {0, 2, 0}})
 pipe(name, points, {r, [wall], seg=16, [bend], smooth=false, steps=6, closed=false, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
 ```
 
-Creates a round pipe, rod or hose along a path, with the face tags side, start and end, and inside if it has a wall.
+Creates a round pipe, rod or hose along a path, with the face tags side, start and end, and inside if it has a wall. With eight segments or more it looks round.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|

@@ -56,7 +56,9 @@ clai docs box           # explains one of them, or a topic such as deform
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
 - Files can be imported and exported as glTF (`.glb`, `.gltf`) and OBJ. More formats will follow.
-- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a kettle](examples/kettle.luau), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
+- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a kettle](examples/kettle.luau), [a motor with gears](examples/gearmotor.luau) (below), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
+
+![A motor with a pair of gears, a name plate on its round body and a cable, rendered by ClAI](Doc/images/gearmotor.png)
 
 ![A chair with rounded edges and a crate with iron corners, rendered by ClAI](Doc/images/chair-and-crate.png)
 

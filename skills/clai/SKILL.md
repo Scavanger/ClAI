@@ -85,7 +85,7 @@ lathe("knob", fillet(line, 0.003, {closed = false}), {at = {0, 0.075, 0.1}})
 loft("grip", {{rect(0.02), at = {0.1, 0, 0}}, {circle(0.006), at = {0.1, 0, 0.08}}})
 ```
 
-- **Booleans:** pass all cutters in one call, and let them stick out where they shall cut through. They are deleted afterwards unless you set `keep = true`. Use `inset` and `extrude` for recesses that follow a whole face, they leave fewer edges.
+- **Booleans:** pass all cutters in one call, and let them stick out where they shall cut through. They are deleted afterwards unless you set `keep = true`. First `union` what belongs together, then cut the holes: a face with a hole needs edges from the hole to its rim, and short pieces of them limit later bevels. Use `inset` and `extrude` for recesses that follow a whole face, they leave fewer edges.
 
 Symmetric and repeated parts need to be built only once, see `docs` with `modify`:
 

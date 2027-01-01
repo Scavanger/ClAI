@@ -1366,6 +1366,9 @@ fn edges_look_hard_or_smooth() {
         rod:faces("top"):outline():shade("smooth")
         local gem = sphere("gem", {r = 1}):shade(0)
         gem:faces("top"):shade("auto")
+        local bent = {{3, 0, 0}, {4, 0, 0}, {4, 1, 0}}
+        pipe("hose", bent, {r = 0.1, seg = 8})
+        pipe("bar", bent, {r = 0.1, seg = 6})
         "#,
     )
     .unwrap();
@@ -1376,6 +1379,9 @@ fn edges_look_hard_or_smooth() {
     };
     assert_eq!(hard("rod"), 8);
     assert!(hard("gem") > 900);
+    // Only the rims at both ends, but a pipe with few segments has flat sides
+    assert_eq!(hard("hose"), 16);
+    assert!(hard("bar") > 12);
     for (source, expected) in [
         (
             r#"box("a", 1):shade(200)"#,

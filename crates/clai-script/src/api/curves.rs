@@ -274,7 +274,7 @@ sweep("frame", rect({0.02, 0.04}), frame, {closed = true, at = {0, 2, 0}})"#,
         },
         returns: "object",
         doc: "Creates a round pipe, rod or hose along a path, with the face tags side, start and \
-              end, and inside if it has a wall.",
+              end, and inside if it has a wall. With eight segments or more it looks round.",
         example: r#"pipe("exhaust", {{0, 0, 0}, {0, 0, -1}, {0.3, 0, -1.2}, {0.3, 0.5, -1.2}}, {r = 0.03, wall = 0.002})
 pipe("hose", {{1, 0, 0}, {1.2, 0.3, 0}, {1.5, 0.1, 0.3}, {1.8, 0.4, 0}}, {r = 0.01, smooth = true})"#,
         run: pipe,
@@ -531,7 +531,12 @@ fn pipe(call: &mut Call) -> Result<Ret, Fail> {
         caps: call.args.get("caps")?,
         ..Sweep::default()
     };
-    add_shape(call, sweep::sweep(&profile, &curve, shape, "inside"))
+    let mut mesh = sweep::sweep(&profile, &curve, shape, "inside")?;
+    // Thin pipes have few segments and still look round. Fewer than eight are meant to be seen
+    if (8..24).contains(&segments) {
+        mesh.set_smooth_angle(360.0 / f64::from(segments) + 15.0)?;
+    }
+    add_shape::<EditError>(call, Ok(mesh))
 }
 
 fn lathe(call: &mut Call) -> Result<Ret, Fail> {
