@@ -4,6 +4,7 @@ import base64
 import json
 import re
 import struct
+from datetime import datetime
 
 # Dollars for a million tokens: input, written to the cache for an hour, read from it, output
 PRICES = {"claude-opus-5-6": (4.0, 8.0, 0.2, 20.0)}
@@ -168,6 +169,27 @@ def split(requests, prices):
     return {name: round(value, 4) for name, value in dollars.items()}
 
 
+def tool_seconds(rows):
+    """How long the agent has waited for tools. The remaining time depends on the load of the API."""
+    starts, spans = {}, []
+    for row in rows:
+        if row.get("type") not in ("assistant", "user") or "timestamp" not in row:
+            continue
+        time = datetime.fromisoformat(row["timestamp"]).timestamp()
+        content = row["message"]["content"]
+        for block in content if isinstance(content, list) else []:
+            if block["type"] == "tool_use":
+                starts[block["id"]] = time
+            elif block["type"] == "tool_result" and block["tool_use_id"] in starts:
+                spans.append((starts[block["tool_use_id"]], time))
+    # Calls of one answer overlap
+    total, end = 0.0, 0.0
+    for start, stop in sorted(spans):
+        total += max(0.0, stop - max(start, end))
+        end = max(end, stop)
+    return round(total, 1)
+
+
 def measure(rows):
     """The numbers of one run. None if the agent has not finished."""
     result = next((row for row in reversed(rows) if row.get("type") == "result"), None)
@@ -206,5 +228,6 @@ def measure(rows):
         "requests": len(requests),
         "failed": sum(request.failed for request in requests),
         "seconds": round(result["duration_ms"] / 1000),
+        "tool_seconds": tool_seconds(rows),
         "split": split(requests, prices),
     }

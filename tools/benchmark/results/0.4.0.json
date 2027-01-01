@@ -1,0 +1,83 @@
+[
+ {
+  "task": "scifi_box",
+  "candidate": "clai",
+  "run": 1,
+  "version": "clai 0.4.0",
+  "model": "claude-opus-5-6",
+  "claude_code": "2.1.358",
+  "finished": true,
+  "cost": 0.9412,
+  "paid": 0.8932,
+  "input": 419197,
+  "output": 18598,
+  "requests": 12,
+  "failed": 3,
+  "seconds": 163,
+  "tool_seconds": 1.7,
+  "split": {
+   "setup": 0.0769,
+   "docs": 0.0899,
+   "scripts": 0.0892,
+   "failed": 0.0969,
+   "images": 0.2046,
+   "export": 0.0019,
+   "thinking": 0.3817
+  },
+  "problems": []
+ },
+ {
+  "task": "scifi_box",
+  "candidate": "clai",
+  "run": 2,
+  "version": "clai 0.4.0",
+  "model": "claude-opus-5-6",
+  "claude_code": "2.1.358",
+  "finished": true,
+  "cost": 0.939,
+  "paid": 0.891,
+  "input": 431029,
+  "output": 17768,
+  "requests": 11,
+  "failed": 3,
+  "seconds": 159,
+  "tool_seconds": 1.6,
+  "split": {
+   "setup": 0.0754,
+   "docs": 0.1393,
+   "scripts": 0.0794,
+   "failed": 0.0438,
+   "images": 0.2152,
+   "export": 0.0012,
+   "thinking": 0.3846
+  },
+  "problems": []
+ },
+ {
+  "task": "scifi_box",
+  "candidate": "clai",
+  "run": 3,
+  "version": "clai 0.4.0",
+  "model": "claude-opus-5-6",
+  "claude_code": "2.1.358",
+  "finished": true,
+  "cost": 1.1225,
+  "paid": 1.0745,
+  "input": 623758,
+  "output": 24241,
+  "requests": 16,
+  "failed": 5,
+  "seconds": 207,
+  "tool_seconds": 1.7,
+  "split": {
+   "setup": 0.0829,
+   "docs": 0.0921,
+   "scripts": 0.0993,
+   "failed": 0.1543,
+   "images": 0.1922,
+   "export": 0.0017,
+   "thinking": 0.5
+  },
+  "problems": []
+ }
+]

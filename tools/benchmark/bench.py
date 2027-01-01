@@ -176,6 +176,7 @@ def report(options):
             ("Requests", "requests", "{:.1f}"),
             ("Failed calls", "failed", "{:.1f}"),
             ("Seconds", "seconds", "{:.0f}"),
+            ("Seconds in tools", "tool_seconds", "{:.1f}"),
         ):
             means = (mean(groups[key], lambda e: e[field]) for key in keys)
             rows.append([title, *(form.format(value) for value in means)])

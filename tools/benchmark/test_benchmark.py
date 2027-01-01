@@ -158,6 +158,15 @@ class MeasureTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure.measure(rows)
 
+    def test_time_in_tools_is_counted_once(self):
+        rows = []
+        for number in (1, 2):
+            call = request(number, "mcp__clai__docs", {}, {}, 1)[1]
+            rows.append(call | {"timestamp": f"2027-01-01T12:00:0{number}.000Z"})
+        rows.append(reply(1, "") | {"timestamp": "2027-01-01T12:00:03.000Z"})
+        rows.append(reply(2, "") | {"timestamp": "2027-01-01T12:00:04.500Z"})
+        self.assertEqual(measure.tool_seconds(rows), 3.5)
+
     def test_unfinished_runs_have_no_numbers(self):
         self.assertIsNone(measure.measure(self.transcript()[:-1]))
 
