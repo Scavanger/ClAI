@@ -2,7 +2,7 @@
 
 A headless polygon mesh modeller for AI agents, written in Rust. The name plays on *clay* and *AI*.
 
-ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and video through a small built-in MCP interface. It has no graphical interface apart from an optional preview window.
+ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and video through a small built-in MCP interface. It has no graphical interface apart from an optional window to look at models.
 
 ![A stone well with a wooden roof, rendered by ClAI](Doc/images/well.png)
 
@@ -48,6 +48,7 @@ export("crate.glb")
 
 ```sh
 clai run crate.luau     # runs the script and writes crate.glb
+clai view crate.glb     # shows it in a window, and again after each change
 clai docs               # lists all script functions
 clai docs box           # explains one of them
 ```

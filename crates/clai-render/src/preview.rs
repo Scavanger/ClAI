@@ -36,6 +36,7 @@ type Answer = Sender<Result<(), String>>;
 enum Request {
     Open(Scene, Answer),
     Show(Scene),
+    Report(String),
     Close,
     /// The rest of the program has ended.
     Quit,
@@ -69,6 +70,13 @@ impl Preview {
     pub fn show(&self, scene: &Scene) {
         if self.is_open() {
             self.send(Request::Show(scene.clone()));
+        }
+    }
+
+    /// Tells the user about a problem, until the next scene is shown.
+    pub fn report(&self, problem: &str) {
+        if self.is_open() {
+            self.send(Request::Report(problem.to_owned()));
         }
     }
 
@@ -145,7 +153,7 @@ impl Host<'_> {
         while let Ok(request) = self.requests.recv() {
             let (scene, answer) = match request {
                 Request::Open(scene, answer) => (scene, answer),
-                Request::Show(_) | Request::Close => continue,
+                Request::Show(_) | Request::Report(_) | Request::Close => continue,
                 Request::Quit => return,
             };
             if let Some(problem) = &problem {
@@ -205,6 +213,11 @@ impl App<'_> {
                 Request::Show(scene) => {
                     if let Some(window) = &mut self.window {
                         window.show(scene);
+                    }
+                }
+                Request::Report(problem) => {
+                    if let Some(window) = &mut self.window {
+                        window.report(problem);
                     }
                 }
                 Request::Close => self.close(),

@@ -99,6 +99,11 @@ impl Window {
         self.window.request_redraw();
     }
 
+    pub fn report(&mut self, problem: String) {
+        self.viewer.problem = Some(problem);
+        self.window.request_redraw();
+    }
+
     /// Makes the window visible again if the user has minimized it.
     pub fn raise(&self) {
         self.window.set_minimized(false);

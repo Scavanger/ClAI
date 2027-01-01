@@ -46,6 +46,8 @@ pub struct Viewer {
     hidden: HashSet<String>,
     pub selected: Option<String>,
     details: Option<Details>,
+    /// Shown instead of the numbers.
+    pub problem: Option<String>,
     /// The box around the selected object has to be drawn again.
     has_new_marks: bool,
     /// The list has to show the selected object.
@@ -84,6 +86,7 @@ impl Viewer {
             hidden: HashSet::new(),
             selected: None,
             details: None,
+            problem: None,
             has_new_marks: false,
             scrolls: false,
         }
@@ -96,6 +99,7 @@ impl Viewer {
             self.framed = None;
         }
         self.scene = scene;
+        self.problem = None;
     }
 
     pub fn mode(&self) -> Mode {
@@ -285,6 +289,10 @@ impl Viewer {
 
     /// The bar at the bottom.
     fn numbers(&self, ui: &mut Ui) {
+        if let Some(problem) = &self.problem {
+            ui.colored_label(ui.visuals().error_fg_color, problem);
+            return;
+        }
         let hidden = self.rows.iter().filter(|row| !row.is_shown).count();
         let text = match &self.shown {
             Some(Shown { counts, .. }) => format!(

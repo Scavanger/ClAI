@@ -92,6 +92,8 @@ The bar at the top has buttons for the same modes and for the directions to look
 
 While the agent works, the camera keeps the whole model in view until you move or zoom. Showing everything turns that on again.
 
+The same window shows files without an agent: `clai view chair.glb` opens a model (`.glb`, `.gltf`, `.obj`) or a project (`.clai`), and loads it again whenever the file changes.
+
 ## Problems
 
 - **"started in '/', choose a working directory with --dir":** the client starts servers in the root of the file system. Add `--dir`.

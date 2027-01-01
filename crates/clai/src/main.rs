@@ -6,6 +6,7 @@ mod server;
 mod session;
 mod skill;
 mod tools;
+mod view;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
@@ -24,6 +25,8 @@ enum Command {
     Run(run::Options),
     /// Serve an AI agent over the Model Context Protocol
     Mcp(server::Options),
+    /// Show a model or project in a window, and again whenever the file changes
+    View(view::Options),
     /// Print or install the skill that teaches agents how to use ClAI
     Skill(skill::Options),
     /// Show help for script functions
@@ -39,6 +42,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Run(options) => run::run(&options),
         Command::Mcp(options) => server::run(&options),
+        Command::View(options) => view::run(&options),
         Command::Skill(options) => skill::run(&options),
         Command::Docs { topic } => docs(topic.as_deref().unwrap_or_default()),
         Command::Doctor => doctor::run(),

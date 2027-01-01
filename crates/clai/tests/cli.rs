@@ -79,6 +79,46 @@ fn allow_adds_a_directory() {
 }
 
 #[test]
+fn view_refuses_files_it_cannot_show() {
+    let directory = Directory::new("view");
+    let error = |file: &str| {
+        // It would wait for the user if it opened a window
+        let output = clai(directory.path(), &["view", file]);
+        assert_eq!(output.status.code(), Some(1));
+        lines(&output.stderr).join("\n")
+    };
+    assert!(error("missing.glb").starts_with("error: cannot read 'missing.glb'"));
+    std::fs::write(directory.path().join("broken.glb"), "glTF").unwrap();
+    assert!(error("broken.glb").starts_with("error: 'broken.glb': "));
+    std::fs::write(directory.path().join("broken.clai"), "PK").unwrap();
+    assert!(error("broken.clai").starts_with("error: 'broken.clai': "));
+    assert_eq!(
+        error("model.max"),
+        "error: 'model.max' has no supported extension: .glb, .gltf, .obj, .clai"
+    );
+}
+
+/// Other systems always have a display.
+#[cfg(target_os = "linux")]
+#[test]
+fn view_needs_a_display() {
+    let directory = Directory::new("view-no-display");
+    let model = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    std::fs::write(directory.path().join("a.obj"), model).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clai"));
+    command
+        .args(["view", "a.obj"])
+        .current_dir(directory.path());
+    for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+        command.env_remove(name);
+    }
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let message = lines(&output.stderr).join("\n");
+    assert!(message.contains("no display"), "{message}");
+}
+
+#[test]
 fn docs_show_help() {
     let directory = std::env::temp_dir();
     let output = clai(&directory, &["docs", "torus"]);

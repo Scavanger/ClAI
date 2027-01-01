@@ -444,6 +444,27 @@ mod tests {
     }
 
     #[test]
+    fn problems_are_shown_until_the_next_scene() {
+        let mut display = Display::new(scene());
+        let has_red = |image: &Image, area: Rect| {
+            let is_red = |[r, g, b]: [u8; 3]| r > 200 && g < 100 && b < 100;
+            let mut pixels =
+                (area.bottom() as u32..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| [x, y]));
+            pixels.any(|[x, y]| is_red(image.pixel(x, y)))
+        };
+        for has_problem in [false, true, false] {
+            display.viewer.show(scene());
+            if has_problem {
+                display.viewer.problem = Some("the file is damaged".to_owned());
+            }
+            let image = display.draw(Vec::new());
+            assert_eq!(has_red(&image, display.viewer.area), has_problem);
+            // The last model stays visible
+            assert!(model_area(&image).is_some());
+        }
+    }
+
+    #[test]
     fn keys_choose_the_mode() {
         let mut display = Display::new(scene());
         for (key, mode, has_clay) in [
