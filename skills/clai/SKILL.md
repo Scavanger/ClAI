@@ -78,7 +78,7 @@ cabinet:edges({sharp = 30}):bevel(0.003, {seg = 2})
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
 - Compare the size that `inspect` reports with your plan.
 
-The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time.
+The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time. They can look at an exported file with `clai view model.glb`, which also works without you.
 
 An image costs about width x height / 750 tokens, so the default is about 850. For a quick look, `views: ["persp"]` with `size: 400` is enough.
 
