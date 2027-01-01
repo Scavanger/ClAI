@@ -1,6 +1,7 @@
 # Build output
 /target
 node_modules/
+__pycache__/
 
 # Local working plan, intentionally not tracked
 /PLAN.md

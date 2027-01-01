@@ -1,0 +1,24 @@
+# A hollow object with an even wall
+budget = 1.0
+
+prompt = """
+Build a 3D model with exact dimensions in millimetres. Use only the connected modelling tools.
+
+A round cup, as one closed object:
+- Outer diameter 80, height 100.
+- The wall is 4 thick, the floor 6 thick. The top is open.
+- Straight walls, no handle, no bevels.
+- It stands on the ground, and its axis goes through the origin.
+
+In the exported file, 1 unit is 1 metre, Y is up and +Z is the front. Round shapes have at least 64 segments.
+The scene contains no model at the start. If there is a camera or a light, leave it alone and do not export it.
+Check the dimensions and correct mistakes. Then export the model to {W}/result.glb and answer with one sentence. Nobody is there to answer questions.
+"""
+
+[expected]
+min = [-40, 0, -40]
+max = [40, 100, 40]
+closed = true
+volume = 119.93
+inside = [[38, 50, 0], [-38, 95, 0], [0, 50, 38], [0, 10, -38], [0, 3, 0], [25, 3, 25]]
+outside = [[34, 50, 0], [0, 50, -34], [0, 8, 0], [24, 8, 24], [0, 99, 0]]

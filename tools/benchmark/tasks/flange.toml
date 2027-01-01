@@ -1,0 +1,25 @@
+# Round holes in a round plate
+budget = 1.0
+
+prompt = """
+Build a 3D model with exact dimensions in millimetres. Use only the connected modelling tools.
+
+A pipe flange that lies flat on the ground, as one closed object:
+- A disc with an outer diameter of 120, 12 thick.
+- A through hole with a diameter of 40 in its middle.
+- 6 through holes with a diameter of 10, evenly spaced on a circle with a diameter of 90 around the same middle. The first one is on the right, towards +X.
+- No bevels.
+- The underside is on the ground, and the axis goes through the origin.
+
+In the exported file, 1 unit is 1 metre, Y is up and +Z is the front. Round shapes have at least 64 segments, small holes at least 24.
+The scene contains no model at the start. If there is a camera or a light, leave it alone and do not export it.
+Check the dimensions and correct mistakes. Then export the model to {W}/result.glb and answer with one sentence. Nobody is there to answer questions.
+"""
+
+[expected]
+min = [-60, 0, -60]
+max = [60, 12, 60]
+closed = true
+volume = 114.98
+inside = [[38.97, 6, 22.5], [0, 6, 45], [-38.97, 6, -22.5], [55, 6, 0], [30, 6, 0], [39, 6, 0], [51, 6, 0]]
+outside = [[0, 6, 0], [18, 6, 0], [41, 6, 0], [45, 6, 0], [22.5, 6, 38.97], [-22.5, 6, 38.97], [-45, 6, 0], [-22.5, 6, -38.97], [22.5, 6, -38.97]]
