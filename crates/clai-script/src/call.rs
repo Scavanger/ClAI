@@ -36,7 +36,7 @@ pub struct Selected {
 }
 
 /// The value before the colon.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum This {
     Nothing,
     Object(NodeId),
@@ -151,7 +151,7 @@ from_arg! {
 }
 
 /// Arguments by parameter name, defaults included.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Args(pub Vec<(&'static str, Arg)>);
 
 impl Args {
@@ -191,6 +191,32 @@ pub enum Ret {
         elements: Vec<Measurement>,
         test: Function,
     },
+    /// The result of a script that is a part of the program.
+    Generated {
+        source: &'static str,
+        this: This,
+        args: Args,
+    },
+}
+
+impl Arg {
+    /// The same value for a script.
+    pub fn into_ret(self) -> Option<Ret> {
+        let list = |values: Vec<Ret>| Ret::List(values);
+        Some(match self {
+            Arg::Num(n) => Ret::Num(n),
+            Arg::Int(n) => Ret::Num(f64::from(n)),
+            Arg::Bool(b) => Ret::Bool(b),
+            Arg::Text(text) => Ret::Text(text),
+            Arg::Vec3(v) => Ret::Vec3(v),
+            Arg::Object(id) => Ret::Object(id),
+            Arg::Objects(ids) => Ret::objects(ids),
+            Arg::Points(points) => list(points.into_iter().map(Ret::Vec3).collect()),
+            Arg::Nums(values) => list(values.into_iter().map(Ret::Num).collect()),
+            Arg::Outline(points) => Ret::outline(points),
+            _ => return None,
+        })
+    }
 }
 
 impl Ret {

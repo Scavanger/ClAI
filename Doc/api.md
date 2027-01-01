@@ -412,7 +412,7 @@ box("crate", 1):scale({2, 1, 1}):scale(0.5)
 object:position([value]) -> object or vector
 ```
 
-Sets the position relative to the parent, or returns it if no value is given.
+Sets or returns the position relative to the parent.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -429,7 +429,7 @@ print(crate:position())
 object:rotation([degrees]) -> object or vector
 ```
 
-Sets the rotation relative to the parent, or returns it if no value is given.
+Sets or returns the rotation relative to the parent.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -446,7 +446,7 @@ print(crate:rotation().y)
 object:parent([object]) -> object
 ```
 
-Sets the parent without moving the object, or returns the parent or nil if no value is given.
+Sets the parent without moving the object, or returns it. Without a parent it returns nil.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -797,7 +797,7 @@ ball:faces():where(function(f) return f.center.x > f.center.y end):tag("half")
 selection:each() -> list of selections
 ```
 
-Splits the selection into one selection per element, for loops.
+Splits the selection into one for each element, for loops.
 
 ```lua
 for i, face in box("crate", 1):faces("side"):each() do
@@ -1609,6 +1609,182 @@ local dome = sphere("dome", {r = 0.2, seg = 16, rings = 8})
 dome:edges({y = {-0.01, 0.01}}):shade("hard")
 ```
 
+## parts
+
+Ready-made details, groove makes panel lines. All of them are scripts: ask for bolt.luau or another name to read it as a start for your own version.
+
+### bolt
+
+```
+bolt(name, {r, h=0, head="hex", thread=false, [pitch], seg=16, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a bolt whose head sits on the position and looks up, with the face tags head, shaft, tip and drive.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | radius of the shaft, 0.004 for M8. The head is 1.6 to 1.9 times as wide |
+| `h` | number | `0` | length below the head, 0 for a head alone, which is enough where the shaft is hidden |
+| `head` | "hex" or "socket" or "round" or "flat" | `"hex"` | hexagonal, cylindrical, domed or countersunk, which ends at the surface |
+| `thread` | true or false | `false` | whether the shaft has a real thread, which needs many faces |
+| `pitch` | number |  | distance from one turn of the thread to the next, 0.3 * r if missing |
+| `seg` | whole number | `16` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local lid = cylinder("lid", {r = 0.1, h = 0.01})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.08, 0.005, 0}, parent = lid}):array_around(8)
+bolt("screw", {r = 0.004, h = 0.03, thread = true, at = {0.2, 0, 0}})
+```
+
+### gear
+
+```
+gear(name, {teeth, r, h, bore=0, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a spur gear around the Y axis with the face tags teeth, top, bottom and hole. Gears fit if r / teeth is the same for both and their distance is the sum of both r. The first tooth points to +Z, so turn the other gear by 180 / teeth if it has an even number of teeth and stands in this direction.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `teeth` | whole number | required | number of teeth |
+| `r` | number | required | radius at the middle of the teeth, where two gears touch |
+| `h` | number | required | thickness |
+| `bore` | number | `0` | radius of the hole for the axle |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+gear("drive", {teeth = 12, r = 0.03, h = 0.01, bore = 0.006})
+local wheel = gear("wheel", {teeth = 36, r = 0.09, h = 0.01, bore = 0.01, at = {0, 0, 0.12}, rot = {0, 5, 0}})
+wheel:edges({sharp = 50}):bevel(0.0004)
+```
+
+### thread
+
+```
+thread(name, {r, h, [pitch], seg=24, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a threaded rod along Y with the face tags thread, top and bottom. Subtract a slightly larger one for the thread of a nut or bottle cap.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `r` | number | required | outer radius |
+| `h` | number | required | height |
+| `pitch` | number |  | distance from one turn of the thread to the next, 0.3 * r if missing |
+| `seg` | whole number | `24` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+thread("rod", {r = 0.004, h = 0.04})
+local nut = prism("nut", {n = 6, r = 0.0075, h = 0.0065})
+nut:subtract(thread("tap", {r = 0.0042, h = 0.02, pitch = 0.0012}))
+```
+
+### handle
+
+```
+handle(name, {w, h, r, [bend], foot=0, flat=false, seg=12, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a U-shaped handle that stands on the position and points up, with the face tags grip, foot and bottom. rot = {90, 0, 0} puts it on a front side.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `w` | number | required | distance between the feet, along X |
+| `h` | number | required | how far the grip is away from the surface |
+| `r` | number | required | radius of the bar |
+| `bend` | number |  | radius of the corners |
+| `foot` | number | `0` | radius of round plates at the ends, 0 for none |
+| `flat` | true or false | `false` | a flat bar instead of a round one |
+| `seg` | whole number | `12` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local door = box("door", {0.6, 0.8, 0.03})
+handle("pull", {w = 0.16, h = 0.04, r = 0.006, foot = 0.012, at = {0, 0.3, 0.015}, rot = {90, 0, 0}, parent = door})
+```
+
+### cable
+
+```
+cable(name, points, {r, sag=0.1, steps=10, seg=8, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a cable, rope or chain line that hangs from point to point, with the face tags side, start and end.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, y, z} | required | where it is fastened, relative to the position of the object |
+| `r` | number | required | radius |
+| `sag` | number | `0.1` | how far it hangs down between two points, as a part of their distance |
+| `steps` | whole number | `10` | number of segments from point to point |
+| `seg` | whole number | `8` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+cable("wire", {{0, 3, 0}, {4, 3, 0}, {8, 3.5, 1}}, {r = 0.01, sag = 0.08})
+```
+
+### vent
+
+```
+selection:vent(count, {depth, border, bar=0.6, slanted=false, upright=false}) -> selection
+```
+
+Cuts a row of slots into each selected flat face, for vents and grilles. Returns the floors of the slots, tagged vent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `count` | whole number | required | number of slots in each face |
+| `depth` | number | required | depth of the slots |
+| `border` | number | required | distance of the slots from the edge of the face |
+| `bar` | number | `0.6` | width of the bars between the slots, as a part of the width of a slot |
+| `slanted` | true or false | `false` | slots with a slanted floor, as between the blades of a louver |
+| `upright` | true or false | `false` | slots from the bottom to the top instead of from side to side |
+
+```lua
+local case = box("case", {0.4, 0.3, 0.2})
+case:faces("front"):vent(8, {border = 0.03, depth = 0.01, slanted = true})
+case:faces("right"):vent(5, {border = 0.04, depth = 0.01, upright = true})
+```
+
+### groove
+
+```
+selection:groove(width, depth) -> selection
+```
+
+Cuts a groove along edges of a closed object, for panel lines and seams. Create the edges with cut or loop_cut first, and cut all grooves before you bevel. Returns the new faces, tagged groove.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `width` | number | required | width of the groove |
+| `depth` | number | required | depth of the groove |
+
+```lua
+local hull = box("hull", {2, 1, 1})
+hull:cut({0.3, 0, 0}, {1, 0, 0}):groove(0.01, 0.008)
+hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
+```
+
 ## deform
 
 Bend, twist or taper whole objects.
@@ -1790,7 +1966,7 @@ rim:outline():bevel(0.001, {seg = 2})
 
 ## cleanup
 
-Join vertices, separate parts, convert between triangles and quads, and move scale into the mesh.
+Join vertices, separate parts, convert triangles and quads, and apply scale.
 
 ### merge
 

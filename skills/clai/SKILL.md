@@ -113,6 +113,17 @@ soap:subdivide(3)
 
 - **Shading:** edges look smooth up to an angle of 30°. Small round parts with 6 to 10 segments need `:shade(50)`, and `:shade(0)` gives a faceted look.
 
+Do not build common details by hand: bolts, gears, threads, handles, cables, vents and panel lines are ready-made, see `docs` with `parts`:
+
+```lua
+local unit = box("unit", {0.5, 0.3, 0.3, at = {0, 0.15, 0}})
+unit:faces("right"):vent(7, {border = 0.05, depth = 0.01, slanted = true})
+unit:cut({-0.1, 0, 0}, {1, 0, 0}):groove(0.004, 0.004)
+unit:edges({sharp = 30}):bevel(0.0015)
+handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0.15}, rot = {90, 0, 0}, parent = unit})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})
+```
+
 - **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected.
 - **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.

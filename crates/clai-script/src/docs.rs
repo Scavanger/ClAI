@@ -199,6 +199,13 @@ pub fn lookup(query: &str) -> Result<String, String> {
 fn add_entry(word: &str, texts: &mut Vec<String>, found: &mut Vec<&'static Func>) -> bool {
     let word = word.trim_end_matches("()");
     let (owner, name) = word.rsplit_once([':', '.']).unwrap_or(("", word));
+    if let Some(source) = word
+        .strip_suffix(".luau")
+        .and_then(crate::api::parts::source)
+    {
+        texts.push(source.to_owned());
+        return true;
+    }
     if name == "basics" {
         texts.push(BASICS.to_owned());
         return true;

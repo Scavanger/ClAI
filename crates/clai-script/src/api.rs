@@ -8,6 +8,7 @@ pub mod edit;
 pub mod files;
 pub mod modify;
 pub mod object;
+pub mod parts;
 pub mod scene;
 pub mod selection;
 pub mod shapes;

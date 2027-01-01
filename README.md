@@ -6,7 +6,7 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 ![A sci-fi supply box with rounded corners, latches, vents and a display, rendered by ClAI](Doc/images/scifi-box.png)
 
-> **Status:** early development. Agents can build models from basic shapes and from outlines (plates with holes, pipes, turned parts and lofts), edit them with tools such as bevel, extrude and loop cut, combine them with booleans, mirror and repeat them, look at them and export them. A preview window shows the model while the agent works. UVs and textures follow.
+> **Status:** early development. Agents can build models from basic shapes and from outlines (plates with holes, pipes, turned parts and lofts), edit them with tools such as bevel, extrude and loop cut, combine them with booleans, mirror and repeat them, round them by subdivision, add ready-made parts such as bolts, gears and vents, look at them and export them. A preview window shows the model while the agent works. UVs and textures follow.
 
 ## Goals
 

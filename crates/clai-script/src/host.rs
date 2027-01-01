@@ -1,16 +1,17 @@
 //! Runs scripts in a sandboxed Luau state.
 
-use crate::api::bounds_fields;
+use crate::api::{bounds_fields, shapes::rotation};
 use crate::args;
-use crate::call::{Call, Fail, PendingFile, Ret, Selected, State, This};
+use crate::call::{Args, Call, Fail, PendingFile, Ret, Selected, State, This};
 use crate::docs;
 use crate::format;
 use crate::registry::{Func, On, funcs, hint, is_special, suggest};
 use clai_io::FileAccess;
 use clai_mesh::{Measurement, Selection, SelectionError};
-use clai_scene::{NodeId, Scene};
+use clai_scene::{NodeId, Scene, Transform};
+use mlua::chunk::Compiler;
 use mlua::{
-    Error, Function, Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods,
+    Error, Function, Lua, MetaMethod, MultiValue, Table, UserData, UserDataFields, UserDataMethods,
     UserDataRegistry, Value, VmState,
 };
 use std::cell::{Cell, RefCell};
@@ -134,6 +135,13 @@ type Shared = Rc<RefCell<State>>;
 /// The Luau functions behind `object:name` and `selection:name`.
 struct Methods(HashMap<(On, &'static str), Function>);
 
+/// The global names that scripts of the program use. They do not see what the user's script has
+/// defined.
+struct Builtins(Table);
+
+/// The name of scripts of the program in error messages, which users never see.
+const GENERATOR: &str = "generator";
+
 const TIME_LIMIT: &str = "time limit reached";
 
 fn execute(state: &Shared, name: &str, source: &str, settings: &Settings) -> mlua::Result<()> {
@@ -169,6 +177,7 @@ fn execute(state: &Shared, name: &str, source: &str, settings: &Settings) -> mlu
     globals.set_metatable(Some(meta))?;
     // The same script always gives the same result
     lua.load("math.randomseed(1)").exec()?;
+    lua.set_app_data(Builtins(globals));
 
     lua.sandbox(true)?;
     lua.set_memory_limit(settings.memory_limit)?;
@@ -226,6 +235,25 @@ fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
                 };
                 to_luau(lua, Ret::Selection(picked)).map(|value| MultiValue::from_iter([value]))
             }
+            Ok(Ret::Generated { source, this, args }) => {
+                // If it fails half-way, nothing remains of it
+                let before = state.borrow().scene.clone();
+                let generated = generate(lua, source, this, args);
+                generated
+                    .map(|value| MultiValue::from_iter([value]))
+                    .map_err(|error| {
+                        state.borrow_mut().scene = before;
+                        let Some(message) = message(&error) else {
+                            return error;
+                        };
+                        // The line in the script of the program would only confuse
+                        let inner = message.strip_prefix(GENERATOR);
+                        let inner = inner.and_then(|rest| rest.split_once(": "));
+                        let message = inner.map_or(message, |(_, text)| text);
+                        let at = position(lua, 1);
+                        Error::runtime(format!("{at}{}: {message}", func.name))
+                    })
+            }
             Ok(value) => to_luau(lua, value).map(|value| MultiValue::from_iter([value])),
             Err(Fail(message)) => {
                 let at = position(lua, 1);
@@ -233,6 +261,55 @@ fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
             }
         }
     })
+}
+
+/// Runs a script of the program with checked arguments. It creates objects without a place, which
+/// they get afterwards.
+fn generate(lua: &Lua, source: &str, this: This, args: Args) -> mlua::Result<Value> {
+    let fail = |Fail(message)| Error::runtime(message);
+    let options = lua.create_table()?;
+    for (name, arg) in args.0.iter().cloned() {
+        let value = arg.into_ret();
+        let value = value.ok_or_else(|| Error::runtime("internal error: no value"))?;
+        options.raw_set(name, to_luau(lua, value)?)?;
+    }
+    // A selection is followed by its object
+    let this = match this {
+        This::Nothing => vec![],
+        This::Object(id) => vec![Ret::Object(id)],
+        This::Selection(selected) => {
+            let object = Ret::Object(selected.object);
+            vec![Ret::Selection(selected), object]
+        }
+    };
+    let mut values = vec![Value::Table(options)];
+    for value in this {
+        values.push(to_luau(lua, value)?);
+    }
+    let builtins = lua.app_data_ref::<Builtins>().map(|table| table.0.clone());
+    let builtins = builtins.ok_or_else(|| Error::runtime("internal error: no globals"))?;
+    // Optimised code would look up global names where the user's script may have replaced them
+    let compiler = Compiler::new().set_optimization_level(0);
+    let script = lua.load(source).set_name(format!("={GENERATOR}"));
+    let script = script.set_compiler(compiler).set_environment(builtins);
+    let result: Value = script.call(MultiValue::from_iter(values))?;
+    if let Some(ObjectHandle(id)) = args::handle(&result)
+        && let Some(at) = args.opt("at").map_err(fail)?
+    {
+        let state = shared(lua)?;
+        let scene = &mut state.borrow_mut().scene;
+        let rot = args.get("rot").map_err(fail)?;
+        let transform = Transform {
+            translation: at,
+            rotation: rotation(rot),
+            ..Transform::default()
+        };
+        let parent = args.opt("parent").map_err(fail)?;
+        scene
+            .attach(id, parent, transform)
+            .map_err(Error::external)?;
+    }
+    Ok(result)
 }
 
 fn invoke(func: &'static Func, values: Vec<Value>, state: &mut State) -> Result<Ret, Fail> {
@@ -298,26 +375,37 @@ fn position(lua: &Lua, level: usize) -> String {
     }
 }
 
+/// The text of an error that a script has caused, with its position.
+fn message(error: &Error) -> Option<&str> {
+    match error {
+        Error::CallbackError { cause, .. } | Error::WithContext { cause, .. } => message(cause),
+        Error::RuntimeError(message) | Error::SyntaxError { message, .. } => {
+            let message = message.split("\nstack traceback:").next();
+            Some(message.unwrap_or_default().trim_end())
+        }
+        _ => None,
+    }
+}
+
 /// The message of an error without technical details.
 fn explain(error: &Error, settings: &Settings) -> String {
+    if let Some(message) = message(error) {
+        return match message.strip_suffix(TIME_LIMIT) {
+            Some(position) => format!(
+                "{position}stopped after {} s, is there an endless loop?",
+                settings.time_limit.as_secs_f64()
+            ),
+            None => message.to_owned(),
+        };
+    }
     match error {
-        Error::CallbackError { cause, .. } => explain(cause, settings),
-        Error::WithContext { cause, .. } => explain(cause, settings),
+        Error::CallbackError { cause, .. } | Error::WithContext { cause, .. } => {
+            explain(cause, settings)
+        }
         Error::MemoryError(_) => format!(
             "the script needs more than {} MB of memory",
             settings.memory_limit >> 20
         ),
-        Error::RuntimeError(message) | Error::SyntaxError { message, .. } => {
-            let message = message.split("\nstack traceback:").next();
-            let message = message.unwrap_or_default().trim_end();
-            match message.strip_suffix(TIME_LIMIT) {
-                Some(position) => format!(
-                    "{position}stopped after {} s, is there an endless loop?",
-                    settings.time_limit.as_secs_f64()
-                ),
-                None => message.to_owned(),
-            }
-        }
         other => other.to_string(),
     }
 }
@@ -395,7 +483,7 @@ fn to_luau(lua: &Lua, value: Ret) -> mlua::Result<Value> {
             }
             Value::Table(table)
         }
-        Ret::Several(_) | Ret::Where { .. } => {
+        Ret::Several(_) | Ret::Where { .. } | Ret::Generated { .. } => {
             return Err(Error::runtime("internal error: nested result"));
         }
     })

@@ -1400,6 +1400,156 @@ fn edges_look_hard_or_smooth() {
 }
 
 #[test]
+fn ready_made_parts_fit() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        -- Parts do not use what the script has defined
+        function prism() error("not this one") end
+        local base = box("base", {1, 0.1, 1, at = {0, 2, 0}})
+        for _, head in {"hex", "socket", "round", "flat"} do
+          local b = bolt(head, {r = 0.1, h = 0.5, head = head, at = {1, 0.05, 0}, parent = base})
+          assert(b:stats().closed and b:parent() == base)
+          print(head, b:bounds().min.y, b:bounds().max.y > 2.05, #b:faces("tip"))
+        end
+        local screw = bolt("screw", {r = 0.1, h = 0.5, thread = true, rot = {0, 0, 90}})
+        print(screw:tags().faces.head, screw:stats().closed, screw:bounds().max.x)
+        local rod = thread("rod", {r = 1, h = 4, pitch = 0.5, anchor = "bottom"})
+        print(rod:bounds().min.y, rod:bounds().max, rod:stats().closed)
+        -- Two gears in contact share no space, but they would after half a tooth
+        local function overlap(turn)
+          local a = gear("a", {teeth = 12, r = 1, h = 1, bore = 0.2})
+          local b = gear("b", {teeth = 24, r = 2, h = 1, at = {0, 0, 3}, rot = {0, turn, 0}})
+          assert(a:stats().closed and b:stats().closed)
+          local is_hit = pcall(function() a:intersect(b) end)
+          local volume = if is_hit then a:stats().volume else 0
+          a:delete()
+          if #find("b") > 0 then b:delete() end
+          return volume
+        end
+        print(overlap(7.5) < 0.0001, overlap(0) > 0.01)
+        local pull = handle("pull", {w = 1, h = 0.4, r = 0.05, foot = 0.1})
+        print(pull:tags().faces.foot > 0, pull:stats().closed, pull:bounds().size)
+        local wire = cable("wire", {{0, 1, 0}, {2, 1, 0}}, {r = 0.01, sag = 0.1})
+        print(wire:bounds().min.y, wire:bounds().size.x)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "hex 1.55 true 1",
+            "socket 1.55 true 1",
+            "round 1.55 true 1",
+            "flat 1.55 false 1",
+            "15 true 0.5",
+            "0 {1, 4, 1} true",
+            "true true",
+            "true true {1.2, 0.45, 0.2}",
+            "0.789992 2.00677",
+        ]
+    );
+}
+
+#[test]
+fn surfaces_get_slots_and_grooves() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local case = box("case", {2, 1, 1, at = {0, 5, 0}})
+        local slots = case:faces("front"):vent(4, {border = 0.1, depth = 0.1, bar = 1})
+        -- 7 strips of the same height, 4 of them are slots
+        print(#slots, slots:size(), slots:center().z, case:stats().volume)
+        local slanted = case:faces("right"):vent(2, {border = 0.1, depth = 0.1, slanted = true})
+        print(#slanted, slanted:normal().y > 0.05, case:tags().faces.vent)
+        print(#case:faces("top"):vent(3, {border = 0.1, depth = 0.1, upright = true}))
+
+        local hull = box("hull", 1)
+        box("part", {1, 1, 1, at = {3, 0, 0}, parent = hull})
+        local floor = hull:cut({0, 0, 0}, {1, 0, 0}):groove(0.1, 0.05)
+        -- Open at the ends and around the corners
+        print(hull:stats().closed, hull:stats().volume, #hull:children())
+        hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.1, 0.05)
+        print(hull:stats().closed, hull:stats().volume, hull:faces("groove"):bounds().size)
+        print(#find("*~*"))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "4 0.822859 0.4 1.91771",
+            "2 true 6",
+            "3",
+            "true 0.981 1",
+            "true 0.9765 {1, 1, 1}",
+            "0",
+        ]
+    );
+}
+
+#[test]
+fn impossible_parts_are_explained() {
+    for (source, expected) in [
+        (
+            r#"bolt("a", {r = -1})"#,
+            "bolt: 'r' must be larger than zero",
+        ),
+        (
+            r#"gear("a", {teeth = 20, r = 1, h = 1, bore = 0.9})"#,
+            "gear: 'bore' must be smaller than 0.875 here",
+        ),
+        (
+            r#"thread("a", {r = 1, h = 1, pitch = 2})"#,
+            "thread: 'pitch' is too large for this radius",
+        ),
+        (
+            r#"handle("a", {w = 1, h = 1})"#,
+            "handle: option 'r' is missing (number): radius of the bar",
+        ),
+        (
+            r#"box("a", 1):faces("front"):vent(3, {border = 0.6, depth = 0.1})"#,
+            "vent: inset: the width must be smaller than 0.5 here",
+        ),
+        (
+            r#"plane("a", 1):edges():groove(0.1, 0.1)"#,
+            "groove: only closed objects can have grooves, use solidify or fill first",
+        ),
+        (
+            r#"box("a", 1); cable("a", {{0, 0, 0}, {1, 0, 0}}, {r = 0.1})"#,
+            "cable: pipe: there is already an object named 'a'",
+        ),
+        (
+            r#"screw("a", {r = 1})"#,
+            "unknown name 'screw', did you mean 'bolt'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+    // Nothing remains of a part that could not be finished
+    let mut scene = Scene::new();
+    let source =
+        r#"print(pcall(function() bolt("a", {r = 1, h = 9, thread = true, pitch = 5}) end))"#;
+    let report = try_run(&mut scene, source).unwrap();
+    assert!(report.log[0].contains("'pitch' is too large"), "{report:?}");
+    assert!(report.changes.is_empty(), "{report:?}");
+    let short = Settings {
+        time_limit: Duration::from_millis(200),
+        ..Settings::default()
+    };
+    let source = "for i = 1, 1e9 do thread('a' .. i, {r = 1, h = 100}) end";
+    let error = run(&mut Scene::new(), "test.luau", source, &short).unwrap_err();
+    assert!(error.message.contains("stopped after 0.2 s"), "{error}");
+
+    let source = docs::lookup("gear.luau").unwrap();
+    assert!(source.contains("involute"));
+}
+
+#[test]
 fn impossible_copies_are_explained() {
     for (source, expected) in [
         (

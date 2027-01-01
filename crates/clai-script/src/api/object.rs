@@ -112,7 +112,7 @@ end"#,
         params: &[Param::optional("value", Kind::Vec3, "new position")],
         options: Options::NONE,
         returns: "object or vector",
-        doc: "Sets the position relative to the parent, or returns it if no value is given.",
+        doc: "Sets or returns the position relative to the parent.",
         example: r#"local crate = box("crate", 1):position({0, 0.5, 0})
 print(crate:position())"#,
         run: |call| match call.args.opt::<DVec3>("value")? {
@@ -130,7 +130,7 @@ print(crate:position())"#,
         )],
         options: Options::NONE,
         returns: "object or vector",
-        doc: "Sets the rotation relative to the parent, or returns it if no value is given.",
+        doc: "Sets or returns the rotation relative to the parent.",
         example: r#"local crate = box("crate", 1):rotation({0, 45, 0})
 print(crate:rotation().y)"#,
         run: |call| match call.args.opt::<DVec3>("degrees")? {
@@ -148,8 +148,8 @@ print(crate:rotation().y)"#,
         )],
         options: Options::NONE,
         returns: "object",
-        doc: "Sets the parent without moving the object, or returns the parent or nil if no \
-              value is given.",
+        doc: "Sets the parent without moving the object, or returns it. Without a parent it returns \
+              nil.",
         example: r#"local car = box("car", {2, 1, 4})
 local wheel = cylinder("wheel", {r = 0.3, h = 0.2, at = {1, -0.5, 1}}):parent(car)
 print(wheel:parent():name())"#,
