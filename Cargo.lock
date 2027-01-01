@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "clai"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "clai-io",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "clai-io"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "clai-mesh",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "clai-mesh"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glam",
  "manifold3d",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "clai-render"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clai-mesh",
  "clai-scene",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "clai-scene"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clai-mesh",
  "thiserror 2.0.28",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "clai-script"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clai-io",
  "clai-mesh",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "clai-texture"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clai-mesh",
  "clai-scene",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "clai-uv"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clai-mesh",
  "clai-xatlas",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "clai-xatlas"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cc",
  "thiserror 2.0.28",
