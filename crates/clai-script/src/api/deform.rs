@@ -152,8 +152,9 @@ tank:union(vent:wrap(tank))"#,
             let z = world.matrix3.z_axis.normalize_or_zero();
             let x = world.matrix3.x_axis.reject_from(z).normalize_or_zero();
             let frame = DAffine3::from_cols(x, z.cross(x), z, world.translation);
-            let mesh = scene.mesh_mut(object)?;
-            let beyond = mesh.edit_in(&world, |mesh| mesh.wrap(&target, &frame, offset))?;
+            let beyond = scene
+                .mesh_mut(object)?
+                .edit_in(&world, |mesh| mesh.wrap(&target, &frame, offset))?;
             if beyond > 0 {
                 let [object, onto] = [object, onto].map(|id| scene.node(id).map(|n| n.name()));
                 let warning = format!(
@@ -181,11 +182,12 @@ fn deform(call: &mut Call, name: &str, shape: impl FnOnce(DVec3) -> Deform) -> R
     // The own axes, but the size in the scene
     let world = call.state.scene.world(object)?;
     let size = world.to_scale_rotation_translation().0;
-    let mesh = call.state.scene.mesh_mut(object)?;
+    let mut mesh = call.state.scene.mesh_mut(object)?;
     let is_round = name.is_empty() || mesh.has_sections(axis);
     mesh.edit_in(&DAffine3::from_scale(size), |mesh| {
         mesh.deform(axis, range, shape(axis))
     })?;
+    drop(mesh);
     if !is_round {
         let object = call.state.scene.node(object)?.name();
         let warning = format!(

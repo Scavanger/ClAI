@@ -42,7 +42,7 @@ cushion:subdivide(2)"#,
             let object = call.object()?;
             let (levels, is_smooth) = (call.args.get("levels")?, call.args.get("smooth")?);
             let world = call.state.scene.world(object)?;
-            let mesh = call.state.scene.mesh_mut(object)?;
+            let mut mesh = call.state.scene.mesh_mut(object)?;
             mesh.edit_in(&world, |mesh| mesh.subdivide(levels, is_smooth))?;
             Ok(Ret::Object(object))
         },

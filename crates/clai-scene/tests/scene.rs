@@ -21,6 +21,12 @@ fn center(scene: &Scene, id: NodeId) -> DVec3 {
     scene.bounds([id]).unwrap().unwrap().center()
 }
 
+fn remove_face(scene: &mut Scene, id: NodeId) {
+    let mut mesh = scene.mesh_mut(id).unwrap();
+    let face = mesh.faces().next().unwrap();
+    mesh.remove_faces([face]);
+}
+
 /// A car with two wheels, the second one below the first.
 fn car() -> (Scene, [NodeId; 3]) {
     let mut scene = Scene::new();
@@ -178,10 +184,69 @@ fn copies_share_their_mesh_until_one_is_edited() {
 
     let shared = |scene: &Scene| Arc::ptr_eq(scene.mesh(car).unwrap(), scene.mesh(copy).unwrap());
     assert!(shared(&scene));
-    let mesh = scene.mesh_mut(copy).unwrap();
-    mesh.transform(&DAffine3::from_scale(DVec3::splat(2.0)));
+    let double = DAffine3::from_scale(DVec3::splat(2.0));
+    scene.mesh_mut(copy).unwrap().transform(&double);
     assert!(!shared(&scene));
     assert!((scene.mesh(car).unwrap().volume() - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn instances_are_edited_together() {
+    let (mut scene, [car, front, hub]) = car();
+    let nodes = scene.subtree(car).unwrap();
+    let van = scene.copy(&nodes, "van", true).unwrap();
+    let van_hub = scene.find("van.hub").unwrap();
+    let faces = |scene: &Scene, ids: &[NodeId]| -> Vec<usize> {
+        let count = |id: &NodeId| scene.mesh(*id).unwrap().face_count();
+        ids.iter().map(count).collect()
+    };
+    assert_eq!(scene.instances(car).unwrap(), [van]);
+    assert_eq!(scene.instances(hub).unwrap(), [van_hub]);
+
+    // A snapshot keeps the old mesh, all instances share the new one
+    let before = scene.clone();
+    remove_face(&mut scene, van_hub);
+    assert_eq!(faces(&scene, &[car, hub, van, van_hub]), [6, 5, 6, 5]);
+    assert_eq!(faces(&before, &[hub, van_hub]), [6, 6]);
+    assert!(Arc::ptr_eq(
+        scene.mesh(hub).unwrap(),
+        scene.mesh(van_hub).unwrap()
+    ));
+    // Without others that share it, a mesh is edited in its place
+    drop(before);
+    let address = Arc::as_ptr(scene.mesh(hub).unwrap());
+    remove_face(&mut scene, hub);
+    assert_eq!(Arc::as_ptr(scene.mesh(van_hub).unwrap()), address);
+
+    // An ordinary copy is independent, but what was linked within it stays so
+    let fleet = scene.add("fleet", None).unwrap();
+    for id in [car, van] {
+        scene.set_parent(id, Some(fleet)).unwrap();
+    }
+    scene.duplicate(fleet, "fleet2").unwrap();
+    let copies = ["fleet2.car", "fleet2.van"].map(|name| scene.find(name).unwrap());
+    assert_eq!(scene.instances(copies[0]).unwrap(), [copies[1]]);
+    let single = scene.duplicate(car, "single").unwrap();
+    assert_eq!(scene.instances(single).unwrap(), []);
+    remove_face(&mut scene, copies[1]);
+    assert_eq!(
+        faces(&scene, &[car, van, copies[0], copies[1], single]),
+        [6, 6, 5, 5, 6]
+    );
+
+    // Independent again, each in its own way
+    let double = Transform {
+        scale: DVec3::splat(2.0),
+        ..Transform::IDENTITY
+    };
+    scene.set_transform(copies[0], double).unwrap();
+    scene.apply_transform(copies[0]).unwrap();
+    let volumes = copies.map(|id| scene.mesh(id).unwrap().bounds().unwrap().size().x);
+    assert_eq!(volumes, [2.0, 1.0]);
+    scene.remove(van).unwrap();
+    for id in [car, front, hub, copies[0], copies[1]] {
+        assert_eq!(scene.node(id).unwrap().link(), None);
+    }
 }
 
 #[test]
@@ -207,9 +272,7 @@ fn snapshots_are_independent_and_comparable() {
     assert!(scene.changes_since(&before).is_empty());
 
     scene.set_transform(front, at(0.0, 5.0, 0.0)).unwrap();
-    let mesh = scene.mesh_mut(car).unwrap();
-    let face = mesh.faces().next().unwrap();
-    mesh.remove_faces([face]);
+    remove_face(&mut scene, car);
     scene.remove(hub).unwrap();
     scene.add("lamp", cube()).unwrap();
 
@@ -235,9 +298,7 @@ fn snapshots_are_independent_and_comparable() {
 #[test]
 fn compacting_keeps_meshes_shared() {
     let (mut scene, [car, ..]) = car();
-    let mesh = scene.mesh_mut(car).unwrap();
-    let face = mesh.faces().next().unwrap();
-    mesh.remove_faces([face]);
+    remove_face(&mut scene, car);
     let copy = scene.duplicate(car, "van").unwrap();
     scene.compact();
     let [a, b] = [car, copy].map(|id| scene.mesh(id).unwrap());

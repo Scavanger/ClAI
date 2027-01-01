@@ -86,7 +86,7 @@ const FUNCS: &[Func] = &[
         run: |call| {
             let tag: String = call.args.get("tag")?;
             let selected = call.selected()?.clone();
-            let mesh = call.state.scene.mesh_mut(selected.object)?;
+            let mut mesh = call.state.scene.mesh_mut(selected.object)?;
             mesh.add_tag(&selected.selection, &tag)?;
             Ok(Ret::Selection(selected))
         },
@@ -102,7 +102,7 @@ const FUNCS: &[Func] = &[
         run: |call| {
             let tag: String = call.args.get("tag")?;
             let selected = call.selected()?.clone();
-            let mesh = call.state.scene.mesh_mut(selected.object)?;
+            let mut mesh = call.state.scene.mesh_mut(selected.object)?;
             mesh.remove_tag(&selected.selection, &tag)?;
             Ok(Ret::Selection(selected))
         },

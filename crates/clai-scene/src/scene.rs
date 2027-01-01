@@ -3,7 +3,8 @@
 use crate::transform::Transform;
 use clai_mesh::glam::{DAffine3, DVec3};
 use clai_mesh::{Bounds, Mesh, matches_pattern};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 /// Refers to a node. It is never reused, so it cannot refer to another node by accident
@@ -18,6 +19,8 @@ pub struct Node {
     parent: Option<NodeId>,
     transform: Transform,
     mesh: Option<Arc<Mesh>>,
+    /// The same number for all instances of an object. There are always at least two of them.
+    link: Option<u32>,
 }
 
 impl Node {
@@ -37,6 +40,41 @@ impl Node {
     /// `None` for a group. Copies of a node share the mesh until one of them is edited.
     pub fn mesh(&self) -> Option<&Arc<Mesh>> {
         self.mesh.as_ref()
+    }
+
+    /// The number that this node has in common with the other instances of it. An edit of one of
+    /// them changes the meshes of all.
+    pub fn link(&self) -> Option<u32> {
+        self.link
+    }
+}
+
+/// The mesh of a node while it is edited. At the end, all instances of the node get it.
+pub struct MeshMut<'a> {
+    nodes: Vec<&'a mut Node>,
+    mesh: Arc<Mesh>,
+}
+
+impl Deref for MeshMut<'_> {
+    type Target = Mesh;
+
+    fn deref(&self) -> &Mesh {
+        &self.mesh
+    }
+}
+
+impl DerefMut for MeshMut<'_> {
+    /// Copies the mesh first if other nodes or snapshots share it.
+    fn deref_mut(&mut self) -> &mut Mesh {
+        Arc::make_mut(&mut self.mesh)
+    }
+}
+
+impl Drop for MeshMut<'_> {
+    fn drop(&mut self) {
+        for node in &mut self.nodes {
+            node.mesh = Some(self.mesh.clone());
+        }
     }
 }
 
@@ -79,6 +117,7 @@ pub struct Scene {
     nodes: BTreeMap<NodeId, Node>,
     names: HashMap<Arc<str>, NodeId>,
     next: u32,
+    next_link: u32,
 }
 
 impl Scene {
@@ -131,6 +170,7 @@ impl Scene {
             parent: None,
             transform: Transform::IDENTITY,
             mesh,
+            link: None,
         })
     }
 
@@ -300,11 +340,27 @@ impl Scene {
 
     /// Copies a node with everything below it. The copy has the same parent and position.
     pub fn duplicate(&mut self, id: NodeId, name: &str) -> Result<NodeId, SceneError> {
+        self.copy(&self.subtree(id)?, name, false)
+    }
+
+    /// Copies the nodes of a [`Scene::subtree`], which has to be found only once for many copies.
+    /// Linked copies are instances of the originals. Other ones are independent of them, but what
+    /// is linked within the subtree is also linked within the copy.
+    pub fn copy(
+        &mut self,
+        subtree: &[NodeId],
+        name: &str,
+        is_linked: bool,
+    ) -> Result<NodeId, SceneError> {
         self.check_name(name)?;
-        let originals = self.subtree(id)?;
+        let id = *subtree.first().ok_or(SceneError::Deleted)?;
         let old_name = self.node(id)?.name.clone();
+        let mut links: HashMap<u32, Vec<NodeId>> = HashMap::new();
         let mut copies: HashMap<NodeId, NodeId> = HashMap::new();
-        for original in originals {
+        for &original in subtree {
+            if is_linked && self.node(original)?.mesh.is_some() {
+                self.ensure_link(original)?;
+            }
             let mut node = self.node(original)?.clone();
             node.name = if original == id {
                 name.into()
@@ -319,18 +375,83 @@ impl Scene {
             if let Some(copy) = node.parent.and_then(|parent| copies.get(&parent)) {
                 node.parent = Some(*copy);
             }
-            copies.insert(original, self.insert(node)?);
+            let link = if is_linked { None } else { node.link.take() };
+            let copy = self.insert(node)?;
+            if let Some(link) = link {
+                links.entry(link).or_default().push(copy);
+            }
+            copies.insert(original, copy);
+        }
+        for nodes in links.values().filter(|nodes| nodes.len() > 1) {
+            self.link(nodes)?;
         }
         Ok(copies[&id])
+    }
+
+    fn ensure_link(&mut self, id: NodeId) -> Result<u32, SceneError> {
+        if let Some(link) = self.node(id)?.link {
+            return Ok(link);
+        }
+        let link = self.next_link;
+        self.next_link += 1;
+        self.node_mut(id)?.link = Some(link);
+        Ok(link)
+    }
+
+    /// Makes nodes instances of the first one, whose mesh all of them get.
+    pub fn link(&mut self, nodes: &[NodeId]) -> Result<(), SceneError> {
+        let [first, others @ ..] = nodes else {
+            return Ok(());
+        };
+        let mesh = self.mesh(*first)?.clone();
+        for &other in others {
+            self.mesh(other)?;
+            self.unlink(other)?;
+            let link = self.ensure_link(*first)?;
+            let node = self.node_mut(other)?;
+            (node.link, node.mesh) = (Some(link), Some(mesh.clone()));
+        }
+        Ok(())
+    }
+
+    /// Makes a node independent of its other instances.
+    pub fn unlink(&mut self, id: NodeId) -> Result<(), SceneError> {
+        if let Some(link) = self.node_mut(id)?.link.take() {
+            self.end_link(link);
+        }
+        Ok(())
+    }
+
+    /// The last instance that is left is an ordinary node again.
+    fn end_link(&mut self, link: u32) {
+        let mut nodes = self.nodes.values_mut().filter(|n| n.link == Some(link));
+        if let (Some(last), None) = (nodes.next(), nodes.next()) {
+            last.link = None;
+        }
+    }
+
+    /// The other instances of a node, in the order of creation.
+    pub fn instances(&self, id: NodeId) -> Result<Vec<NodeId>, SceneError> {
+        let Some(link) = self.node(id)?.link else {
+            return Ok(Vec::new());
+        };
+        let nodes = self.iter().filter(|(other, _)| *other != id);
+        let nodes = nodes.filter(|(_, node)| node.link == Some(link));
+        Ok(nodes.map(|(id, _)| id).collect())
     }
 
     /// Removes a node and everything below it. Returns the number of removed nodes.
     pub fn remove(&mut self, id: NodeId) -> Result<usize, SceneError> {
         let removed = self.subtree(id)?;
+        let mut links = BTreeSet::new();
         for id in &removed {
             if let Some(node) = self.nodes.remove(id) {
                 self.names.remove(&node.name);
+                links.extend(node.link);
             }
+        }
+        for link in links {
+            self.end_link(link);
         }
         Ok(removed.len())
     }
@@ -341,18 +462,24 @@ impl Scene {
         mesh.ok_or_else(|| SceneError::NoMesh(node.name.to_string()))
     }
 
-    /// The mesh for editing. If other nodes or snapshots share it, it is copied first.
-    pub fn mesh_mut(&mut self, id: NodeId) -> Result<&mut Mesh, SceneError> {
-        self.mesh(id)?;
-        let node = self.node_mut(id)?;
-        node.mesh
-            .as_mut()
-            .map(Arc::make_mut)
-            .ok_or(SceneError::Deleted)
+    /// The mesh for editing, which also changes the other instances of the node. Other nodes and
+    /// snapshots that share the mesh keep it as it is.
+    pub fn mesh_mut(&mut self, id: NodeId) -> Result<MeshMut<'_>, SceneError> {
+        let mesh = self.mesh(id)?.clone();
+        let mut nodes: Vec<&mut Node> = match self.node(id)?.link {
+            None => self.nodes.get_mut(&id).into_iter().collect(),
+            link => {
+                let nodes = self.nodes.values_mut();
+                nodes.filter(|node| node.link == link).collect()
+            }
+        };
+        // They must not count as others that share the mesh
+        nodes.iter_mut().for_each(|node| node.mesh = None);
+        Ok(MeshMut { nodes, mesh })
     }
 
     /// Moves rotation and scale of a node into its mesh and the nodes below it. Nothing
-    /// moves in the scene.
+    /// moves in the scene. An instance becomes independent of the others.
     pub fn apply_transform(&mut self, id: NodeId) -> Result<(), SceneError> {
         let transform = self.node(id)?.transform;
         let applied = Transform {
@@ -371,6 +498,7 @@ impl Scene {
             moved.push((child, transform));
         }
         if self.node(id)?.mesh.is_some() {
+            self.unlink(id)?;
             self.mesh_mut(id)?.transform(&affine);
         }
         moved.push((

@@ -1,5 +1,6 @@
 //! Functions that put objects into their place.
 
+use super::modify::LINKED;
 use super::object::change;
 use super::shapes::{NAME, PLACE, add};
 use crate::call::{Call, Fail, Module, Part, Ret, Selected, Target};
@@ -231,7 +232,11 @@ print(distribute({box("a", 1), box("b", 2), box("c", 1)}, "z", {from = -4, to = 
         options: Options {
             list: None,
             groups: &[
-                &[Param::required("cell", Kind::Size2, "size of a cell"), KEEP],
+                &[
+                    Param::required("cell", Kind::Size2, "size of a cell"),
+                    KEEP,
+                    LINKED,
+                ],
                 PLACE,
             ],
         },
@@ -621,7 +626,8 @@ fn distribute(call: &mut Call) -> Result<Ret, Fail> {
 fn layout(call: &mut Call) -> Result<Ret, Fail> {
     let rows: Vec<String> = call.args.get("rows")?;
     let modules: Vec<Module> = call.args.get("modules")?;
-    let (cell, keep): (DVec2, bool) = (call.args.get("cell")?, call.args.get("keep")?);
+    let cell: DVec2 = call.args.get("cell")?;
+    let copying = [call.args.get("keep")?, call.args.get("linked")?];
     if cell.min_element() <= 0.0 {
         return Err(Fail::new("'cell' must be larger than zero"));
     }
@@ -665,7 +671,7 @@ fn layout(call: &mut Call) -> Result<Ret, Fail> {
     }
     let group = add(call, None)?;
     if let Ret::Object(group) = group {
-        super::modify::put_copies(&mut call.state.scene, group, &places, keep)?;
+        super::modify::put_copies(&mut call.state.scene, group, &places, copying)?;
     }
     Ok(group)
 }

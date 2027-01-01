@@ -10,7 +10,7 @@ use std::collections::hash_map::Entry;
 
 pub const TOPIC: Topic = Topic {
     name: "modify",
-    doc: "Mirror, repeat or thicken whole objects. Positions and axes are relative to the parent, \
+    doc: "Mirror, repeat, link or thicken whole objects. Positions and axes are relative to the parent, \
           as in object:move.",
     is_special: true,
     funcs: FUNCS,
@@ -29,6 +29,13 @@ const WELD: Param = Param::with(
     "largest distance between vertices that become one where the parts of a mesh meet",
 );
 
+pub const LINKED: Param = Param::with(
+    "linked",
+    Kind::Bool,
+    Default::Bool(false),
+    "make instances, as object:instance does",
+);
+
 const JOIN: &[Param] = &[
     Param::with(
         "join",
@@ -37,6 +44,7 @@ const JOIN: &[Param] = &[
         "make one mesh and return this object instead of a list, without copies of what is below it",
     ),
     WELD,
+    LINKED,
 ];
 
 const FUNCS: &[Func] = &[
@@ -65,6 +73,7 @@ const FUNCS: &[Func] = &[
                     "leave the object as it is and create a mirrored copy of it and everything \
                      below it with this name",
                 ),
+                LINKED,
             ]],
         },
         returns: "object",
@@ -230,6 +239,48 @@ sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})"#,
     },
     Func {
         on: On::Object,
+        name: "instance",
+        params: &[Param::required(
+            "name",
+            Kind::Text,
+            "unique name of the copy",
+        )],
+        options: Options::NONE,
+        returns: "object",
+        doc: "Copies the object with everything below it like duplicate, but every later edit of a \
+              mesh changes the original and all of its instances. Place, rotation and scale are \
+              independent.",
+        example: r#"local window = box("window1", {1, 1.2, 0.1})
+window:instance("window2"):move({2, 0, 0})
+window:faces("front"):inset(0.08):extrude(-0.04)"#,
+        run: |call| {
+            let (id, name) = (call.object()?, call.args.get::<String>("name")?);
+            let scene = &mut call.state.scene;
+            let nodes = scene.subtree(id)?;
+            Ok(Ret::Object(scene.copy(&nodes, &name, true)?))
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "unlink",
+        params: &[],
+        options: Options::NONE,
+        returns: "object",
+        doc: "Makes an instance and everything below it independent, so that it can be edited \
+              without the others.",
+        example: r#"local posts = box("post1", {0.1, 1, 0.1}):array(5, {1, 0, 0}, {linked = true})
+posts[5]:unlink():faces("top"):extrude(0.2)"#,
+        run: |call| {
+            let id = call.object()?;
+            let scene = &mut call.state.scene;
+            for node in scene.subtree(id)? {
+                scene.unlink(node)?;
+            }
+            Ok(Ret::Object(id))
+        },
+    },
+    Func {
+        on: On::Object,
         name: "solidify",
         params: &[Param::required(
             "thickness",
@@ -272,17 +323,22 @@ fn mirror(call: &mut Call) -> Result<Ret, Fail> {
     let axis = axis(&side);
     let scene = &mut call.state.scene;
     let transform = scene.node(object)?.transform();
+    let is_linked = call.args.get("linked")?;
     if let Some(name) = call.args.opt::<String>("name")? {
         let image = DAffine3::from_translation(axis * (2.0 * at))
             * DAffine3::from_scale(DVec3::ONE - 2.0 * axis);
         let image = Transform::from_affine(&(image * transform.to_affine()))
             .ok_or_else(|| Fail::new("internal error: a mirrored object is skewed"))?;
-        let copy = scene.duplicate(object, &name)?;
+        let nodes = scene.subtree(object)?;
+        let copy = scene.copy(&nodes, &name, is_linked)?;
         scene.set_transform(copy, image)?;
         return Ok(Ret::Object(copy));
     }
+    if is_linked {
+        return Err(Fail::new("'linked' needs a 'name' for the other object"));
+    }
     let normal = if side.starts_with('-') { -axis } else { axis };
-    let mesh = scene.mesh_mut(object)?;
+    let mut mesh = scene.mesh_mut(object)?;
     mesh.edit_in(&transform.to_affine(), |mesh| {
         mesh.mirror(axis * at, normal, weld)
     })?;
@@ -324,9 +380,10 @@ fn solidify(call: &mut Call) -> Result<Ret, Fail> {
         _ => 0.0,
     };
     let world = call.state.scene.world(object)?;
-    let mesh = call.state.scene.mesh_mut(object)?;
+    let mut mesh = call.state.scene.mesh_mut(object)?;
     let was_closed = mesh.is_closed();
     let shell = mesh.edit_in(&world, |mesh| mesh.solidify(thickness, outward))?;
+    drop(mesh);
     if was_closed {
         let name = call.state.scene.node(object)?.name();
         let warning = format!(
@@ -359,6 +416,10 @@ fn check_count(count: u32) -> Result<(), Fail> {
 fn repeat(call: &mut Call, places: impl FnOnce(Transform) -> Vec<Transform>) -> Result<Ret, Fail> {
     let object = call.object()?;
     let (join, weld): (bool, f64) = (call.args.get("join")?, call.args.get("weld")?);
+    let is_linked = call.args.get("linked")?;
+    if join && is_linked {
+        return Err(Fail::new("use either 'join' or 'linked'"));
+    }
     let scene = &mut call.state.scene;
     let places = places(scene.node(object)?.transform());
     let [first, others @ ..] = &places[..] else {
@@ -369,14 +430,14 @@ fn repeat(call: &mut Call, places: impl FnOnce(Transform) -> Vec<Transform>) -> 
         let first = first.to_affine();
         let back = first.inverse();
         let others: Vec<DAffine3> = others.iter().map(|t| t.to_affine() * back).collect();
-        let mesh = scene.mesh_mut(object)?;
+        let mut mesh = scene.mesh_mut(object)?;
         mesh.edit_in(&first, |mesh| mesh.repeat(&others, weld))?;
         return Ok(Ret::Object(object));
     }
     let mut objects = vec![object];
-    let mut names = Names::new(scene, object)?;
+    let mut copies = Copies::new(scene, object, is_linked)?;
     for place in others {
-        let copy = scene.duplicate(object, &names.next(scene))?;
+        let copy = copies.next(scene)?;
         scene.set_transform(copy, *place)?;
         objects.push(copy);
     }
@@ -389,7 +450,7 @@ pub fn put_copies(
     scene: &mut Scene,
     group: NodeId,
     places: &[(NodeId, Transform)],
-    keep: bool,
+    [keep, is_linked]: [bool; 2],
 ) -> Result<(), Fail> {
     if places.len() > MAX_PLACES {
         return Err(Fail(format!(
@@ -397,31 +458,34 @@ pub fn put_copies(
             places.len()
         )));
     }
-    let mut names: HashMap<NodeId, Names> = HashMap::new();
+    let mut copies: HashMap<NodeId, Copies> = HashMap::new();
     for (object, place) in places {
-        let copy = match names.entry(*object) {
+        let copy = match copies.entry(*object) {
             Entry::Vacant(entry) => {
-                let names = entry.insert(Names::new(scene, *object)?);
+                let copies = entry.insert(Copies::new(scene, *object, is_linked)?);
                 match keep {
-                    true => scene.duplicate(*object, &names.next(scene))?,
+                    true => copies.next(scene)?,
                     false => *object,
                 }
             }
-            Entry::Occupied(mut entry) => scene.duplicate(*object, &entry.get_mut().next(scene))?,
+            Entry::Occupied(mut entry) => entry.get_mut().next(scene)?,
         };
         scene.attach(copy, Some(group), *place)?;
     }
     Ok(())
 }
 
-/// Names for copies: bolt2 and bolt3 for both bolt and bolt1.
-struct Names {
+/// Makes copies of an object with names like bolt2 and bolt3, for both bolt and bolt1.
+struct Copies {
     base: String,
     number: u64,
+    /// The object and everything below it.
+    nodes: Vec<NodeId>,
+    is_linked: bool,
 }
 
-impl Names {
-    fn new(scene: &Scene, object: NodeId) -> Result<Self, Fail> {
+impl Copies {
+    fn new(scene: &Scene, object: NodeId, is_linked: bool) -> Result<Self, Fail> {
         let name = scene.node(object)?.name();
         let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
         // Too many digits for a number are a part of the name
@@ -432,15 +496,17 @@ impl Names {
         Ok(Self {
             base: base.to_owned(),
             number,
+            nodes: scene.subtree(object)?,
+            is_linked,
         })
     }
 
-    fn next(&mut self, scene: &Scene) -> String {
+    fn next(&mut self, scene: &mut Scene) -> Result<NodeId, Fail> {
         loop {
             self.number += 1;
             let name = format!("{}{}", self.base, self.number);
             if scene.find(&name).is_none() {
-                return name;
+                return Ok(scene.copy(&self.nodes, &name, self.is_linked)?);
             }
         }
     }

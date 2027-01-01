@@ -1405,7 +1405,7 @@ print(distribute({box("a", 1), box("b", 2), box("c", 1)}, "z", {from = -4, to = 
 ### layout
 
 ```
-layout(name, rows, modules, {cell, keep=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+layout(name, rows, modules, {cell, keep=false, linked=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
 ```
 
 Builds something from modules on a grid, for example rooms from parts of walls, and returns a group with the copies. Its middle is at the position. The position of a module comes to the middle of its cell, only its height is kept, so put a part that belongs at the edge of its cell into a group.
@@ -1417,6 +1417,7 @@ Builds something from modules on a grid, for example rooms from parts of walls, 
 | `modules` | table of objects by letter | required | the object for each letter, or {object, degrees} to turn it around Y |
 | `cell` | {x, z} or number | required | size of a cell |
 | `keep` | true or false | `false` | whether the originals stay where they are, otherwise they become the first copies |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 | `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
 | `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
 | `parent` | object or its name |  | object this one moves with |
@@ -2014,12 +2015,12 @@ tank:union(vent:wrap(tank))
 
 ## modify
 
-Mirror, repeat or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+Mirror, repeat, link or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
 
 ### mirror
 
 ```
-object:mirror(side, {at=0, weld=0.0001, [name]}) -> object
+object:mirror(side, {at=0, weld=0.0001, [name], linked=false}) -> object
 ```
 
 Makes the object symmetric: one side replaces the other one, and both are joined at the plane. An object that is on one side only gets its other half. With a name, it creates a separate object for the other side instead.
@@ -2030,6 +2031,7 @@ Makes the object symmetric: one side replaces the other one, and both are joined
 | `at` | number | `0` | position of the plane on this axis |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
 | `name` | text |  | leave the object as it is and create a mirrored copy of it and everything below it with this name |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local hull = box("hull", {0.5, 0.4, 2, at = {0.25, 0, 0}})
@@ -2041,7 +2043,7 @@ cylinder("wheel", {r = 0.2, h = 0.1, at = {0.6, -0.2, 0.7}, rot = {0, 0, 90}}):m
 ### array
 
 ```
-object:array(count, step, {join=false, weld=0.0001}) -> list of objects
+object:array(count, step, {join=false, weld=0.0001, linked=false}) -> list of objects
 ```
 
 Repeats the object in a straight line. Copies get the next free numbers as names, and the list starts with the object itself.
@@ -2052,6 +2054,7 @@ Repeats the object in a straight line. Copies get the next free numbers as names
 | `step` | {x, y, z} | required | distance from each object to the next |
 | `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local wall = box("wall", {2, 1, 0.1})
@@ -2062,7 +2065,7 @@ box("stair", {1, 0.2, 0.3, at = {3, 0.1, 0}}):array(8, {0, 0.2, -0.3})
 ### array_around
 
 ```
-object:array_around(count, {axis="y", around={0, 0, 0}, angle=360, rise=0, join=false, weld=0.0001}) -> list of objects
+object:array_around(count, {axis="y", around={0, 0, 0}, angle=360, rise=0, join=false, weld=0.0001, linked=false}) -> list of objects
 ```
 
 Repeats the object in a circle around an axis, for bolts, spokes and teeth. Names and list are like those of array.
@@ -2076,6 +2079,7 @@ Repeats the object in a circle around an axis, for bolts, spokes and teeth. Name
 | `rise` | number | `0` | distance along the axis from each object to the next, for spirals |
 | `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local hub = cylinder("hub", {r = 0.2, h = 0.05})
@@ -2086,7 +2090,7 @@ box("step1", {1, 0.05, 0.3, at = {1.5, 0, 0}}):array_around(12, {angle = 270, ri
 ### array_along
 
 ```
-object:array_along(points, {[count], [distance], smooth=false, closed=false, turn="path", join=false, weld=0.0001}) -> list of objects
+object:array_along(points, {[count], [distance], smooth=false, closed=false, turn="path", join=false, weld=0.0001, linked=false}) -> list of objects
 ```
 
 Places the object and its copies at equal distances along a path, for fences, rivets and chains. The object itself moves to the first point. Names and list are like those of array.
@@ -2101,12 +2105,44 @@ Places the object and its copies at equal distances along a path, for fences, ri
 | `turn` | "path" or "upright" or "none" | `"path"` | whether +Z of the objects follows the path, only to the sides, or not at all |
 | `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local path = {{0, 0, 0}, {2, 0, 1}, {4, 0, 0}, {5, 0, -3}}
 box("post1", {0.1, 1, 0.1, anchor = "bottom"}):array_along(path, {distance = 0.8, smooth = true})
 local frame = {{0, 1, 0}, {1, 1, 0}, {1, 2, 0}, {0, 2, 0}}
 sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})
+```
+
+### instance
+
+```
+object:instance(name) -> object
+```
+
+Copies the object with everything below it like duplicate, but every later edit of a mesh changes the original and all of its instances. Place, rotation and scale are independent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the copy |
+
+```lua
+local window = box("window1", {1, 1.2, 0.1})
+window:instance("window2"):move({2, 0, 0})
+window:faces("front"):inset(0.08):extrude(-0.04)
+```
+
+### unlink
+
+```
+object:unlink() -> object
+```
+
+Makes an instance and everything below it independent, so that it can be edited without the others.
+
+```lua
+local posts = box("post1", {0.1, 1, 0.1}):array(5, {1, 0, 0}, {linked = true})
+posts[5]:unlink():faces("top"):extrude(0.2)
 ```
 
 ### solidify

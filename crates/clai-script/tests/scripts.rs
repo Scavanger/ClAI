@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, instance, unlink, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1166,6 +1166,47 @@ fn objects_are_repeated() {
             "48",
             "12",
         ]
+    );
+}
+
+#[test]
+fn instances_are_edited_together() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local window = box("window1", {1, 1, 0.1})
+        local other = window:instance("window2"):move({2, 0, 0}):scale({2, 1, 1})
+        local copy = window:duplicate("copy")
+        other:faces("front"):inset(0.1):tag("glass")
+        print(window:faces("glass"):bounds().size.x, other:faces("glass"):bounds().size.x, copy:stats().faces)
+        local row = box("post1", {0.1, 1, 0.1, at = {0, 3, 0}}):array(4, {1, 0, 0}, {linked = true})
+        row[2]:delete()
+        row[4]:unlink():faces("top"):extrude(1)
+        row[1]:faces("bottom"):extrude(1)
+        for _, post in {row[1], row[3], row[4]} do print(post:bounds().min.y, post:bounds().max.y) end
+        local twin = row[1]:mirror("x", {at = -1, name = "twin", linked = true})
+        twin:faces("right"):tag("inner")
+        print(twin:faces("inner"):center(), row[3]:faces("inner"):center())
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "0.9 1.8 6",
+            "1.5 3.5",
+            "1.5 3.5",
+            "2.5 4.5",
+            "{-2.05, 3, 0} {2.05, 3, 0}",
+        ]
+    );
+    assert_eq!(report.changes[0], "+ window1 12v 10f, closed, linked");
+    let post = scene.find("post1").unwrap();
+    let text = inspect::object(&scene, post).unwrap();
+    assert!(
+        text.ends_with("edits also change:\n  post3\n  twin"),
+        "{text}"
     );
 }
 
@@ -1811,6 +1852,14 @@ fn impossible_copies_are_explained() {
         (
             r#"group("a"):mirror("x")"#,
             "mirror: 'a' is a group without a mesh",
+        ),
+        (
+            r#"box("a", 1):array(2, {1, 0, 0}, {join = true, linked = true})"#,
+            "array: use either 'join' or 'linked'",
+        ),
+        (
+            r#"box("a", 1):mirror("x", {linked = true})"#,
+            "mirror: 'linked' needs a 'name' for the other object",
         ),
         (
             r#"box("a", 1):mirror("x", {name = "a"})"#,

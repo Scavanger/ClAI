@@ -67,6 +67,7 @@ Operations live in `src/edit/` and follow common rules:
 `clai-scene` holds named nodes with a transform, an optional parent and an optional mesh.
 
 - Cloning a scene is cheap because meshes are shared until one of the clones edits them. Transactions, undo and copies of objects all rely on this.
+- Instances share their mesh for good. They have the same number in `Node::link`, and `Scene::mesh_mut` returns a guard that gives the edited mesh to all of them. Ordinary copies also share the mesh, but only until one of them is edited.
 - Node ids are never reused, so a script that keeps an object it has deleted gets an error instead of another object.
 - A node cannot be skewed, because translation, rotation and scale cannot express that. Operations that would need it return an error.
 - `History` keeps earlier scenes for undo and named checkpoints. It forgets the oldest steps after 100 steps or when their meshes need more than 1 GB. `new`, `open` and `restore` are steps too, so none of them can lose work.
@@ -131,7 +132,7 @@ Operations live in `src/edit/` and follow common rules:
 
 - Exports are collected while the script runs and written after it has succeeded.
 - Importers fill a `Surface` with polygons and corner data, which builds the mesh, reports repairs and drops normals that ClAI would calculate anyway.
-- OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and shared meshes. Its importer joins points at the same place, because glTF stores a point once per normal.
+- OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and stores a mesh that several objects share only once. Which of them are instances is known only to project files. Its importer joins points at the same place, because glTF stores a point once per normal.
 - Files can contain anything. Importers check every index, and a property test feeds them damaged files.
 
 A project (`.clai`) keeps a scene without loss. It is a ZIP archive:

@@ -128,6 +128,10 @@ impl Details {
             }
             None => lines.push(format!("group of {} objects", below.len() - 1)),
         }
+        let others = scene.instances(id)?.len();
+        if others > 0 {
+            lines.push(format!("edited together with {others} other instances"));
+        }
         Ok(Self { lines })
     }
 }
