@@ -7,6 +7,7 @@ mod curve;
 mod edit;
 mod filter;
 mod geometry;
+mod ground;
 mod id;
 mod mesh;
 mod normals;
@@ -31,6 +32,7 @@ pub use edit::{
 };
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
+pub use ground::Ground;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use mesh::{AddFaceError, Mesh};
 pub use normals::{Look, SMOOTH_ANGLE};

@@ -9,6 +9,7 @@ pub mod files;
 pub mod modify;
 pub mod object;
 pub mod parts;
+pub mod place;
 pub mod scene;
 pub mod selection;
 pub mod shapes;

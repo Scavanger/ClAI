@@ -398,7 +398,7 @@ pub fn add_shape<E: std::error::Error>(
     add(call, Some(mesh))
 }
 
-fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
+pub fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
     let name: String = call.args.get("name")?;
     let transform = Transform {
         translation: call.args.get("at")?,

@@ -113,6 +113,16 @@ soap:subdivide(3)
 
 - **Shading:** edges look smooth up to an angle of 30°. Small round parts with 6 to 10 segments need `:shade(50)`, and `:shade(0)` gives a faceted look.
 
+Let ClAI put things into their place instead of calculating positions, see `docs` with `place`:
+
+```lua
+local cabinet = box("sideboard", {1.2, 0.8, 0.4, anchor = "bottom"})
+-- From above until it touches, and with its back against a side
+cylinder("vase", {r = 0.05, h = 0.25}):place_on(cabinet, {at = {0.4, 0, 0}})
+box("sign", {0.3, 0.1, 0.01}):place_on(cabinet:faces("front"), {side = "back"})
+box("plinth", {1.1, 0.05, 0.35}):align(cabinet, {x = "center", y = "before", z = "min"})
+```
+
 Do not build common details by hand: bolts, gears, threads, handles, cables, vents and panel lines are ready-made, see `docs` with `parts`:
 
 ```lua
@@ -137,7 +147,7 @@ bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0,
 ## Checking
 
 - Look at least once from the front, the side and an angle. The default of `view` shows this in one image.
-- The straight views show best whether parts touch. Floating parts are the most common mistake: let parts overlap by a few millimetres.
+- The straight views show best whether parts touch. Floating parts are the most common mistake: use `place_on`, or let parts overlap by a few millimetres.
 - Two faces in the same place flicker in other programs. Move one of them by a few millimetres.
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.

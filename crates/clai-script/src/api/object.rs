@@ -371,7 +371,7 @@ fn transform(call: &Call) -> Result<Transform, Fail> {
     Ok(call.state.scene.node(call.object()?)?.transform())
 }
 
-fn change(call: &mut Call, edit: impl FnOnce(&mut Transform)) -> Result<Ret, Fail> {
+pub fn change(call: &mut Call, edit: impl FnOnce(&mut Transform)) -> Result<Ret, Fail> {
     let id = call.object()?;
     let mut transform = transform(call)?;
     edit(&mut transform);

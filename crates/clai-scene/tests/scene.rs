@@ -84,6 +84,25 @@ fn parenting_keeps_the_position_in_the_scene() {
 }
 
 #[test]
+fn nodes_can_be_moved_in_the_scene() {
+    let (mut scene, [car, front, hub]) = car();
+    let turned = Transform {
+        translation: dvec3(0.0, 1.0, 0.0),
+        rotation: DQuat::from_rotation_y(FRAC_PI_2),
+        scale: DVec3::splat(2.0),
+    };
+    scene.set_transform(car, turned).unwrap();
+    let before = center(&scene, hub);
+    scene.move_by(front, dvec3(1.0, 2.0, 3.0)).unwrap();
+    assert!(center(&scene, hub).distance(before + dvec3(1.0, 2.0, 3.0)) < 1e-12);
+
+    let place = DAffine3::from_rotation_translation(DQuat::IDENTITY, dvec3(7.0, 8.0, 9.0));
+    scene.set_world(hub, &place).unwrap();
+    assert!(scene.world(hub).unwrap().abs_diff_eq(place, 1e-12));
+    assert_eq!(scene.node(hub).unwrap().parent(), Some(front));
+}
+
+#[test]
 fn skewed_transforms_are_refused() {
     let mut scene = Scene::new();
     let parent = scene.add("parent", cube()).unwrap();

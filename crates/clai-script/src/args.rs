@@ -1,6 +1,6 @@
 //! Turns Luau values into checked arguments.
 
-use crate::call::{Arg, Args, Fail, Placed};
+use crate::call::{Arg, Args, Fail, Module, Part, Placed, Target};
 use crate::host::{ObjectHandle, SelectionHandle};
 use crate::registry::{Default, Func, Kind, Param, hint, suggest};
 use clai_mesh::glam::{DVec2, DVec3};
@@ -278,9 +278,91 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
                 .map(Arg::Nums),
             None => finite(value).map(|n| Arg::Nums(vec![n])),
         },
+        Kind::Target => match handle::<SelectionHandle>(value) {
+            Some(SelectionHandle(selected)) => Some(Arg::Target(Target::Faces(selected))),
+            None => {
+                return object(value, scene).map(|id| Arg::Target(Target::Object(id)));
+            }
+        },
+        Kind::Part => match handle::<SelectionHandle>(value) {
+            Some(SelectionHandle(selected)) => Some(Arg::Part(Part::Faces(selected))),
+            None => text(value).map(|tags| Arg::Part(Part::Tags(tags))),
+        },
+        Kind::Rows => match text(value) {
+            Some(text) => Some(Arg::Rows(without_indent(&text))),
+            None => {
+                let table = value.as_table().ok_or(Problem::Type)?;
+                let rows = items(table).enumerate().map(|(i, item)| {
+                    text(&item).ok_or_else(|| wrong_item(i, "a text", &item, scene))
+                });
+                return rows.collect::<Result<_, _>>().map(Arg::Rows);
+            }
+        },
+        Kind::Modules => return modules(value, scene).map(Arg::Modules),
         Kind::Function => value.as_function().cloned().map(Arg::Function),
     };
     arg.ok_or(Problem::Type)
+}
+
+/// The lines of a text without the spaces that all of them start with.
+fn without_indent(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let is_empty = |line: &&str| line.is_empty();
+    let first = lines.iter().take_while(|line| is_empty(line)).count();
+    let last = lines.iter().rev().take_while(|line| is_empty(line)).count();
+    let lines = lines.get(first..lines.len() - last).unwrap_or(&[]);
+    let indent = |line: &&str| line.len() - line.trim_start_matches(' ').len();
+    let filled = lines.iter().filter(|line| !is_empty(line));
+    let indent = filled.map(indent).min().unwrap_or(0);
+    let cut = |line: &&str| line.get(indent..).unwrap_or("").to_owned();
+    lines.iter().map(cut).collect()
+}
+
+/// `{W = wall, D = {door, 90}}`, in the order of the letters.
+fn modules(value: &Value, scene: &Scene) -> Result<Vec<Module>, Problem> {
+    let table = value.as_table().ok_or(Problem::Type)?;
+    let mut modules = Vec::new();
+    for pair in table.pairs::<Value, Value>() {
+        let (key, value) = pair.map_err(|_| Problem::Type)?;
+        let key = match (&key, text(&key)) {
+            (_, Some(key)) => key,
+            // Digits without quotes
+            (key, None) => number(key).map_or(String::new(), |n| n.to_string()),
+        };
+        let mut letters = key.chars();
+        let (Some(letter), None) = (letters.next(), letters.next()) else {
+            return Err(Problem::Other(format!("'{key}' is not a single letter")));
+        };
+        let wrong = || {
+            Problem::Other(format!(
+                "'{letter}' must be an object or {{object, degrees}}, got {}",
+                describe(&value, scene)
+            ))
+        };
+        let (found, degrees) = match value.as_table() {
+            Some(pair) if (1..=2).contains(&pair.raw_len()) => {
+                let first: Value = pair.raw_get(1).unwrap_or(Value::Nil);
+                let second: Value = pair.raw_get(2).unwrap_or(Value::Nil);
+                let degrees = match second.is_nil() {
+                    true => Some(0.0),
+                    false => finite(&second),
+                };
+                (object(&first, scene), degrees.ok_or_else(wrong)?)
+            }
+            _ => (object(&value, scene), 0.0),
+        };
+        let object = found.map_err(|problem| match problem {
+            Problem::Type => wrong(),
+            Problem::Other(problem) => Problem::Other(format!("'{letter}': {problem}")),
+        })?;
+        modules.push(Module {
+            letter,
+            object,
+            degrees,
+        });
+    }
+    modules.sort_by_key(|module| module.letter);
+    Ok(modules)
 }
 
 /// The points of a flat line.

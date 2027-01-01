@@ -63,6 +63,14 @@ pub enum Kind {
     Range,
     /// Several numbers, or one.
     Nums,
+    /// An object, its name or some faces.
+    Target,
+    /// Faces of the object before the colon, or a tag query for them.
+    Part,
+    /// The lines of a plan, as a list or as one text.
+    Rows,
+    /// Objects by the letter that stands for them in a plan.
+    Modules,
     Function,
 }
 
@@ -93,6 +101,10 @@ impl Kind {
             Kind::Sections => "list of {outline, at = {x, y, z}, rot = {x, y, z}}".to_owned(),
             Kind::Range => "{from, to}".to_owned(),
             Kind::Nums => "number or list of numbers".to_owned(),
+            Kind::Target => "object, its name or a selection".to_owned(),
+            Kind::Part => "selection or tag query".to_owned(),
+            Kind::Rows => "list of texts".to_owned(),
+            Kind::Modules => "table of objects by letter".to_owned(),
             Kind::Function => "function".to_owned(),
         }
     }
@@ -101,7 +113,14 @@ impl Kind {
     pub fn takes_table(self) -> bool {
         !matches!(
             self,
-            Kind::Num | Kind::Int | Kind::Bool | Kind::Text | Kind::Choice(_) | Kind::Function
+            Kind::Num
+                | Kind::Int
+                | Kind::Bool
+                | Kind::Text
+                | Kind::Choice(_)
+                | Kind::Target
+                | Kind::Part
+                | Kind::Function
         )
     }
 }
@@ -198,6 +217,7 @@ pub static TOPICS: &[Topic] = &[
     crate::api::edit::TOPIC,
     crate::api::boolean::TOPIC,
     crate::api::files::TOPIC,
+    crate::api::place::TOPIC,
     crate::api::curves::TOPIC,
     crate::api::smooth::TOPIC,
     crate::api::parts::TOPIC,
@@ -233,6 +253,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("difference", "subtract"),
     ("dimensions", "size"),
     ("donut", "torus"),
+    ("drop", "place_on"),
     ("extrude_shape", "shape"),
     ("height", "h"),
     ("hollow", "solidify"),
@@ -244,6 +265,9 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("linear_array", "array"),
     ("load", "import"),
     ("location", "at"),
+    ("mate", "attach"),
+    ("modular", "layout"),
+    ("mount", "attach"),
     ("name", "rename"),
     ("ngon", "prism"),
     ("offset", "move"),
@@ -269,6 +293,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("round", "fillet"),
     ("rounded_rect", "rect"),
     ("rope", "cable"),
+    ("rest_on", "place_on"),
     ("save", "export"),
     ("screw", "bolt"),
     ("segments", "seg"),
@@ -280,12 +305,15 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("skin", "loft"),
     ("smooth", "shade"),
     ("spin", "lathe"),
+    ("spread", "distribute"),
+    ("stack", "place_on"),
     ("subdivide_edges", "loop_cut"),
     ("subdivisions", "seg"),
     ("subsurf", "subdivide"),
     ("symmetrize", "mirror"),
     ("thicken", "solidify"),
     ("thickness", "depth"),
+    ("tilemap", "layout"),
     ("translate", "move"),
     ("tube", "pipe"),
     ("vec3", "vec"),

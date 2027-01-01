@@ -414,13 +414,23 @@ pub fn filtered(call: &Call, selected: Selected) -> Result<Ret, Fail> {
 
 /// The tag query of a call, if there is one.
 pub fn query(call: &Call, object: NodeId, element: Element) -> Result<Option<TagQuery>, Fail> {
-    let Some(text) = call.args.opt::<String>("query")? else {
-        return Ok(None);
-    };
+    match call.args.opt::<String>("query")? {
+        Some(text) => tag_query(call, object, element, &text).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A tag query for elements of an object, which must have all of its tags.
+pub fn tag_query(
+    call: &Call,
+    object: NodeId,
+    element: Element,
+    text: &str,
+) -> Result<TagQuery, Fail> {
     let query: TagQuery = text.parse()?;
     let mesh = call.state.scene.mesh(object)?;
     check_names(mesh, element, &query, call.state.scene.node(object)?.name())?;
-    Ok(Some(query))
+    Ok(query)
 }
 
 /// A misspelt tag would otherwise select nothing without a warning.

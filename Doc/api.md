@@ -1289,6 +1289,151 @@ export("crate.obj")
 print(import("crate.obj"):tags().faces.side)
 ```
 
+## place
+
+Put objects onto, beside or against each other without calculating positions. Objects take everything below them along.
+
+### place_on
+
+```
+object:place_on(target, {[at], [side], spin=0, offset=0, sink=false}) -> object
+```
+
+Puts the object onto another one or against faces. On an object, it comes from above and stops where both touch, and it stays as it is turned. On faces, it turns so that its underside or the given side touches them. Its front looks down then if it stands on a wall.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `target` | object, its name or a selection | required | what it shall stand on or lie against |
+| `at` | {x, y, z} |  | place in scene coordinates, without it the object keeps its place above another object, or goes to the centre of faces |
+| `side` | "bottom" or "top" or "back" or "front" or "left" or "right" or "origin" |  | side of the object that touches the surface, for example back for a picture on a wall or top for a lamp below a ceiling. With origin, the surface goes through its position, for bolts with a shaft |
+| `spin` | number | `0` | degrees around the direction away from the surface |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+| `sink` | true or false | `false` | go down until no point of the underside hangs in the air, for uneven ground |
+
+```lua
+local desk = box("desk", {1.4, 0.75, 0.7, anchor = "bottom"})
+local lamp = cylinder("lamp", {r = 0.08, h = 0.3}):place_on(desk, {at = {0.5, 0, -0.2}})
+bolt("knob", {r = 0.01, head = "round"}):place_on(desk:faces("front"))
+local wall = box("wall", {3, 2.5, 0.1, at = {0, 1.25, -0.5}})
+box("picture", {0.6, 0.4, 0.03}):place_on(wall:faces("front"), {at = {0, 1.6, 0}, side = "back"})
+```
+
+### attach
+
+```
+object:attach(own, to, {spin=0, offset=0, follow=true}) -> object
+```
+
+Moves and turns the object until its own faces lie against other ones, centre on centre, and makes it move with the other object from then on.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `own` | selection or tag query | required | faces of this object that shall touch |
+| `to` | object, its name or a selection | required | faces of the other object |
+| `spin` | number | `0` | degrees around the direction away from the surface |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+| `follow` | true or false | `true` | whether the other object becomes the parent |
+
+```lua
+local trunk = pipe("trunk", {{0, 0, 0}, {0, 1, 0}, {0.5, 1.5, 0}}, {r = 0.1})
+pipe("branch", {{0, 0, 0}, {0, 0.6, 0}, {0.3, 0.9, 0}}, {r = 0.1}):attach("start", trunk:faces("end"))
+```
+
+### align
+
+```
+object:align(to, {[x], [y], [z], gap=0}) -> object
+```
+
+Moves the object so that its bounding box lines up with that of another object or selection. Axes that are not given stay as they are.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `to` | object, its name or a selection | required | what it is compared with |
+| `x` | "min" or "center" or "max" or "before" or "after" |  | min, center and max bring the same sides or the middles in line, before and after put it next to the other one on the side of smaller or larger values |
+| `y` | "min" or "center" or "max" or "before" or "after" |  | the same for the height, after is on top |
+| `z` | "min" or "center" or "max" or "before" or "after" |  | the same for the depth, after is in front |
+| `gap` | number | `0` | distance for before and after |
+
+```lua
+local cabinet = box("cabinet", {0.8, 0.9, 0.5, at = {2, 0.45, 0}})
+box("shelf", {0.4, 0.02, 0.3}):align(cabinet, {x = "after", y = "max", z = "min"})
+box("lid", {0.8, 0.03, 0.5}):align(cabinet, {x = "center", y = "after", z = "center", gap = 0.002})
+```
+
+### snap
+
+```
+object:snap(step, {turn=0}) -> object
+```
+
+Moves the position of the object to the next point of a grid, relative to the parent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `step` | {x, y, z} or number | required | distance of the grid lines on each axis, 0 leaves an axis as it is |
+| `turn` | number | `0` | also turn it to the next multiple of these degrees |
+
+```lua
+local part = box("part", 1):move({1.9, 0, 0.3}):rotate({0, 85, 0}):snap(0.5, {turn = 90})
+print(part:position(), part:rotation())
+```
+
+### distribute
+
+```
+distribute(objects, axis, {[gap], [from], [to]}) -> number
+```
+
+Puts objects of any size in a row with equal gaps, and returns the gap.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects | required | objects in their order |
+| `axis` | "x" or "y" or "z" | required | axis of the scene |
+| `gap` | number |  | distance between two of them, without it they fill the space |
+| `from` | number |  | where the first one starts, its place now if missing |
+| `to` | number |  | where the last one ends, its place now if missing |
+
+```lua
+local books = {}
+for i, w in {0.03, 0.05, 0.02, 0.04} do books[i] = box("book" .. i, {w, 0.24, 0.17}) end
+distribute(books, "x", {gap = 0.001})
+print(distribute({box("a", 1), box("b", 2), box("c", 1)}, "z", {from = -4, to = 4}))
+```
+
+### layout
+
+```
+layout(name, rows, modules, {cell, keep=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Builds something from modules on a grid, for example rooms from parts of walls, and returns a group with the copies. Its middle is at the position. The position of a module comes to the middle of its cell, only its height is kept, so put a part that belongs at the edge of its cell into a group.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `rows` | list of texts | required | a plan as seen from above, the first row is at the back. Each letter is a cell, spaces and dots are empty |
+| `modules` | table of objects by letter | required | the object for each letter, or {object, degrees} to turn it around Y |
+| `cell` | {x, z} or number | required | size of a cell |
+| `keep` | true or false | `false` | whether the originals stay where they are, otherwise they become the first copies |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local wall = box("wall", {2, 2.5, 0.2, anchor = "bottom"})
+local door = wall:duplicate("door")
+door:subtract(box("hole", {0.9, 2, 1, anchor = "bottom"}))
+local post = box("post", {0.2, 2.5, 0.2, anchor = "bottom"})
+local corner = group("corner", {post, box("a", {1, 2.5, 0.2, at = {0.5, 1.25, 0}}), box("b", {0.2, 2.5, 1, at = {0, 1.25, 0.5}})})
+layout("room", {
+  "r--7",
+  "|  |",
+  "L-DJ",
+}, {["-"] = wall, ["|"] = {wall, 90}, D = door, r = corner, L = {corner, 90}, J = {corner, 180}, ["7"] = {corner, 270}}, {cell = 2})
+```
+
 ## curves
 
 Flat plates with holes, pipes, turned parts and smooth bodies, made from outlines. An outline is a list of {x, y} points, made by hand in a loop or by circle, rect and fillet, with x to the right and y up as seen from the front. Points along a path are relative to the position of the object.

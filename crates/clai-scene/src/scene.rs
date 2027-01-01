@@ -204,6 +204,30 @@ impl Scene {
         Ok(world)
     }
 
+    /// Gives a node a new place in the scene, whatever its parent is.
+    pub fn set_world(&mut self, id: NodeId, world: &DAffine3) -> Result<(), SceneError> {
+        let node = self.node(id)?;
+        let above = match node.parent {
+            Some(parent) => self.world(parent)?,
+            None => DAffine3::IDENTITY,
+        };
+        let transform = Transform::from_affine(&(above.inverse() * *world))
+            .ok_or_else(|| SceneError::Skewed(node.name.to_string()))?;
+        self.set_transform(id, transform)
+    }
+
+    /// Moves a node by a distance in the scene, whatever its parent is.
+    pub fn move_by(&mut self, id: NodeId, distance: DVec3) -> Result<(), SceneError> {
+        let node = self.node(id)?;
+        let mut transform = node.transform;
+        let above = match node.parent {
+            Some(parent) => self.world(parent)?,
+            None => DAffine3::IDENTITY,
+        };
+        transform.translation += above.inverse().transform_vector3(distance);
+        self.set_transform(id, transform)
+    }
+
     /// Nodes directly below another one, or without a parent.
     pub fn children(&self, parent: Option<NodeId>) -> Vec<NodeId> {
         let nodes = self.iter().filter(|(_, node)| node.parent == parent);

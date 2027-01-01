@@ -101,7 +101,34 @@ pub enum Arg {
     Outline(Vec<DVec2>),
     Outlines(Vec<Vec<DVec2>>),
     Sections(Vec<Placed>),
+    Target(Target),
+    Part(Part),
+    Rows(Vec<String>),
+    Modules(Vec<Module>),
     Function(Function),
+}
+
+/// What an object is placed on or compared with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Object(NodeId),
+    /// Usually faces, the function checks it.
+    Faces(Selected),
+}
+
+/// Some faces of an object.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Part {
+    Tags(String),
+    Faces(Selected),
+}
+
+/// An object that a letter of a plan stands for, and how far it is turned.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Module {
+    pub letter: char,
+    pub object: NodeId,
+    pub degrees: f64,
 }
 
 /// An outline in the scene.
@@ -147,6 +174,10 @@ from_arg! {
     Outline => Vec<DVec2>,
     Outlines => Vec<Vec<DVec2>>,
     Sections => Vec<Placed>,
+    Target => Target,
+    Part => Part,
+    Rows => Vec<String>,
+    Modules => Vec<Module>,
     Function => Function,
 }
 

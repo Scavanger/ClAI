@@ -103,6 +103,16 @@ fn first_sentence(text: &str) -> &str {
     &text[..end]
 }
 
+/// A summary without the words that the kind of the function already says.
+fn brief(summary: &str) -> String {
+    let summary = summary.trim_end_matches('.');
+    let mut words = ["Creates ", "Returns "].into_iter();
+    let rest = words.find_map(|word| summary.strip_prefix(word));
+    let mut letters = rest.unwrap_or(summary).chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
 /// The basics, one line for each main function, and the names of the special ones. Agents read it
 /// before the first script and carry it through the whole conversation, so nothing is explained
 /// twice and the size hardly depends on the number of special functions.
@@ -110,13 +120,15 @@ pub fn reference() -> String {
     let mut text = String::from(BASICS);
     text.push_str(
         "\nThe main functions follow. Ask for some by name to see every parameter and an example. \
-         Without an arrow they return an object or selection, whichever is before the colon.\n",
+         Without an arrow they return what is before the colon, or an object if there is none.\n",
     );
     let mut explained: Vec<&Param> = Vec::new();
+    let mut left_out: &[Param] = &[];
     for topic in TOPICS.iter().filter(|topic| !topic.is_special) {
         text.push_str(&format!("\n{}: {}\n", topic.name, topic.doc));
         let shared = shared_options(topic);
-        if !shared.is_empty() {
+        if !shared.is_empty() && shared != left_out {
+            left_out = shared;
             text.push_str(&format!("  ... stands for {}\n", options(shared)));
         }
         let funcs: Vec<&Func> = topic.funcs.iter().collect();
@@ -132,10 +144,11 @@ pub fn reference() -> String {
         for func in topic.funcs {
             let returns = match func.returns {
                 "" => " -> nothing".to_owned(),
+                "object" if func.on == On::Global => String::new(),
                 own if own == func.on.noun() => String::new(),
                 other => format!(" -> {other}"),
             };
-            let (call, summary) = (call(func, shared), summary(func).trim_end_matches('.'));
+            let (call, summary) = (call(func, shared), brief(summary(func)));
             text.push_str(&format!("  {call}{returns} - {summary}\n"));
         }
     }

@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -970,7 +970,7 @@ fn docs_find_topics_and_functions() {
         "Y is up",
         // Options that all shapes have are only there once
         "\n  ... stands for at={0, 0, 0}, rot={0, 0, 0}, [parent]\n",
-        "\n  cylinder(name, {r, h, seg=32, hseg=1, caps=true, ..., anchor=\"center\"}) -> object - Creates a cylinder",
+        "\n  cylinder(name, {r, h, seg=32, hseg=1, caps=true, ..., anchor=\"center\"}) - A cylinder",
         "\n  selection:tag(tag) - Adds a tag\n",
         "\n  selection:delete() -> nothing - ",
         "\n  each: every face separately",
@@ -1507,6 +1507,180 @@ fn ready_made_parts_fit() {
             "true true {1.2, 0.45, 0.2}",
             "0.789992 2.00677",
         ]
+    );
+}
+
+#[test]
+fn objects_are_put_into_their_place() {
+    let printed = output(
+        r#"
+        local desk = box("desk", {1.4, 0.75, 0.7, at = {3, 0, 0}, anchor = "bottom"})
+        -- From above, wherever it was before, and also if it is a part of the other one
+        local lamp = cylinder("lamp", {r = 0.1, h = 0.3, parent = desk})
+        print(lamp:place_on(desk, {at = {3.5, 9, 0.1}}):bounds().center, lamp:bounds().min.y)
+        print(box("book", {0.2, 0.3, 0.05, at = {3, 0, 0}}):place_on("desk", {side = "back", spin = 90}):bounds().size)
+        -- Its front looks down on a wall, and its back can touch it instead
+        local knob = cone("knob", {r = 0.1, h = 0.2}):place_on(desk:faces("front"))
+        print(knob:faces("bottom"):center(), knob:faces("bottom"):normal(), knob:rotation())
+        local sign = group("sign", {box("plate", {0.4, 0.2, 0.02, at = {7, 7, 7}})})
+        sign:place_on(desk:faces("right"), {at = {9, 0.5, 0.1}, side = "back", offset = 0.01})
+        print(sign:bounds().min, sign:bounds().size)
+        local bulb = cone("bulb", {r = 0.1, h = 0.2}):place_on(desk:faces("bottom"), {side = "top"})
+        print(bulb:bounds().max.y, bulb:faces("bottom"):normal())
+        local screw = bolt("screw", {r = 0.01, h = 0.1}):place_on(desk:faces("left"), {side = "origin"})
+        print(screw:position(), screw:bounds().max.x)
+
+        -- Uneven ground
+        local slope = plane("slope", {10, 10, at = {0, -5, 0}}):rotate({0, 0, 45})
+        local hut = box("hut", 1):place_on(slope)
+        print(hut:bounds().min.y, hut:place_on(slope, {sink = true}):bounds().min.y)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{3.5, 0.9, 0.1} 0.75",
+            "{0.3, 0.05, 0.2}",
+            "{3, 0.375, 0.35} {0, 0, -1} {90, 0, 0}",
+            "{3.71, 0.4, -0.1} {0.02, 0.2, 0.4}",
+            "0 {0, -1, 0}",
+            "{2.3, 0.375, 0} 2.4",
+            "-4.5 -5.5",
+        ]
+    );
+    let printed = output(
+        r#"
+        local base = box("base", {2, 1, 1, at = {1, 2, 3}})
+        local lid = box("lid", {1, 0.2, 0.5}):align(base, {x = "max", y = "after", z = "center", gap = 0.1})
+        print(lid:bounds().min, lid:bounds().max)
+        print(lid:align(base:faces("left"), {x = "before"}):bounds().max, lid:align("base", {y = "min"}):bounds().min)
+
+        local part = box("part", 1):move({1.9, 0.2, 0.3}):rotate({0, 85, 0}):snap({0.5, 0, 0.25}, {turn = 90})
+        print(part:position(), part:rotation())
+
+        local a, b, c = box("a", 1), box("b", {2, 1, 1}), box("c", 1)
+        print(distribute({a, b, c}, "x", {from = -3, to = 3}), b:position().x, c:position().x)
+        print(distribute({a, b, c}, "x", {gap = 0.5, to = 0}), a:position().x, c:position().x)
+
+        -- Parts of a parent that is turned and scaled
+        local trunk = group("trunk", {}, {at = {5, 0, 0}, rot = {0, 90, 0}}):scale(2)
+        local stem = box("stem", {1, 1, 1, parent = trunk})
+        local arm = box("arm", {0.5, 2, 0.5, rot = {20, 30, 40}}):attach("bottom", stem:faces("front"), {offset = 0.1})
+        print(arm:faces("bottom"):center(), arm:faces("bottom"):normal(), arm:parent():name())
+        local twin = box("twin", 1):attach("right", arm:faces("top"), {follow = false, spin = 90})
+        print(twin:faces("left"):center(), twin:parent())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{1, 2.6, 2.75} {2, 2.8, 3.25}",
+            "{0, 2.8, 3.25} {-1, 1.5, 2.75}",
+            "{2, 0.2, 0.25} {0, 90, 0}",
+            "1 0 2.5",
+            "0.5 -4.5 -0.5",
+            "{6.1, 0, 0} {-1, 0, 0} stem",
+            "{9.1, 0, 0} nil",
+        ]
+    );
+}
+
+#[test]
+fn modules_are_laid_out_by_a_plan() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local wall = box("wall", {2, 3, 0.2, at = {50, 1.5, 7}})
+        local pillar = box("pillar", {0.2, 3, 0.2, anchor = "bottom"})
+        local lamp = sphere("lamp", {r = 0.1})
+        local room = layout("room", [[
+            o-o
+            | .
+            o-o
+        ]], {["-"] = wall, ["|"] = {wall, 90}, o = pillar, x = lamp}, {cell = 1.1, at = {10, 0, 0}})
+        print(room:bounds().min, room:bounds().max, #room:children())
+        print(get("wall2"):position(), get("wall2"):rotation(), get("wall"):parent())
+        local wide = layout("wide", {"LL"}, {L = lamp}, {cell = {3, 1}, keep = true})
+        print(wide:bounds().size.x, lamp:position(), lamp:parent())
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "{8.8, 0, -1.2} {11.2, 3, 1.2} 7",
+            "{-1.1, 1.5, 0} {0, 90, 0} room (group)",
+            "3.2 {0, 0, 0} nil",
+        ]
+    );
+    assert_eq!(report.warnings, ["layout: 'lamp' (x) is not in the plan"]);
+}
+
+#[test]
+fn impossible_places_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):place_on(box("b", {1, 1, 1, at = {5, 0, 0}}))"#,
+            "place_on: 'a' is not above 'b' (x 4.5 to 5.5, z -0.5 to 0.5), but at x -0.5 to 0.5, \
+             z -0.5 to 0.5. Say where with 'at'",
+        ),
+        (
+            r#"local a = box("a", 1) a:place_on(a:faces("top"))"#,
+            "place_on: an object cannot be placed on itself",
+        ),
+        (
+            r#"local a = box("a", 1) a:place_on(a)"#,
+            "place_on: 'a' has no mesh besides the object itself",
+        ),
+        (
+            r#"box("a", 1):place_on(box("b", 1):edges())"#,
+            "place_on: faces are needed, not edges",
+        ),
+        (
+            r#"box("a", 1):place_on("c")"#,
+            "place_on: 'target': there is no object named 'c'",
+        ),
+        (
+            r#"box("a", 1):attach("tip", box("b", 1):faces("top"))"#,
+            "attach: no face of 'a' has the tag 'tip', did you mean 'top'?",
+        ),
+        (
+            r#"box("a", 1):attach("top", box("b", 1))"#,
+            "attach: 'to' must be faces, as in object:faces(\"top\")",
+        ),
+        (
+            r#"box("a", 1):align(box("b", 1))"#,
+            "align: give at least one of 'x', 'y' and 'z'",
+        ),
+        (
+            r#"distribute({box("a", 1)}, "x")"#,
+            "distribute: 'objects' needs at least two objects",
+        ),
+        (
+            r#"layout("a", {"W?"}, {W = box("b", 1)}, {cell = 1})"#,
+            "layout: row 1 has the letter '?' without a module, there is: W",
+        ),
+        (
+            r#"layout("a", {"W"}, {Wall = box("b", 1)}, {cell = 1})"#,
+            "layout: 'modules': 'Wall' is not a single letter",
+        ),
+        (
+            r#"layout("a", {"W"}, {W = 3}, {cell = 1})"#,
+            "layout: 'modules': 'W' must be an object or {object, degrees}, got 3",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+    let report = try_run(
+        &mut Scene::new(),
+        r#"distribute({box("a", 1), box("b", 1)}, "x", {from = 0, to = 1.5})"#,
+    );
+    assert_eq!(
+        report.unwrap().warnings,
+        ["distribute: the objects overlap by 0.5, there is too little space"]
     );
 }
 

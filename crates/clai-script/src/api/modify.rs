@@ -5,6 +5,8 @@ use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::{DAffine3, DQuat, DVec3};
 use clai_mesh::{Curve, Follow};
 use clai_scene::{NodeId, Scene, Transform};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 pub const TOPIC: Topic = Topic {
     name: "modify",
@@ -16,6 +18,7 @@ pub const TOPIC: Topic = Topic {
 
 /// More would be a mistake in the script.
 const MAX_COPIES: u32 = 1000;
+const MAX_PLACES: usize = 5000;
 
 const COUNT: Param = Param::required("count", Kind::Int, "number of objects, this one included");
 
@@ -378,6 +381,37 @@ fn repeat(call: &mut Call, places: impl FnOnce(Transform) -> Vec<Transform>) -> 
         objects.push(copy);
     }
     Ok(Ret::objects(objects))
+}
+
+/// Puts copies of objects below a group, each in its own place. Unless the originals are kept, each
+/// of them is its own first copy.
+pub fn put_copies(
+    scene: &mut Scene,
+    group: NodeId,
+    places: &[(NodeId, Transform)],
+    keep: bool,
+) -> Result<(), Fail> {
+    if places.len() > MAX_PLACES {
+        return Err(Fail(format!(
+            "the number of copies must be at most {MAX_PLACES}, got {}",
+            places.len()
+        )));
+    }
+    let mut names: HashMap<NodeId, Names> = HashMap::new();
+    for (object, place) in places {
+        let copy = match names.entry(*object) {
+            Entry::Vacant(entry) => {
+                let names = entry.insert(Names::new(scene, *object)?);
+                match keep {
+                    true => scene.duplicate(*object, &names.next(scene))?,
+                    false => *object,
+                }
+            }
+            Entry::Occupied(mut entry) => scene.duplicate(*object, &entry.get_mut().next(scene))?,
+        };
+        scene.attach(copy, Some(group), *place)?;
+    }
+    Ok(())
 }
 
 /// Names for copies: bolt2 and bolt3 for both bolt and bolt1.
