@@ -411,6 +411,12 @@ pub fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
     Ok(Ret::Object(id))
 }
 
+/// Creates an object without a mesh at the origin.
+pub fn add_group(call: &mut Call) -> Result<NodeId, Fail> {
+    let name: String = call.args.get("name")?;
+    Ok(call.state.scene.add(&name, None)?)
+}
+
 /// From degrees around the fixed axes X, then Y, then Z.
 pub fn rotation(degrees: DVec3) -> DQuat {
     let [x, y, z] = degrees.to_array().map(f64::to_radians);

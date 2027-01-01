@@ -468,6 +468,7 @@ fn to_luau(lua: &Lua, value: Ret) -> mlua::Result<Value> {
         Ret::Selection(selected) => {
             Value::UserData(lua.create_userdata(SelectionHandle(selected))?)
         }
+        Ret::Function(function) => Value::Function(function),
         Ret::List(values) => {
             let table = lua.create_table()?;
             for value in values {

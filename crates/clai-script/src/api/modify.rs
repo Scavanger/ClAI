@@ -10,15 +10,15 @@ use std::collections::hash_map::Entry;
 
 pub const TOPIC: Topic = Topic {
     name: "modify",
-    doc: "Mirror, repeat, link, join or thicken whole objects. Positions and axes are relative to the parent, \
-          as in object:move.",
+    doc: "Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in \
+          object:move.",
     is_special: true,
     funcs: FUNCS,
 };
 
 /// More would be a mistake in the script.
 const MAX_COPIES: u32 = 1000;
-const MAX_PLACES: usize = 5000;
+pub const MAX_PLACES: usize = 5000;
 
 const COUNT: Param = Param::required("count", Kind::Int, "number of objects, this one included");
 

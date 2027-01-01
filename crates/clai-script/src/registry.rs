@@ -69,6 +69,8 @@ pub enum Kind {
     Plans,
     /// An object, its name or some faces.
     Target,
+    /// Several of these, or one.
+    Targets,
     /// Faces of the object before the colon, or a tag query for them.
     Part,
     /// The lines of a plan, as a list or as one text.
@@ -108,6 +110,7 @@ impl Kind {
             Kind::Plan => "list of {x, z}".to_owned(),
             Kind::Plans => "list of lists of {x, z}".to_owned(),
             Kind::Target => "object, its name or a selection".to_owned(),
+            Kind::Targets => "object or selection, or a list of them".to_owned(),
             Kind::Part => "selection or tag query".to_owned(),
             Kind::Rows => "list of texts".to_owned(),
             Kind::Modules => "table of objects by letter".to_owned(),
@@ -228,6 +231,7 @@ pub static TOPICS: &[Topic] = &[
     crate::api::smooth::TOPIC,
     crate::api::parts::TOPIC,
     crate::api::building::TOPIC,
+    crate::api::landscape::TOPIC,
     crate::api::deform::TOPIC,
     crate::api::modify::TOPIC,
     crate::api::cleanup::TOPIC,
@@ -250,6 +254,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("auto_smooth", "shade"),
     ("ball", "sphere"),
     ("balustrade", "railing"),
+    ("boulder", "rock"),
     ("carve", "subtract"),
     ("ceiling", "floor"),
     ("clone", "duplicate"),
@@ -262,6 +267,8 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("destroy", "delete"),
     ("difference", "subtract"),
     ("dimensions", "size"),
+    ("flatten", "level"),
+    ("landscape", "terrain"),
     ("donut", "torus"),
     ("drop", "place_on"),
     ("extrude_shape", "shape"),
@@ -275,6 +282,8 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("linked_duplicate", "instance"),
     ("hose", "pipe"),
     ("grille", "vent"),
+    ("ground", "terrain"),
+    ("heightfield", "terrain"),
     ("knob", "lathe"),
     ("linear_array", "array"),
     ("load", "import"),

@@ -1291,7 +1291,7 @@ print(import("crate.obj"):tags().faces.side)
 
 ## place
 
-Put objects onto, beside or against each other without calculating positions. Objects take everything below them along.
+Put objects onto, beside or against each other. Objects take everything below them along.
 
 ### place_on
 
@@ -2313,9 +2313,125 @@ moulding("cornice", plan, {closed = true, offset = 0.12, w = 0.2, h = 0.25, at =
 moulding("skirting", plan, {closed = true, offset = 0.12, side = "inside", profile = "skirting", w = 0.015})
 ```
 
+## landscape
+
+Terrain, rocks, and things spread at random. The same seed always gives the same result. Put buildings on the ground with level and place_on.
+
+### terrain
+
+```
+terrain(name, size, {h=2, kind="hills", [every], rough=0.4, seed=1, [form], [seg], base=1, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates ground with the face tags top, side and bottom. Its position is on the ground in the middle.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, z} or number | required | width (X) and depth (Z) |
+| `h` | number | `2` | height from the lowest to the highest point |
+| `kind` | "hills" or "mountains" | `"hills"` | round hills or sharp ridges |
+| `every` | number |  | distance from one hill to the next, a third of the longer side if missing |
+| `rough` | number | `0.4` | how strong the small bumps are, from 0 to 1 |
+| `seed` | whole number | `1` | any number, each gives another result |
+| `form` | function |  | function(x, z) that returns the height, instead of random hills |
+| `seg` | whole number or {x, z} |  | number of faces along each side, 64 along the longer one if missing |
+| `base` | number | `1` | how far the closed block below it reaches under the lowest point, 0 for the surface alone |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+terrain("land", 40, {h = 3, seed = 4})
+terrain("crater", 20, {at = {40, 0, 0}, form = function(x, z)
+  local r = math.sqrt(x * x + z * z)
+  return 2 * math.exp(-(r - 5) ^ 2 / 4)
+end})
+```
+
+### level
+
+```
+object:level(points, {[w], [y], blend=2}) -> selection
+```
+
+Makes the ground level below a building or along a road, and returns the faces there. The corners need not be at edges of the ground, but its faces should be smaller than the area.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, z} | required | corners of the area in scene coordinates, or the points of a line if there is a w |
+| `w` | number |  | width of a strip along the line, for roads and paths. It follows the ground from point to point |
+| `y` | number |  | height in the scene, the average of the area if missing |
+| `blend` | number | `2` | width of the slope around it |
+
+```lua
+local land = terrain("land", 40, {h = 4})
+local site = land:level({{-5, -4}, {5, -4}, {5, 4}, {-5, 4}})
+box("house", {8, 3, 6}):place_on(land)
+land:level({{0, 5}, {3, 11}, {1, 20}}, {w = 2}):tag("road")
+```
+
+### scatter
+
+```
+scatter(name, objects, on, {[count], [distance], seed=1, [scale], turn=360, tilt=0, slope=40, [avoid], offset=0, keep=false, linked=false}) -> object
+```
+
+Spreads copies over the ground and returns a group with them. Each one stands with its position on a random place, and so deep that its underside does not hang in the air. Without keep, the originals become copies too.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `objects` | object or list of objects | required | what is copied, chosen at random. One that is in the list twice comes twice as often |
+| `on` | object, its name or a selection | required | the ground, or the faces of it that get something |
+| `count` | whole number |  | number of copies, as many as possible if only the distance is given |
+| `distance` | number |  | smallest distance between two positions, far enough that nothing overlaps if missing |
+| `seed` | whole number | `1` | any number, each gives another result |
+| `scale` | {from, to} |  | smallest and largest factor for the size, 1 if missing |
+| `turn` | number | `360` | turn each one by up to these degrees around Y |
+| `tilt` | number | `0` | how far they lean with the slope, 0 for trees to 1 for stones and grass |
+| `slope` | number | `40` | steepest ground in degrees that gets something |
+| `avoid` | object or selection, or a list of them |  | objects or faces, as of a road, that nothing may be above or below |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+| `keep` | true or false | `false` | whether the originals stay where they are, otherwise they become the first copies |
+| `linked` | true or false | `false` | make instances, as object:instance does |
+
+```lua
+local land = terrain("land", 30)
+local house = box("house", {6, 3, 5}):place_on(land)
+local trunk = cylinder("trunk1", {r = 0.15, h = 1.2, anchor = "bottom"})
+cone("crown", {r = 1, h = 3, at = {0, 1, 0}, anchor = "bottom", parent = trunk})
+scatter("forest", trunk, land, {count = 30, scale = {0.7, 1.3}, avoid = house, linked = true})
+scatter("stones", {rock("stone1", 0.4), rock("stone2", {0.5, 0.2, 0.3})}, land, {count = 20, tilt = 1, seed = 2})
+```
+
+### rock
+
+```
+rock(name, size, {seed=1, rough=0.4, detail=2, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a rock that stands on the position, with the face tags rock and bottom.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y, z} or number | required | width, height and depth |
+| `seed` | whole number | `1` | any number, each gives another result |
+| `rough` | number | `0.4` | how uneven it is, from 0 to 1 |
+| `detail` | whole number | `2` | 1 for 80 triangles, each step has four times as many |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+rock("boulder", {1.6, 1.1, 1.3}, {seed = 7})
+rock("pebble", 0.2, {at = {1.5, 0, 0}, detail = 1}):shade(0)
+```
+
 ## deform
 
-Bend, twist or taper whole objects, or lay flat ones onto a surface.
+Deform whole objects, or lay flat ones onto a surface.
 
 ### bend
 
@@ -2397,7 +2513,7 @@ tank:union(vent:wrap(tank))
 
 ## modify
 
-Mirror, repeat, link, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
 
 ### mirror
 
@@ -2583,7 +2699,7 @@ rim:outline():bevel(0.001, {seg = 2})
 
 ## cleanup
 
-Join vertices, separate parts, convert triangles and quads, and apply scale.
+Merge, split and convert elements, and apply scale.
 
 ### merge
 

@@ -2,9 +2,9 @@
 
 mod common;
 
-use clai_mesh::glam::{DAffine3, DQuat, DVec3, dvec3};
+use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, dvec2, dvec3};
 use clai_mesh::primitives::{cylinder, grid};
-use clai_mesh::{Ground, Mesh};
+use clai_mesh::{Ground, Mesh, Site};
 use common::{close, cube, faces};
 
 fn ground(parts: &[(&Mesh, DAffine3)]) -> Ground {
@@ -93,4 +93,58 @@ fn the_closest_place_of_a_selection_is_found() {
     assert!(hit.normal.distance(DVec3::X) < 1e-12);
     let none = faces(&cube, "nothing");
     assert_eq!(cube.closest(&none, DVec3::ZERO, &place).unwrap(), None);
+}
+
+#[test]
+fn ground_can_be_made_level() {
+    let slope = |count: u32| {
+        let mut mesh = grid(DVec2::splat(10.0), [count; 2]).unwrap();
+        let verts: Vec<_> = mesh.verts().collect();
+        for v in verts {
+            let p = mesh.point(v);
+            mesh.set_point(v, dvec3(p.x, 0.5 * p.x, p.z));
+        }
+        mesh
+    };
+    let height = |mesh: &Mesh, place: &DAffine3, x: f64, z: f64| {
+        ground(&[(mesh, *place)]).height(x, z).unwrap()
+    };
+
+    // The coordinates of the site are those after the transform
+    let place = DAffine3::from_translation(dvec3(100.0, 5.0, 0.0));
+    let square = [(99.0, -1.0), (101.0, -1.0), (101.0, 1.0), (99.0, 1.0)];
+    let mut site = Site::Area {
+        corners: square.map(|(x, z)| dvec2(x, z)).to_vec(),
+        height: None,
+    };
+    let mut mesh = slope(40);
+    let faces = mesh.level(&site, 1.0, &place);
+    assert_eq!(mesh.count(&faces).unwrap(), 64);
+    for (x, z) in [(99.0, -1.0), (100.3, 0.1), (101.0, 1.0)] {
+        assert!((height(&mesh, &place, x, z) - 5.0).abs() < 1e-9);
+    }
+    // In between it is neither level nor as before
+    let between = height(&mesh, &place, 102.0, 0.0);
+    assert!(between > 5.0 && between < 6.0, "{between}");
+    assert!((height(&mesh, &place, 103.0, 0.0) - 6.5).abs() < 1e-9);
+
+    // Without a slope around it, only the faces that touch the site change
+    if let Site::Area { height, .. } = &mut site {
+        *height = Some(3.0);
+    }
+    let mut mesh = slope(40);
+    mesh.level(&site, 0.0, &place);
+    assert!((height(&mesh, &place, 100.9, 0.9) - 3.0).abs() < 1e-9);
+    assert!((height(&mesh, &place, 102.0, 0.0) - 6.0).abs() < 1e-9);
+
+    // A road follows the heights of its points
+    let road = Site::Strip {
+        points: vec![dvec3(0.0, 1.0, -5.0), dvec3(0.0, 2.0, 5.0)],
+        width: 2.0,
+    };
+    let mut mesh = slope(20);
+    mesh.level(&road, 0.5, &DAffine3::IDENTITY);
+    for (x, z, y) in [(0.0, 0.0, 1.5), (0.9, -3.0, 1.2), (-0.9, 3.0, 1.8)] {
+        assert!((height(&mesh, &DAffine3::IDENTITY, x, z) - y).abs() < 1e-9);
+    }
 }

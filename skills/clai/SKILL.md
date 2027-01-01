@@ -145,6 +145,16 @@ window("window1", {1.2, 1.3}, {wall = house, at = {1.5, 0.9, 2}, panes = {2, 2}}
 roof("roof", {6.24, 4.24}, {at = {0, 2.7, 0}, courses = 0.3})
 ```
 
+For outdoor scenes see `docs` with `landscape`. Make the ground level first, then build, and spread plants and stones last:
+
+```lua
+local land = terrain("land", 30, {h = 3})
+land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 0})
+local hut = box("hut", {6, 3, 4, anchor = "bottom"})
+local path = land:level({{0, 3}, {2, 8}, {0, 15}}, {w = 1.5})
+scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut, path}, linked = true})
+```
+
 - **Details on round bodies:** build them flat, place them in front of the body and use `detail:wrap(body)` from the topic `deform`. Then `union` or `subtract` joins or cuts them as usual.
 - **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected. With `linked = true` they make instances: an edit of one changes all of them.
 - **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.

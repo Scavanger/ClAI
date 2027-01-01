@@ -7,6 +7,7 @@ pub mod docs;
 mod format;
 mod host;
 pub mod inspect;
+mod random;
 mod registry;
 
 pub use format::changes;

@@ -8,7 +8,7 @@ use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
     name: "deform",
-    doc: "Bend, twist or taper whole objects, or lay flat ones onto a surface.",
+    doc: "Deform whole objects, or lay flat ones onto a surface.",
     is_special: true,
     funcs: FUNCS,
 };

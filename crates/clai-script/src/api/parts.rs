@@ -42,6 +42,8 @@ sources![
     "arch",
     "column",
     "moulding",
+    "terrain",
+    "rock",
 ];
 
 /// The script behind a function, if it is not written in Rust.

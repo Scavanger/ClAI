@@ -291,12 +291,14 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
             });
             return plans.collect::<Result<_, _>>().map(Arg::Plans);
         }
-        Kind::Target => match handle::<SelectionHandle>(value) {
-            Some(SelectionHandle(selected)) => Some(Arg::Target(Target::Faces(selected))),
-            None => {
-                return object(value, scene).map(|id| Arg::Target(Target::Object(id)));
-            }
-        },
+        Kind::Target => return target(value, scene).map(Arg::Target),
+        Kind::Targets => {
+            let Some(table) = value.as_table() else {
+                return target(value, scene).map(|target| Arg::Targets(vec![target]));
+            };
+            let targets = items(table).map(|item| target(&item, scene));
+            return targets.collect::<Result<_, _>>().map(Arg::Targets);
+        }
         Kind::Part => match handle::<SelectionHandle>(value) {
             Some(SelectionHandle(selected)) => Some(Arg::Part(Part::Faces(selected))),
             None => text(value).map(|tags| Arg::Part(Part::Tags(tags))),
@@ -315,6 +317,13 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
         Kind::Function => value.as_function().cloned().map(Arg::Function),
     };
     arg.ok_or(Problem::Type)
+}
+
+fn target(value: &Value, scene: &Scene) -> Result<Target, Problem> {
+    match handle::<SelectionHandle>(value) {
+        Some(SelectionHandle(selected)) => Ok(Target::Faces(selected)),
+        None => object(value, scene).map(Target::Object),
+    }
 }
 
 /// The lines of a text without the spaces that all of them start with.

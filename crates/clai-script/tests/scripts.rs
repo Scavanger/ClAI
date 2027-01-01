@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -981,7 +981,7 @@ fn docs_find_topics_and_functions() {
     assert!(!reference.contains("\n  size: "), "{reference}");
     // Special functions are named, and their topic explains them
     let line =
-        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Bend, twist or taper";
+        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Deform whole objects";
     assert!(reference.contains(line), "{reference}");
     assert!(!reference.contains("object:bend("), "{reference}");
     let help = docs::lookup("deform").unwrap();
@@ -1933,6 +1933,196 @@ fn ornaments_have_exact_sizes() {
             "2 {0, 0, 1}",
         ]
     );
+}
+
+#[test]
+fn terrain_is_repeatable_and_can_be_level() {
+    let printed = output(
+        r#"
+        local function heights(object)
+            local result = {}
+            for _, x in {-15, -5, 5, 15} do
+                table.insert(result, object:raycast({x, 50, 3}, {0, -1, 0}).point.y)
+            end
+            return result
+        end
+        local land = terrain("land", {40, 30}, {h = 5, seed = 3, base = 2})
+        local top = land:faces("top")
+        print(#top, top:bounds().size, land:bounds().size.y, land:stats().closed)
+        local middle = land:raycast({0, 50, 0}, {0, -1, 0}).point
+        print(math.abs(middle.y) < 1e-5)
+        local same, other = heights(terrain("same", {40, 30}, {h = 5, seed = 3})), heights(terrain("other", {40, 30}, {h = 5, seed = 4}))
+        for i, y in heights(land) do print(y == same[i], y == other[i]) end
+
+        -- Everything below the house is level, and the ground farther away stays as it was
+        local before = heights(land)
+        local site = land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 1.5, blend = 3})
+        print(site:bounds().min.y, site:bounds().max.y, #site, site:normal())
+        local house = box("house", {8, 2, 6}):place_on(land)
+        print(house:bounds().min)
+        local after = heights(land)
+        print(before[1] == after[1], before[2] == after[2], before[4] == after[4], land:stats().closed)
+
+        -- A road is as high as the ground at its points
+        local slope = terrain("slope", 20, {form = function(x, z) return 0.1 * z + 0.3 * math.sin(3 * x) end, base = 0})
+        print(slope:bounds().size.y, slope:stats().closed)
+        local road = slope:level({{0, -8}, {0, 8}}, {w = 2, blend = 1})
+        local hit = slope:raycast({0.9, 50, 4}, {0, -1, 0})
+        print(road:bounds().min, road:bounds().max, hit.point, #road)
+        terrain("flat", 10, {h = 0})
+        terrain("alps", 10, {kind = "mountains", h = 3, seg = 20})
+        print(get("flat"):faces("top"):bounds().size, get("alps"):faces("top"):bounds().size)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "3072 {40, 5, 30} 7 true",
+            "true",
+            "true false",
+            "true false",
+            "true false",
+            "true false",
+            "1.5 1.5 120 {0, 1, 0}",
+            "{-4, 1.5, -3}",
+            "true false true true",
+            "2.59981 false",
+            "{-0.9375, -0.8, -9.0625} {0.9375, 0.8, 9.0625} {0.9, 0.4, 4} 340",
+            "{10, 0, 10} {10, 3, 10}",
+        ]
+    );
+}
+
+#[test]
+fn things_are_spread_without_overlaps() {
+    let source = r#"
+        local land = terrain("land", 30, {h = 3})
+        local house = box("house", {6, 3, 5}):place_on(land)
+        local road = land:level({{-10, 10}, {10, 10}}, {w = 2})
+        local tree = cylinder("tree1", {r = 0.2, h = 1, anchor = "bottom"})
+        sphere("crown", {r = 1, at = {0, 1.5, 0}, parent = tree})
+        local forest = scatter("forest", tree, land, {count = 40, scale = {0.5, 1}, avoid = {house, road}, linked = true})
+        local trees = forest:children()
+        print(#trees, trees[1]:name(), trees[40]:name())
+        local overlaps, blocked, floating, smallest, largest = 0, 0, 0, 9, 0
+        for i, a in trees do
+            local p, size = a:position(), a:bounds().size.y / 2.5
+            smallest, largest = math.min(smallest, size), math.max(largest, size)
+            for k = i + 1, #trees do
+                local q = trees[k]:position()
+                local apart = math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2)
+                if apart < size + trees[k]:bounds().size.y / 2.5 - 1e-4 then overlaps += 1 end
+            end
+            if math.max(math.abs(p.x) - 3, 0) ^ 2 + math.max(math.abs(p.z) - 2.5, 0) ^ 2 < (size - 1e-4) ^ 2 then blocked += 1 end
+            -- The edge of the road follows the faces
+            if math.abs(p.z - 10) < 0.75 + size and math.abs(p.x) < 10 then blocked += 1 end
+            local hit = land:raycast(p + vec(0, 50, 0), {0, -1, 0})
+            if p.y > hit.point.y + 1e-4 or p.y < hit.point.y - 0.3 then floating += 1 end
+        end
+        print(overlaps, blocked, floating, smallest >= 0.5, largest <= 1, largest - smallest > 0.3)
+        print(trees[7]:position(), trees[7]:rotation())
+        "#;
+    let printed = output(source);
+    assert_eq!(printed, output(source));
+    assert_eq!(printed[..2], ["40 tree1 tree40", "0 0 0 true true true"]);
+
+    let printed = output(
+        r#"
+        -- Only on the faces that are not too steep, and with the slope if it is wanted
+        local ramp = terrain("ramp", 10, {form = function(x, z) return if x > 0 then x else 0 end, seg = 10})
+        local stone = box("stone", {0.4, 0.2, 0.3, at = {0, 9, 0}})
+        local flat = scatter("flat", stone, ramp, {distance = 1, slope = 30, keep = true})
+        local steep = scatter("steep", stone, ramp:faces({x = {0, 5}}), {count = 10, tilt = 1, turn = 0, slope = 50, keep = true})
+        print(flat:bounds().max.x <= 0.3, #flat:children() > 20, flat:bounds().max.y, get("stone"):position().y)
+        print(steep:bounds().min.x > -0.3, #steep:children(), steep:children()[2]:rotation())
+        -- The same thing twice comes more often
+        local mixed = scatter("mixed", {stone, stone, box("other", 0.1)}, ramp, {count = 60, distance = 0.2, slope = 1, keep = true})
+        local others = 0
+        for _, child in mixed:children() do
+            if child:name():find("other") then others += 1 end
+        end
+        print(others > 8, others < 32)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        ["true true 0.2 9", "true 10 {0, 0, 45}", "true true"]
+    );
+    let source = "box('a', 1) plane('p', 4) scatter('s', 'a', 'p', {count = 50})";
+    let report = try_run(&mut Scene::new(), source).unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].starts_with("scatter: only "));
+    assert!(report.warnings[0].ends_with(" of 50 found a place"));
+}
+
+#[test]
+fn rocks_have_the_wanted_size() {
+    let printed = output(
+        r#"
+        for seed = 1, 5 do
+            local a = rock("a" .. seed, {1.6, 1.1, 1.3}, {seed = seed, detail = seed, rough = seed / 5})
+            print(a:bounds().min, a:bounds().max, a:stats().faces, a:stats().closed, a:stats().volume > 0.7, #a:faces("bottom") > 0)
+        end
+        "#,
+    );
+    let faces = [80, 320, 1280, 5120, 20480];
+    let expected =
+        faces.map(|faces| format!("{{-0.8, 0, -0.65}} {{0.8, 1.1, 0.65}} {faces} true true true"));
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn impossible_landscapes_are_explained() {
+    for (source, expected) in [
+        (
+            r#"terrain("t", 10, {seg = 1000})"#,
+            "terrain: 'seg' must be from 1 to 512",
+        ),
+        (
+            r#"terrain("t", 10, {form = function(x, z) return "a" end})"#,
+            "terrain: 'form' must return a number, got a for -5, -5",
+        ),
+        (
+            r#"terrain("t", 10):level({{0, 0}, {1, 0}})"#,
+            "level: an area needs at least three points, a line needs its width 'w'",
+        ),
+        (
+            r#"terrain("t", 10):level({{0, 0}, {20, 0}}, {w = 1})"#,
+            "level: point 2 is not above or below 't'",
+        ),
+        (
+            r#"terrain("t", 10):level({{20, 0}, {21, 0}, {21, 1}})"#,
+            "level: no face of 't' has its centre there: either the place is beside it, or its faces are too large",
+        ),
+        (
+            r#"scatter("s", box("a", 1), terrain("t", 10))"#,
+            "scatter: give 'count', 'distance' or both",
+        ),
+        (
+            r#"local t = terrain("t", 10) scatter("s", t, t, {count = 2})"#,
+            "scatter: 't' is a part of the ground itself",
+        ),
+        (
+            r#"scatter("s", box("a", 1), box("b", 5):faces("front"), {count = 2})"#,
+            "scatter: no part of the ground looks up and is less steep than 40 degrees",
+        ),
+        (
+            r#"scatter("s", box("a", 5), plane("b", 1), {count = 2})"#,
+            "scatter: there is no free place on the ground",
+        ),
+        (
+            r#"scatter("s", box("a", 5), plane("b", 1), {count = 2, scale = 2})"#,
+            "scatter: 'scale' must be {from, to}, got 2",
+        ),
+        (
+            r#"rock("r", 1, {detail = 9})"#,
+            "rock: 'detail' must be from 1 to 5",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
 }
 
 #[test]

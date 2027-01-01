@@ -11,13 +11,12 @@ use clai_scene::{NodeId, Scene, Transform};
 
 pub const TOPIC: Topic = Topic {
     name: "place",
-    doc: "Put objects onto, beside or against each other without calculating positions. Objects \
-          take everything below them along.",
+    doc: "Put objects onto, beside or against each other. Objects take everything below them along.",
     is_special: true,
     funcs: FUNCS,
 };
 
-const OFFSET: Param = Param::with(
+pub const OFFSET: Param = Param::with(
     "offset",
     Kind::Num,
     Default::Num(0.0),
@@ -317,7 +316,7 @@ fn turned(rotation: DQuat, normal: DVec3, side: &str) -> DQuat {
 }
 
 /// The meshes of an object and everything below it, without those of another one.
-fn meshes_of(scene: &Scene, object: NodeId, without: &[NodeId]) -> Result<Vec<NodeId>, Fail> {
+pub fn meshes_of(scene: &Scene, object: NodeId, without: &[NodeId]) -> Result<Vec<NodeId>, Fail> {
     let mut nodes = scene.subtree(object)?;
     nodes.retain(|id| !without.contains(id) && scene.mesh(*id).is_ok());
     if nodes.is_empty() {
