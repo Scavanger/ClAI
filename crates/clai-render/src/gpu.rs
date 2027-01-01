@@ -23,13 +23,26 @@ pub struct Gpu {
     info: wgpu::AdapterInfo,
 }
 
+/// Stops wgpu from naming the objects of the adapter for debuggers, as it does in debug builds.
+///
+/// On Linux the Vulkan loader crashes if an object is named while another thread looks for
+/// adapters, for example when the preview window opens while an image is drawn. Set
+/// `WGPU_DEBUG=1` to get the names anyway.
+pub(crate) fn without_names(mut descriptor: wgpu::InstanceDescriptor) -> wgpu::InstanceDescriptor {
+    use wgpu::InstanceFlags;
+
+    let flags = InstanceFlags::from_build_config().difference(InstanceFlags::DEBUG);
+    descriptor.flags = flags.with_env();
+    descriptor
+}
+
 impl Gpu {
     /// Opens the default adapter, or a software adapter if that does not work.
     pub fn headless() -> Result<Self, GpuError> {
         pollster::block_on(async {
-            let instance = wgpu::Instance::new(
+            let instance = wgpu::Instance::new(without_names(
                 wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
-            );
+            ));
             Ok(Self::open(&instance, None).await?.0)
         })
     }
@@ -149,5 +162,32 @@ impl Gpu {
         let data = buffer.get_mapped_range(..).map_err(|e| readback(&e))?;
         let rows = data.chunks_exact(padded_row as usize);
         Ok(rows.flat_map(|r| &r[..row as usize]).copied().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn adapters_can_be_opened_while_another_one_is_used() {
+        let gpu = Gpu::headless().unwrap();
+        let is_done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !is_done.load(Ordering::Relaxed) {
+                    let _ = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("named"),
+                        size: 64,
+                        usage: wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+            });
+            let opened: Vec<_> = (0..8).map(|_| Gpu::headless().map(drop)).collect();
+            is_done.store(true, Ordering::Relaxed);
+            assert!(opened.iter().all(Result::is_ok));
+        });
     }
 }
