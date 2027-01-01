@@ -1844,6 +1844,98 @@ fn floors_and_stairs_connect_levels() {
 }
 
 #[test]
+fn roofs_fit_on_their_walls() {
+    let printed = output(
+        r#"
+        for _, kind in {"gable", "hip", "shed", "gambrel", "mansard"} do
+            local roof = roof(kind, {8, 6}, {kind = kind, pitch = 45, at = {0, 3, 0}, overhang = 0.5, verge = 0.25})
+            local low = roof:faces("soffit"):bounds()
+            print(kind, low.min, low.max, roof:stats().closed, #roof:children())
+            for _, wall in roof:children() do
+                print(wall:name(), wall:bounds().min, wall:bounds().max, wall:faces("outside"):normal(), wall:stats().closed)
+            end
+        end
+        -- The ridge follows the longer side, and rows of tiles do not change the size
+        local long = roof("long", {4, 9}, {courses = 0.3})
+        local smooth = roof("smooth", {4, 9})
+        print(long:children()[1]:faces("outside"):normal(), smooth:bounds().size, long:faces("roof"):count() > 20, long:stats().closed)
+        print(roof("across", {4, 9}, {ridge = "x"}):children()[1]:faces("outside"):normal())
+        print(#roof("open", 5, {gable = 0}):children(), roof("tent", 5, {kind = "hip", courses = 0.4}):stats().closed)
+        local attic = window("attic", 0.8, {wall = "long_gable1", at = {0, 0.5, 4.5}, form = "circle"})
+        print(attic:position(), attic:parent():name())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "gable {-4.25, 2.5, -3.5} {4.25, 6, 3.5} true 2",
+            "gable_gable1 {3.76, 3, -3} {4, 6, 3} {1, 0, 0} true",
+            "gable_gable2 {-4, 3, -3} {-3.76, 6, 3} {-1, 0, 0} true",
+            "hip {-4.5, 2.5, -3.5} {4.5, 6, 3.5} true 0",
+            "shed {-4.25, 2.5, -3.5} {4.25, 9.5, 3.5} true 3",
+            "shed_gable1 {3.76, 3, -2.76} {4, 8.76, 3} {1, 0, 0} true",
+            "shed_gable2 {-4, 3, -2.76} {-3.76, 8.76, 3} {-1, 0, 0} true",
+            "shed_gable3 {-4, 3, -3} {4, 9, -2.76} {0, 0, -1} true",
+            "gambrel {-4.25, 1.92775, -3.5} {4.25, 7.03006, 3.5} true 2",
+            "gambrel_gable1 {3.76, 3, -3} {4, 7.03006, 3} {1, 0, 0} true",
+            "gambrel_gable2 {-4, 3, -3} {-3.76, 7.03006, 3} {-1, 0, 0} true",
+            "mansard {-4.5, 1.92775, -3.5} {4.5, 6.51503, 3.5} true 0",
+            "{0, 0, 1} {4.8, 1.92465, 9.4} true true",
+            "{1, 0, 0}",
+            "0 true",
+            "{0, 0.5, 4.5} long_gable1",
+        ]
+    );
+}
+
+#[test]
+fn ornaments_have_exact_sizes() {
+    let printed = output(
+        r#"
+        local function show(object)
+            print(object:bounds().min, object:bounds().max, object:stats().closed, #find())
+        end
+        show(arch("smooth", {2, 3}, {ring = 0.25, depth = 0.5}))
+        show(arch("stones", {2, 3}, {ring = 0.25, depth = 0.5, stones = 9, at = {5, 0, 0}}))
+        show(arch("pointed", {2, 3}, {form = "pointed", stones = 8, rot = {0, 90, 0}}))
+        show(column("round", {h = 3, r = 0.2}))
+        show(column("fluted", {h = 3, r = 0.2, flutes = 20, base = false, capital = false, at = {2, 1, 0}}))
+        show(column("square", {h = 3, r = 0.2, square = true}))
+        print(get("round"):faces("shaft"):bounds().size, get("stones"):faces("key"):bounds().max.y)
+
+        -- The direction of the plan makes no difference, and the inside is smaller
+        local plan = {{-2, -1}, {2, -1}, {2, 1}, {-2, 1}}
+        local back = {{-2, 1}, {2, 1}, {2, -1}, {-2, -1}}
+        for i, points in {plan, back} do
+            show(moulding("out" .. i, points, {closed = true, w = 0.1, h = 0.2, offset = 0.12, at = {0, 2, 0}}))
+            show(moulding("in" .. i, points, {closed = true, side = "inside", w = 0.1, offset = 0.12, profile = "skirting"}))
+        end
+        local open = moulding("open", {{0, 0}, {3, 0}}, {profile = "round"})
+        show(open)
+        print(open:faces("end"):count(), wall("side", {{0, 0}, {3, 0}}):faces("outside"):normal())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{-1.25, 0, -0.25} {1.25, 3.25, 0.25} true 1",
+            "{3.75, 0, -0.26875} {6.25, 3.2875, 0.26875} true 2",
+            "{-0.2, 0, -1.3} {0.2, 3.31624, 1.3} true 3",
+            "{-0.28, 0, -0.28} {0.28, 3, 0.28} true 4",
+            "{1.8, 1, -0.2} {2.2, 4, 0.2} true 5",
+            "{-0.28, 0, -0.28} {0.28, 3, 0.28} true 6",
+            "{0.4, 2.667, 0.4} 3.2875",
+            "{-2.22, 2, -1.22} {2.22, 2.2, 1.22} true 7",
+            "{-1.88, 0, -0.88} {1.88, 0.1, 0.88} true 8",
+            "{-2.22, 2, -1.22} {2.22, 2.2, 1.22} true 9",
+            "{-1.88, 0, -0.88} {1.88, 0.1, 0.88} true 10",
+            "{0, 0, 0} {3, 0.1, 0.08} true 11",
+            "2 {0, 0, 1}",
+        ]
+    );
+}
+
+#[test]
 fn impossible_buildings_are_explained() {
     for (source, expected) in [
         (
@@ -1889,6 +1981,26 @@ fn impossible_buildings_are_explained() {
         (
             r#"railing("r", {{0, 0, 0}, {0, 2, 0}})"#,
             "railing: points 1 and 2 are too close together",
+        ),
+        (
+            r#"roof("r", {4, 3}, {kind = "gambrel", pitch = 70})"#,
+            "roof: 'steep' must be larger than 'pitch' and at most 89",
+        ),
+        (
+            r#"roof("r", {4, 0.4})"#,
+            "roof: 'gable' is too thick for this size",
+        ),
+        (
+            r#"arch("a", {2, 1}, {ring = 0})"#,
+            "arch: the size, 'ring' and 'depth' must be larger than zero",
+        ),
+        (
+            r#"column("c", {h = 1, r = 0.5})"#,
+            "column: 'r' is too large for this height",
+        ),
+        (
+            r#"column("c", {h = 3, r = 0.2, flutes = 3})"#,
+            "column: 'flutes' must be 0 or from 6 to 64",
         ),
         (
             r#"box("a", 1):join("a")"#,

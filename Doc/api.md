@@ -1951,7 +1951,7 @@ hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
 
 ## building
 
-Walls, doors, windows, floors and stairs. A plan is a list of {x, z} points as seen from above, relative to the position of the object. Windows and doors cut their opening into a wall themselves. The source can be read like that of the parts.
+Houses and other buildings. A plan is a list of {x, z} points as seen from above, relative to the position of the object. Windows and doors cut their opening into a wall themselves. The source can be read like that of the parts.
 
 ### wall
 
@@ -1967,7 +1967,7 @@ Creates a wall along a line with clean corners and the face tags outside, inside
 | `points` | list of {x, z} | required | plan of the line |
 | `h` | number | `2.7` | height |
 | `depth` | number | `0.24` | thickness |
-| `closed` | true or false | `false` | whether it returns to the first point, as around a house |
+| `closed` | true or false | `false` | whether the line returns to its first point |
 | `line` | "center" or "outside" or "inside" | `"center"` | which part of the wall the points describe |
 | `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
 | `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
@@ -2187,7 +2187,7 @@ Creates a railing or fence along a line, which may also go up, with the face tag
 | `gap` | number | `0.12` | distance from one bar or picket to the next |
 | `every` | number | `1.5` | largest distance between two posts |
 | `r` | number | `0.02` | half the thickness of the posts |
-| `closed` | true or false | `false` | whether it returns to the first point |
+| `closed` | true or false | `false` | whether the line returns to its first point |
 | `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
 | `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
 | `parent` | object or its name |  | object this one moves with |
@@ -2195,6 +2195,122 @@ Creates a railing or fence along a line, which may also go up, with the face tag
 ```lua
 railing("balcony", {{0, 3, 0}, {0, 3, 1.2}, {3, 3, 1.2}, {3, 3, 0}}, {style = "glass"})
 railing("fence", {{-5, 0, 3}, {5, 0, 3}}, {style = "pickets", h = 1, every = 2, r = 0.04})
+```
+
+### roof
+
+```
+roof(name, size, {kind="gable", pitch=35, [ridge], h=0.2, [overhang], verge=0.2, gable=0.24, courses=0, steep=65, [share], at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a roof whose position is in the middle at the height of the upper edge of the walls. Its face tags are roof, soffit, eave and verge. The walls in the gables are objects below it, for example roof_gable1 of roof at the front or right end, and can get windows.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y} or number | required | width (X) and depth (Z) of the house, measured on the outside of its walls |
+| `kind` | "gable" or "hip" or "shed" or "gambrel" or "mansard" | `"gable"` | two slopes, four slopes, one slope that is low at the front, or two or four slopes that are steep in their lower part |
+| `pitch` | number | `35` | slope in degrees |
+| `ridge` | "x" or "z" |  | direction of the ridge, along the longer side if missing |
+| `h` | number | `0.2` | thickness |
+| `overhang` | number |  | how far it reaches beyond the walls at the eaves, 0.4 if missing, or 0.15 for steep ones |
+| `verge` | number | `0.2` | the same at the gables |
+| `gable` | number | `0.24` | thickness of the walls that close the gables, 0 for none |
+| `courses` | number | `0` | height of a row of tiles or shingles, which overlap, 0 for a smooth roof |
+| `steep` | number | `65` | slope of the lower part of gambrel and mansard roofs |
+| `share` | number |  | how much of the way to the ridge the lower part covers, from 0 to 1 |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+wall("walls", plan, {closed = true, line = "outside"})
+roof("roof", {8, 6}, {at = {0, 2.7, 0}, courses = 0.3})
+window("attic", 0.8, {wall = "roof_gable1", at = {4, 3.2, 0}, form = "circle"})
+```
+
+### arch
+
+```
+arch(name, size, {depth=0.4, ring=0.3, form="arch", [rise], stones=0, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates an arch around an opening of this size that stands on the position, for gates, arcades and bridges. Its face tags are front, back and side, or stone, key and pier.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y} or number | required | width and height |
+| `depth` | number | `0.4` | depth along Z |
+| `ring` | number | `0.3` | width of the stones |
+| `form` | "arch" or "pointed" | `"arch"` | round or pointed |
+| `rise` | number |  | height of the arch alone, half a circle if missing, less for a flatter one |
+| `stones` | whole number | `0` | number of single stones in the arch, an odd number has a larger one at the top, 0 for one smooth piece |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+arch("gate", {2.4, 3}, {stones = 13})
+arch("arcade1", {1.6, 2.6}, {ring = 0.2, at = {4, 0, 0}}):array(4, {1.8, 0, 0})
+```
+
+### column
+
+```
+column(name, {h, r, [r2], flutes=0, square=false, base=true, capital=true, seg=32, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a column that stands on the position, with the face tags base, shaft and capital.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `h` | number | required | height with base and capital |
+| `r` | number | required | radius of the shaft at the bottom |
+| `r2` | number |  | radius at the top, a little less than r if missing |
+| `flutes` | whole number | `0` | number of grooves along the shaft, 20 to 24 are usual |
+| `square` | true or false | `false` | a square pillar instead of a round one |
+| `base` | true or false | `true` | whether it has a base |
+| `capital` | true or false | `true` | whether it has a capital |
+| `seg` | whole number | `32` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+column("column1", {h = 3, r = 0.18, flutes = 20}):array(4, {1.5, 0, 0})
+column("pillar", {h = 3, r = 0.2, square = true, at = {0, 0, 3}})
+```
+
+### moulding
+
+```
+moulding(name, points, {profile="cornice", w=0.08, h=0.1, side="outside", offset=0, closed=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a cornice, skirting board or string course along a wall, with clean corners and the face tag moulding. Its lower edge is at the height of the position.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, z} | required | plan of the line |
+| `profile` | "cornice" or "skirting" or "round" or "steps" | `"cornice"` | its shape, use sweep for one of your own |
+| `w` | number | `0.08` | how far it sticks out |
+| `h` | number | `0.1` | height |
+| `side` | "outside" or "inside" | `"outside"` | side of the line that it is on, which is the same as for wall |
+| `offset` | number | `0` | distance from the line, half the thickness of a wall on the same line |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local plan = {{-2, -1.5}, {2, -1.5}, {2, 1.5}, {-2, 1.5}}
+wall("walls", plan, {closed = true})
+moulding("cornice", plan, {closed = true, offset = 0.12, w = 0.2, h = 0.25, at = {0, 2.45, 0}})
+moulding("skirting", plan, {closed = true, offset = 0.12, side = "inside", profile = "skirting", w = 0.015})
 ```
 
 ## deform

@@ -6,7 +6,7 @@ use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 
 pub const TOPIC: Topic = Topic {
     name: "building",
-    doc: "Walls, doors, windows, floors and stairs. A plan is a list of {x, z} points as seen from \
+    doc: "Houses and other buildings. A plan is a list of {x, z} points as seen from \
           above, relative to the position of the object. Windows and doors cut their opening into \
           a wall themselves. The source can be read like that of the parts.",
     is_special: true,
@@ -79,6 +79,13 @@ const fn steps(doc: &'static str) -> Param {
 
 const STYLES: Kind = Kind::Choice(&["bars", "rails", "glass", "pickets"]);
 
+const CLOSED: Param = Param::with(
+    "closed",
+    Kind::Bool,
+    Default::Bool(false),
+    "whether the line returns to its first point",
+);
+
 const FUNCS: &[Func] = &[
     Func {
         on: On::Global,
@@ -90,12 +97,7 @@ const FUNCS: &[Func] = &[
                 &[
                     Param::with("h", Kind::Num, Default::Num(2.7), "height"),
                     Param::with("depth", Kind::Num, Default::Num(0.24), "thickness"),
-                    Param::with(
-                        "closed",
-                        Kind::Bool,
-                        Default::Bool(false),
-                        "whether it returns to the first point, as around a house",
-                    ),
+                    CLOSED,
                     Param::with(
                         "line",
                         Kind::Choice(&["center", "outside", "inside"]),
@@ -450,12 +452,7 @@ stairs("flight", {h = 2.9, kind = "slab", turn = 90, railing = "both", at = {3, 
                         Default::Num(0.02),
                         "half the thickness of the posts",
                     ),
-                    Param::with(
-                        "closed",
-                        Kind::Bool,
-                        Default::Bool(false),
-                        "whether it returns to the first point",
-                    ),
+                    CLOSED,
                 ],
                 PLACE,
             ],
@@ -466,5 +463,218 @@ stairs("flight", {h = 2.9, kind = "slab", turn = 90, railing = "both", at = {3, 
         example: r#"railing("balcony", {{0, 3, 0}, {0, 3, 1.2}, {3, 3, 1.2}, {3, 3, 0}}, {style = "glass"})
 railing("fence", {{-5, 0, 3}, {5, 0, 3}}, {style = "pickets", h = 1, every = 2, r = 0.04})"#,
         run: |call| generate(call, "railing"),
+    },
+    Func {
+        on: On::Global,
+        name: "roof",
+        params: &[
+            NAME,
+            Param::required(
+                "size",
+                Kind::FlatSize,
+                "width (X) and depth (Z) of the house, measured on the outside of its walls",
+            ),
+        ],
+        options: Options {
+            list: None,
+            groups: &[
+                &[
+                    Param::with(
+                        "kind",
+                        Kind::Choice(&["gable", "hip", "shed", "gambrel", "mansard"]),
+                        Default::Text("gable"),
+                        "two slopes, four slopes, one slope that is low at the front, or two or \
+                         four slopes that are steep in their lower part",
+                    ),
+                    Param::with("pitch", Kind::Num, Default::Num(35.0), "slope in degrees"),
+                    Param::optional(
+                        "ridge",
+                        Kind::Choice(&["x", "z"]),
+                        "direction of the ridge, along the longer side if missing",
+                    ),
+                    Param::with("h", Kind::Num, Default::Num(0.2), "thickness"),
+                    Param::optional(
+                        "overhang",
+                        Kind::Num,
+                        "how far it reaches beyond the walls at the eaves, 0.4 if missing, or 0.15 \
+                         for steep ones",
+                    ),
+                    Param::with(
+                        "verge",
+                        Kind::Num,
+                        Default::Num(0.2),
+                        "the same at the gables",
+                    ),
+                    Param::with(
+                        "gable",
+                        Kind::Num,
+                        Default::Num(0.24),
+                        "thickness of the walls that close the gables, 0 for none",
+                    ),
+                    Param::with(
+                        "courses",
+                        Kind::Num,
+                        Default::Num(0.0),
+                        "height of a row of tiles or shingles, which overlap, 0 for a smooth roof",
+                    ),
+                    Param::with(
+                        "steep",
+                        Kind::Num,
+                        Default::Num(65.0),
+                        "slope of the lower part of gambrel and mansard roofs",
+                    ),
+                    Param::optional(
+                        "share",
+                        Kind::Num,
+                        "how much of the way to the ridge the lower part covers, from 0 to 1",
+                    ),
+                ],
+                PLACE,
+            ],
+        },
+        returns: "object",
+        doc: "Creates a roof whose position is in the middle at the height of the upper edge of the \
+              walls. Its face tags are roof, soffit, eave and verge. The walls in the gables are \
+              objects below it, for example roof_gable1 of roof at the front or right end, and can \
+              get windows.",
+        example: r#"local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+wall("walls", plan, {closed = true, line = "outside"})
+roof("roof", {8, 6}, {at = {0, 2.7, 0}, courses = 0.3})
+window("attic", 0.8, {wall = "roof_gable1", at = {4, 3.2, 0}, form = "circle"})"#,
+        run: |call| generate(call, "roof"),
+    },
+    Func {
+        on: On::Global,
+        name: "arch",
+        params: &[NAME, SIZE],
+        options: Options {
+            list: None,
+            groups: &[
+                &[
+                    Param::with("depth", Kind::Num, Default::Num(0.4), "depth along Z"),
+                    Param::with("ring", Kind::Num, Default::Num(0.3), "width of the stones"),
+                    Param::with(
+                        "form",
+                        Kind::Choice(&["arch", "pointed"]),
+                        Default::Text("arch"),
+                        "round or pointed",
+                    ),
+                    RISE,
+                    Param::with(
+                        "stones",
+                        Kind::Int,
+                        Default::Int(0),
+                        "number of single stones in the arch, an odd number has a larger one at \
+                         the top, 0 for one smooth piece",
+                    ),
+                ],
+                PLACE,
+            ],
+        },
+        returns: "object",
+        doc: "Creates an arch around an opening of this size that stands on the position, for \
+              gates, arcades and bridges. Its face tags are front, back and side, or stone, key \
+              and pier.",
+        example: r#"arch("gate", {2.4, 3}, {stones = 13})
+arch("arcade1", {1.6, 2.6}, {ring = 0.2, at = {4, 0, 0}}):array(4, {1.8, 0, 0})"#,
+        run: |call| generate(call, "arch"),
+    },
+    Func {
+        on: On::Global,
+        name: "column",
+        params: &[NAME],
+        options: Options {
+            list: None,
+            groups: &[
+                &[
+                    Param::required("h", Kind::Num, "height with base and capital"),
+                    Param::required("r", Kind::Num, "radius of the shaft at the bottom"),
+                    Param::optional(
+                        "r2",
+                        Kind::Num,
+                        "radius at the top, a little less than r if missing",
+                    ),
+                    Param::with(
+                        "flutes",
+                        Kind::Int,
+                        Default::Int(0),
+                        "number of grooves along the shaft, 20 to 24 are usual",
+                    ),
+                    Param::with(
+                        "square",
+                        Kind::Bool,
+                        Default::Bool(false),
+                        "a square pillar instead of a round one",
+                    ),
+                    Param::with(
+                        "base",
+                        Kind::Bool,
+                        Default::Bool(true),
+                        "whether it has a base",
+                    ),
+                    Param::with(
+                        "capital",
+                        Kind::Bool,
+                        Default::Bool(true),
+                        "whether it has a capital",
+                    ),
+                    Param::with(
+                        "seg",
+                        Kind::Int,
+                        Default::Int(32),
+                        "number of segments around the axis",
+                    ),
+                ],
+                PLACE,
+            ],
+        },
+        returns: "object",
+        doc: "Creates a column that stands on the position, with the face tags base, shaft and \
+              capital.",
+        example: r#"column("column1", {h = 3, r = 0.18, flutes = 20}):array(4, {1.5, 0, 0})
+column("pillar", {h = 3, r = 0.2, square = true, at = {0, 0, 3}})"#,
+        run: |call| generate(call, "column"),
+    },
+    Func {
+        on: On::Global,
+        name: "moulding",
+        params: &[NAME, PLAN],
+        options: Options {
+            list: None,
+            groups: &[
+                &[
+                    Param::with(
+                        "profile",
+                        Kind::Choice(&["cornice", "skirting", "round", "steps"]),
+                        Default::Text("cornice"),
+                        "its shape, use sweep for one of your own",
+                    ),
+                    Param::with("w", Kind::Num, Default::Num(0.08), "how far it sticks out"),
+                    Param::with("h", Kind::Num, Default::Num(0.1), "height"),
+                    Param::with(
+                        "side",
+                        Kind::Choice(&["outside", "inside"]),
+                        Default::Text("outside"),
+                        "side of the line that it is on, which is the same as for wall",
+                    ),
+                    Param::with(
+                        "offset",
+                        Kind::Num,
+                        Default::Num(0.0),
+                        "distance from the line, half the thickness of a wall on the same line",
+                    ),
+                    CLOSED,
+                ],
+                PLACE,
+            ],
+        },
+        returns: "object",
+        doc: "Creates a cornice, skirting board or string course along a wall, with clean corners \
+              and the face tag moulding. Its lower edge is at the height of the position.",
+        example: r#"local plan = {{-2, -1.5}, {2, -1.5}, {2, 1.5}, {-2, 1.5}}
+wall("walls", plan, {closed = true})
+moulding("cornice", plan, {closed = true, offset = 0.12, w = 0.2, h = 0.25, at = {0, 2.45, 0}})
+moulding("skirting", plan, {closed = true, offset = 0.12, side = "inside", profile = "skirting", w = 0.015})"#,
+        run: |call| generate(call, "moulding"),
     },
 ];

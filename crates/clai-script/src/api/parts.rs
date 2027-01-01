@@ -38,6 +38,10 @@ sources![
     "stairs",
     "spiral_stairs",
     "railing",
+    "roof",
+    "arch",
+    "column",
+    "moulding",
 ];
 
 /// The script behind a function, if it is not written in Rust.

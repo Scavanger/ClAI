@@ -142,6 +142,7 @@ floor("ground", plan)
 local house = wall("house", plan, {closed = true})
 door("entry", {1, 2.1}, {wall = house, at = {-1, 0, 2}, trim = 0.08})
 window("window1", {1.2, 1.3}, {wall = house, at = {1.5, 0.9, 2}, panes = {2, 2}})
+roof("roof", {6.24, 4.24}, {at = {0, 2.7, 0}, courses = 0.3})
 ```
 
 - **Details on round bodies:** build them flat, place them in front of the body and use `detail:wrap(body)` from the topic `deform`. Then `union` or `subtract` joins or cuts them as usual.
