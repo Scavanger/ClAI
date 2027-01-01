@@ -12,8 +12,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
     crate:faces("front"):tag("panel")
     print(crate:bounds().size)
 
-- Options go into a table. Values without a name belong to the main option, here size. If it is
-  in a variable: box("lid", {size = s, at = p})
+- Options go into a table. Values without a name belong to the main option, here size.
 - Functions of objects and selections need a colon and can be chained.
 - A vector is {x, y, z} or vec(x, y, z). Only vec values can be added and multiplied.
 - Shapes name their faces, so elements are selected by tag and never by number.

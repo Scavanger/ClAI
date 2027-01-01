@@ -619,6 +619,30 @@ fn vectors_keep_the_written_numbers() {
 }
 
 #[test]
+fn the_main_option_can_come_from_a_variable() {
+    let printed = output(
+        r#"
+        local list, vector = {1, 2, 3}, vec(1, 2, 3)
+        print(box("a", {list, at = {1, 0, 0}}):bounds().size, box("b", {vector}):bounds().size)
+        print(box("c", list):bounds().size, box("d", {size = vector}):bounds().size)
+        print(plane("e", {{1, 2}, at = {0, 1, 0}}):bounds().size, box("f", {2, seg = 2}):bounds().size)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{1, 2, 3} {1, 2, 3}",
+            "{1, 2, 3} {1, 2, 3}",
+            "{1, 0, 2} {2, 2, 2}",
+        ]
+    );
+    assert_eq!(
+        failure("box('a', {{1, 2}, at = {1, 0, 0}})"),
+        "test.luau:1: box: 'size' must be {x, y, z} or number, got a list with 2 entries"
+    );
+}
+
+#[test]
 fn print_shows_values_readably() {
     let printed = output(
         r#"

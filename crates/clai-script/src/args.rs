@@ -91,6 +91,13 @@ fn read_options(func: &Func, value: &Value, scene: &Scene, args: &mut Args) -> R
                     crate::docs::signature(func)
                 )));
             };
+            // A size from a variable, as in `box("lid", {size, at = p})`
+            let first: Value = table.raw_get(1)?;
+            let is_whole = matches!(first, Value::Table(_) | Value::Vector(_));
+            let value = match is_whole && table.raw_len() == 1 {
+                true => &first,
+                false => value,
+            };
             set(args, list, value, scene, "option")?;
         }
         for pair in table.pairs::<Value, Value>() {
