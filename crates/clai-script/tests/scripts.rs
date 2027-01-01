@@ -302,7 +302,7 @@ fn selections_can_be_filtered() {
         ),
         (
             r#"box("a", 1):faces():where(function(f) return f.middle.x > 0 end)"#,
-            "attempt to index nil with 'x'",
+            "where: an element has no 'middle', there is: center, normal, size, bounds",
         ),
         (
             r#"box("a", 1):raycast({0, 0, 0}, {0, 0, 0})"#,
@@ -311,6 +311,32 @@ fn selections_can_be_filtered() {
     ] {
         assert_eq!(failure(source), format!("test.luau:1: {expected}"));
     }
+}
+
+#[test]
+fn elements_have_values_that_can_also_be_called() {
+    let printed = output(
+        r#"
+        local crate = box("crate", {2, 1, 1, at = {0, 0.5, 0}})
+        -- Agents mix up the values of elements and the functions of selections
+        print(#crate:edges():where(function(e) return e:bounds().size.y > 0.5 end))
+        print(#crate:edges():where(function(e) return e.bounds.size.y > 0.5 end))
+        crate:faces("top"):where(function(f)
+            print(f)
+            print(f:center() == f.center, f:normal() == f.normal, f:size() == f.size)
+            return true
+        end)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "4",
+            "4",
+            "{center={0, 1, 0}, normal={0, 1, 0}, size=2}",
+            "true true true",
+        ]
+    );
 }
 
 #[test]
@@ -590,6 +616,30 @@ fn vectors_keep_the_written_numbers() {
     let id = scene.find("a").unwrap();
     let position = scene.node(id).unwrap().transform().translation;
     assert_eq!(position, dvec3(0.1, 0.2, -1e-3));
+}
+
+#[test]
+fn the_main_option_can_come_from_a_variable() {
+    let printed = output(
+        r#"
+        local list, vector = {1, 2, 3}, vec(1, 2, 3)
+        print(box("a", {list, at = {1, 0, 0}}):bounds().size, box("b", {vector}):bounds().size)
+        print(box("c", list):bounds().size, box("d", {size = vector}):bounds().size)
+        print(plane("e", {{1, 2}, at = {0, 1, 0}}):bounds().size, box("f", {2, seg = 2}):bounds().size)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{1, 2, 3} {1, 2, 3}",
+            "{1, 2, 3} {1, 2, 3}",
+            "{1, 0, 2} {2, 2, 2}",
+        ]
+    );
+    assert_eq!(
+        failure("box('a', {{1, 2}, at = {1, 0, 0}})"),
+        "test.luau:1: box: 'size' must be {x, y, z} or number, got a list with 2 entries"
+    );
 }
 
 #[test]
@@ -885,8 +935,20 @@ fn results_are_reproducible() {
 
 #[test]
 fn docs_find_topics_and_functions() {
-    let index = docs::index();
-    assert!(index.contains("\n  box - Creates a box.\n"), "{index}");
+    let reference = docs::reference();
+    for expected in [
+        "Y is up",
+        // Options that all shapes have are only there once
+        "\n  ... stands for at={0, 0, 0}, rot={0, 0, 0}, [parent]\n",
+        "\n  cylinder(name, {r, h, seg=32, hseg=1, caps=true, ..., anchor=\"center\"}) -> object - Creates a cylinder",
+        "\n  selection:tag(tag) - Adds a tag\n",
+        "\n  selection:delete() -> nothing - ",
+        "\n  each: every face separately",
+    ] {
+        assert!(reference.contains(expected), "{expected}\n{reference}");
+    }
+    // Means something else for each shape
+    assert!(!reference.contains("\n  size: "), "{reference}");
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));

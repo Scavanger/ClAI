@@ -1,14 +1,16 @@
 //! Runs scripts in a sandboxed Luau state.
 
+use crate::api::bounds_fields;
 use crate::args;
 use crate::call::{Call, Fail, PendingFile, Ret, Selected, State, This};
 use crate::format;
 use crate::registry::{Func, On, funcs, hint, suggest};
 use clai_io::FileAccess;
-use clai_mesh::{Selection, SelectionError};
+use clai_mesh::{Measurement, Selection, SelectionError};
 use clai_scene::{NodeId, Scene};
 use mlua::{
-    Error, Function, Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value, VmState,
+    Error, Function, Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods,
+    UserDataRegistry, Value, VmState,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -207,13 +209,13 @@ fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
             }
             Ok(Ret::Where {
                 selected,
-                values,
+                elements,
                 test,
             }) => {
                 // The state is not borrowed here, so the function may call others
-                let mut keep = Vec::with_capacity(values.len());
-                for (i, value) in values.into_iter().enumerate() {
-                    let result: Value = test.call((to_luau(lua, value)?, i + 1))?;
+                let mut keep = Vec::with_capacity(elements.len());
+                for (i, element) in elements.into_iter().enumerate() {
+                    let result: Value = test.call((ElementHandle(element), i + 1))?;
                     keep.push(result.as_boolean().unwrap_or(!result.is_nil()));
                 }
                 let selection = selected.selection.pick(|i| keep[i]);
@@ -346,6 +348,10 @@ pub struct ObjectHandle(pub NodeId);
 #[derive(Clone, Debug)]
 pub struct SelectionHandle(pub Selected);
 
+/// One element as the function for `where` sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct ElementHandle(pub Measurement);
+
 fn to_luau(lua: &Lua, value: Ret) -> mlua::Result<Value> {
     Ok(match value {
         Ret::Nothing => Value::Nil,
@@ -406,6 +412,50 @@ impl UserData for ObjectHandle {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| {
             Ok(args::handle::<ObjectHandle>(&other).as_ref() == Some(this))
         });
+    }
+}
+
+type ElementValue = fn(&Measurement) -> Ret;
+
+const ELEMENT_VALUES: [(&str, ElementValue); 4] = [
+    ("center", |m| Ret::Vec3(m.center)),
+    ("normal", |m| Ret::Vec3(m.normal)),
+    ("size", |m| Ret::Num(m.size)),
+    ("bounds", |m| bounds_fields(m.bounds)),
+];
+
+/// The values are fields. Selections have functions with the same names, so agents also write
+/// `f:center()`, and that works as well.
+impl UserData for ElementHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        for (name, value) in ELEMENT_VALUES {
+            fields.add_field_method_get(name, move |lua, this| to_luau(lua, value(&this.0)));
+        }
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        for (name, value) in ELEMENT_VALUES {
+            methods.add_method(name, move |lua, this, ()| to_luau(lua, value(&this.0)));
+        }
+        // Only called for names that are neither
+        methods.add_meta_method(
+            MetaMethod::Index,
+            |lua, _, key: Value| -> mlua::Result<()> {
+                let name = key.to_string()?;
+                let hint = hint(&name, ELEMENT_VALUES.map(|(name, _)| name));
+                // The lookup of fields and methods is a function in between
+                let at = position(lua, 2);
+                let message = format!("{at}where: an element has no '{name}'{hint}");
+                Err(Error::runtime(message))
+            },
+        );
+    }
+
+    fn register(registry: &mut UserDataRegistry<Self>) {
+        // Without it, `f:center()` would find the field and try to call a vector
+        registry.enable_namecall();
+        Self::add_fields(registry);
+        Self::add_methods(registry);
     }
 }
 

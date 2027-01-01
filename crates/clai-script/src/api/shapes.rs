@@ -80,8 +80,8 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a box. Face tags: right (+X), left, top, bottom, front (+Z), back, and side \
-              for all but top and bottom.",
+        doc: "Creates a box with the face tags right (+X), left, top, bottom, front (+Z), back, and \
+              side for all but top and bottom.",
         example: r#"box("crate", {1, 0.6, 0.6, seg = {4, 2, 2}, anchor = "bottom"})"#,
         run: |call| {
             let mesh = primitives::cuboid(call.args.get("size")?, call.args.get("seg")?);
@@ -100,8 +100,8 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a flat rectangle with one face that looks up. Face tag: top. Edge tags: \
-              front, back, right, left.",
+        doc: "Creates a flat rectangle with one face that looks up. Its tag is top, those of the \
+              edges are front, back, right and left.",
         example: r#"plane("floor", {4, 3})"#,
         run: |call| {
             let mesh = primitives::grid(call.args.get("size")?, [1, 1]);
@@ -149,7 +149,7 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a cylinder along Y. Face tags: side, top, bottom.",
+        doc: "Creates a cylinder along Y with the face tags side, top and bottom.",
         example: r#"cylinder("wheel", {r = 0.3, h = 0.1, rot = {0, 0, 90}})"#,
         run: |call| {
             let mesh = primitives::cylinder(
@@ -182,7 +182,7 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a cone or truncated cone along Y. Face tags: side, top, bottom.",
+        doc: "Creates a cone or truncated cone along Y with the face tags side, top and bottom.",
         example: r#"cone("lampshade", {r = 0.2, r2 = 0.12, h = 0.2, caps = false})"#,
         run: |call| {
             let mesh = primitives::cone(
@@ -217,8 +217,8 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a sphere with poles on the Y axis. Face tags: upper, lower, and top and \
-              bottom for the triangles at the poles.",
+        doc: "Creates a sphere around the Y axis with the face tags upper, lower, and top and \
+              bottom at the poles.",
         example: r#"sphere("ball", {r = 0.11, at = {0, 0.11, 0}})"#,
         run: |call| {
             let mesh = primitives::sphere(
@@ -257,7 +257,7 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a ring around the Y axis. Face tags: outer, inner, upper, lower.",
+        doc: "Creates a ring around the Y axis with the face tags outer, inner, upper and lower.",
         example: r#"torus("tyre", {r = 0.3, tube = 0.08, rot = {90, 0, 0}})"#,
         run: |call| {
             let mesh = primitives::torus(
@@ -287,7 +287,7 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a regular prism along Y, for example a hexagonal nut. Face tags: top, \
+        doc: "Creates a regular prism along Y, for example a hexagonal nut, with the face tags top, \
               bottom, side, and side1, side2 and so on, from the front side towards +X.",
         example: r#"prism("nut", {n = 6, r = 0.01, h = 0.008})"#,
         run: |call| {

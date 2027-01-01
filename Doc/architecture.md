@@ -19,7 +19,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - **Tags instead of indices.** Agents cannot guess face numbers. Primitives name their faces, operations tag their results, and every operation must carry tags and attributes over to the new geometry.
 - **Scripts are transactions.** A script either succeeds or leaves the scene unchanged. Undo and checkpoints use the same copy-on-write snapshots.
 - **One API registry.** The Rust definition of a script function also produces its `docs` entry, `Doc/api.md`, parameter checks and error hints.
-- **Token budgets are tested.** All MCP tool definitions together stay within 1,500 tokens and a normal `run` reply within 100. Replies list only what changed.
+- **Token budgets are tested.** All MCP tool definitions together stay within 1,500 tokens, a normal `run` reply within 100 and the reference from `docs` within 4,000. Replies list only what changed.
 - **The main thread belongs to the preview window,** because macOS requires it. MCP runs on its own thread, and the window is created only on request so that machines without a display work.
 - **Sandbox.** Scripts have time and memory limits and reach files only through ClAI's own functions, inside allowed directories.
 - **Conventions:** right-handed, Y up, +Z front, metres, `f64` positions in the kernel. The origin of texture coordinates is at the bottom left. `clai-io` converts to and from other conventions.
@@ -63,6 +63,7 @@ Operations live in `src/edit/` and follow common rules:
 `clai-script` runs each script in a new Luau state with a copy of the scene and replaces the scene only if the script succeeds.
 
 - Every function is one `Func` entry in `src/api/`: parameters with types and defaults, description, example and the Rust code. The registry checks arguments before the code runs, and `docs.rs` turns the same entries into help texts and `Doc/api.md`. Tests run every example.
+- `docs` without a query returns the reference: the basics and one line for each function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
 - Functions return a `Ret` value and never touch Luau themselves.
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.

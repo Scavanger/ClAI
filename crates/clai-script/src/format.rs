@@ -2,7 +2,7 @@
 
 use crate::args::handle;
 use crate::call::Selected;
-use crate::host::{ObjectHandle, SelectionHandle};
+use crate::host::{ElementHandle, ObjectHandle, SelectionHandle};
 use clai_mesh::glam::DVec3;
 use clai_mesh::{Element, Mesh};
 use clai_scene::{Change, Node, NodeId, Scene};
@@ -82,6 +82,10 @@ fn nested(value: &Luau, scene: &Scene, depth: usize) -> String {
     }
     if let Some(SelectionHandle(selected)) = handle(value) {
         return selection(&selected, scene);
+    }
+    if let Some(ElementHandle(m)) = handle(value) {
+        let (center, normal, size) = (vector(m.center), vector(m.normal), number(m.size));
+        return format!("{{center={center}, normal={normal}, size={size}}}");
     }
     match value {
         Luau::Integer(n) => n.to_string(),

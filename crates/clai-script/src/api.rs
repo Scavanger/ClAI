@@ -10,7 +10,7 @@ pub mod shapes;
 use crate::call::Ret;
 use clai_mesh::Bounds;
 
-fn bounds_fields(bounds: Bounds) -> Ret {
+pub fn bounds_fields(bounds: Bounds) -> Ret {
     let fields = [
         ("min", bounds.min),
         ("max", bounds.max),

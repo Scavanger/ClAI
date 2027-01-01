@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 /// Sent to the client once at the start.
 pub const INSTRUCTIONS: &str = "ClAI builds polygon models. Send Luau scripts to `run`; the scene \
-     stays between calls. Read docs \"basics\" before the first script. Look at the result with \
+     stays between calls. Call `docs` without a query before the first script. Look at the result with \
      `view`. Units are metres and degrees, Y is up, +Z is front.";
 
 #[derive(Debug, Deserialize)]
@@ -172,11 +172,11 @@ pub fn definitions() -> Vec<Tool> {
         )),
         reads(tool(
             "docs",
-            "Help for scripts. Without a query, lists all functions.",
+            "Help for scripts. Without a query, a short reference of everything.",
             json!({
                 "query": {
                     "type": "string",
-                    "description": "\"basics\", topics, function names or words to search for"
+                    "description": "Function names, topics or words to search for, for details"
                 }
             }),
             None,

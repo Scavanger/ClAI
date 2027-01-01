@@ -168,7 +168,8 @@ print(#(crate:faces("top"):edges() * crate:faces("front"):edges()))"#,
         params: &[Param::required(
             "test",
             Kind::Function,
-            "gets {center, normal, size} and the number of each element, returns true to keep it",
+            "gets each element with its center, normal, size and bounds, and its number, returns \
+             true to keep it",
         )],
         options: Options::NONE,
         returns: "selection",
@@ -182,22 +183,13 @@ ball:faces():where(function(f) return f.center.x > f.center.y end):tag("half")"#
             let selection = &call.selected()?.selection;
             // Without elements that no longer exist
             let selection = mesh.convert(selection, selection.element())?;
-            let mut values = Vec::new();
+            let mut elements = Vec::new();
             for element in selection.each() {
-                let Some(measured) = mesh.measure(&element, &world)? else {
-                    continue;
-                };
-                let fields = [
-                    ("center", Ret::Vec3(measured.center)),
-                    ("normal", Ret::Vec3(measured.normal)),
-                    ("size", Ret::Num(measured.size)),
-                ];
-                let fields = fields.map(|(name, v)| (name.to_owned(), v));
-                values.push(Ret::Fields(fields.into()));
+                elements.extend(mesh.measure(&element, &world)?);
             }
             Ok(Ret::Where {
                 selected: Selected { object, selection },
-                values,
+                elements,
                 test,
             })
         },

@@ -1,8 +1,8 @@
 //! What a script function gets and returns.
 
 use clai_io::FileAccess;
-use clai_mesh::Selection;
 use clai_mesh::glam::{DVec2, DVec3};
+use clai_mesh::{Measurement, Selection};
 use clai_scene::{NodeId, Scene};
 use mlua::Function;
 use std::path::PathBuf;
@@ -170,11 +170,11 @@ pub enum Ret {
     Fields(Vec<(String, Ret)>),
     /// Several values, as in `local cap, wall = ...`.
     Several(Vec<Ret>),
-    /// The part of a selection for which a function of the script returns true. It gets the
-    /// value of each element and its number.
+    /// The part of a selection for which a function of the script returns true. It gets each
+    /// element and its number.
     Where {
         selected: Selected,
-        values: Vec<Ret>,
+        elements: Vec<Measurement>,
         test: Function,
     },
 }
