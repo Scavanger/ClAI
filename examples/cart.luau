@@ -32,11 +32,25 @@ cylinder("spokes1", {r = 0.005, h = 0.15, seg = 10, at = {0, 0.09, 0}, parent = 
   :array_around(10, {axis = "x", join = true})
 wheel:mirror("x", {name = "wheel2"})
 
+
+-- Two brackets below the tub carry the axle. Each has an eye around the axle and a bolted flange
+local floor_y, bracket_x = 0.28, 0.17
 cylinder("axle", {r = 0.01, h = 2 * track + 0.1, seg = 16, at = {0, axle_y, 0}, rot = {0, 0, 90}})
-for i, z in {-0.1, 0.1} do
-  box("stay" .. i, {0.36, 0.1, 0.02, at = {0, axle_y + 0.032, z}, seg = {3, 1, 1}})
-    :edges({sharp = 30}):bevel(0.003)
+local mount = group("mount1")
+local height = floor_y - axle_y
+local bracket = box("bracket1", {0.012, height, 0.1, at = {bracket_x, axle_y, 0}, anchor = "bottom", parent = mount})
+bracket:faces("bottom"):scale({1, 1, 0.4})
+local eye = cylinder("eye", {r = 0.022, h = 0.03, seg = 24, at = {bracket_x, axle_y, 0}, rot = {0, 0, 90}})
+local flange = box("flange", {0.06, 0.008, 0.14, at = {bracket_x, floor_y + 0.001, 0}, anchor = "top"})
+for _, part in {eye, flange} do
+  part:edges({sharp = 30}):bevel(0.0015, {seg = 2})
 end
+bracket:union({eye, flange})
+for i, x in {bracket_x - 0.019, bracket_x + 0.019} do
+  cylinder("bolt" .. (2 * i - 1), {r = 0.006, h = 0.008, seg = 6, at = {x, floor_y - 0.009, -0.055}, parent = mount})
+    :array(2, {0, 0, 0.11})
+end
+mount:mirror("x", {name = "mount2"})
 
 -- A bent tube as the handle, and a leg that keeps the cart level
 local handle = cylinder("handle", {r = 0.013, h = 0.06, seg = 16, at = {0.2, 0.44, -0.468}, rot = {-90, 0, 0}})
