@@ -141,6 +141,7 @@ bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0,
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
+- `section: "x"` cuts the model open in the middle, `"x=0.2"` at a position. Use it for hollow things, drilled holes, threads, and to see how deep parts reach into each other.
 - Compare the size that `inspect` reports with your plan.
 
 The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time. They can look at an exported file with `clai view model.glb`, which also works without you.

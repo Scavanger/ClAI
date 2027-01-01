@@ -224,6 +224,88 @@ fn focus_fills_the_image() {
     assert!((aspect - 1.0 / 0.6).abs() < 0.02, "{aspect}");
 }
 
+/// A cup with a thick wall next to a pipe that goes through a block.
+fn hollow_shapes() -> Scene {
+    let mut scene = Scene::new();
+    let mut cup = primitives::cylinder(0.3, 0.6, 24, 1, true).unwrap();
+    let top = cup.select(Element::Face, &"top".parse().unwrap());
+    cup.delete(&top).unwrap();
+    cup.solidify(0.06, 0.0).unwrap();
+    add(&mut scene, "cup", cup, dvec3(-0.5, 0.3, 0.0));
+    let block = primitives::cuboid(dvec3(0.5, 0.4, 0.5), [1; 3]).unwrap();
+    add(&mut scene, "block", block, dvec3(0.3, 0.2, 0.0));
+    let mut pipe = primitives::cylinder(0.1, 0.8, 24, 1, false).unwrap();
+    pipe.solidify(0.05, 0.0).unwrap();
+    add(&mut scene, "pipe", pipe, dvec3(0.3, 0.4, 0.0));
+    scene
+}
+
+#[test]
+fn section() {
+    let mut shot = shot(&[View::PERSPECTIVE, View::Front], Mode::Clay);
+    shot.section = Some("z".parse().unwrap());
+    shot.size = 560;
+    check("section", &hollow_shapes(), &shot);
+}
+
+#[test]
+fn sections_open_the_side_towards_the_camera() {
+    let scene = hollow_shapes();
+    let is_cut = |view: View, section: &str, mode: Mode| {
+        let shot = Shot {
+            section: Some(section.parse().unwrap()),
+            focus: vec![Target {
+                object: scene.find("block").unwrap(),
+                selection: None,
+            }],
+            ..shot(&[view], mode)
+        };
+        let image = RENDERER.render(&scene, &shot).unwrap();
+        // Next to the pipe
+        let [r, _, b] = image.pixel(image.width / 5, image.height * 4 / 5);
+        b > r
+    };
+    for view in [View::Front, View::Back] {
+        assert!(is_cut(view, "z", Mode::Clay), "{view}");
+        assert!(is_cut(view, "z=0.1", Mode::Wire), "{view}");
+        // From the side, the cut itself is not visible
+        assert!(!is_cut(view, "y=0.39", Mode::Clay), "{view}");
+    }
+    assert!(is_cut(View::Left, "x", Mode::Clay));
+    assert!(is_cut(View::Top, "y=0.1", Mode::Clay));
+}
+
+#[test]
+fn sections_work_for_open_and_turned_objects() {
+    let mut scene = Scene::new();
+    let sheet = primitives::grid(DVec2::ONE, [3; 2]).unwrap();
+    add(&mut scene, "sheet", sheet, DVec3::ZERO);
+    let block = primitives::cuboid(DVec3::ONE, [1; 3]).unwrap();
+    let id = add(&mut scene, "block", block, DVec3::ZERO);
+    let transform = Transform {
+        translation: dvec3(0.1, 0.2, 0.3),
+        rotation: DQuat::from_rotation_y(0.5),
+        scale: dvec3(-2.0, 1.0, 0.5),
+    };
+    scene.set_transform(id, transform).unwrap();
+    for section in ["x", "y=0.1", "z=0.3"] {
+        let shot = Shot {
+            section: Some(section.parse().unwrap()),
+            ..shot(&[View::PERSPECTIVE], Mode::Clay)
+        };
+        let image = RENDERER.render(&scene, &shot).unwrap();
+        let pixels = image.pixels.as_chunks::<4>().0;
+        let blue = pixels
+            .iter()
+            .filter(|[r, _, b, _]| b.saturating_sub(*r) > 60)
+            .count();
+        assert!(blue * 20 > pixels.len(), "{section}: {blue}");
+        // No back sides, because the cut is closed
+        let red = pixels.iter().filter(|[r, g, _, _]| r / 2 > *g).count();
+        assert!(red * 100 < pixels.len(), "{section}: {red}");
+    }
+}
+
 #[test]
 fn problems_are_reported() {
     let render = |scene: &Scene, shot: &Shot| RENDERER.render(scene, shot).unwrap_err();
@@ -246,6 +328,11 @@ fn problems_are_reported() {
         "the size must be from 64 to 2048"
     );
     shot.size = 64;
+    shot.section = Some("x=7".parse().unwrap());
+    assert_eq!(
+        render(&scene, &shot).to_string(),
+        "the section at x=7 misses the model, which reaches from x=-0.5 to x=0.95"
+    );
     shot.views.clear();
     assert!(matches!(render(&scene, &shot), RenderError::Views));
     let shot = Shot {

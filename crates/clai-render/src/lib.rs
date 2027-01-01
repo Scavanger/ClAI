@@ -8,12 +8,14 @@ mod overlay;
 mod painter;
 pub mod preview;
 mod renderer;
+mod section;
 mod theme;
 
 pub use camera::{UnknownView, View};
 pub use gpu::{Gpu, GpuError};
 pub use image::Image;
 pub use renderer::Renderer;
+pub use section::{Section, UnknownSection};
 
 use clai_mesh::{Mesh, Selection, SelectionError, glam::DVec3, primitives};
 use clai_scene::{NodeId, Scene, SceneError};
@@ -52,6 +54,8 @@ pub struct Shot {
     pub objects: Option<Vec<NodeId>>,
     /// Fills the image, everything if empty.
     pub focus: Vec<Target>,
+    /// Cuts the model open.
+    pub section: Option<Section>,
     /// The image has about `size` x `size` pixels. Its shape follows the content.
     pub size: u32,
 }
@@ -77,6 +81,7 @@ impl Default for Shot {
             mode: Mode::default(),
             objects: None,
             focus: Vec::new(),
+            section: None,
             size: 800,
         }
     }
@@ -90,6 +95,8 @@ pub enum RenderError {
     Size,
     #[error("an image can show 1 to {} views", Shot::MAX_VIEWS)]
     Views,
+    #[error("{0}")]
+    Section(String),
     #[error(transparent)]
     Scene(#[from] SceneError),
     #[error(transparent)]

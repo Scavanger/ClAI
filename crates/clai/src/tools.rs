@@ -26,6 +26,7 @@ pub struct ViewArgs {
     pub views: Views,
     pub mode: Mode,
     pub focus: Option<String>,
+    pub section: Option<String>,
     pub only: bool,
     pub size: u32,
 }
@@ -36,6 +37,7 @@ impl Default for ViewArgs {
             views: Views::default(),
             mode: Mode::Clay,
             focus: None,
+            section: None,
             only: false,
             size: 800,
         }
@@ -124,6 +126,11 @@ fn view_properties() -> Value {
             "type": "string",
             "description": "Fill the image with an object (\"crate\", \"leg*\") or a tagged part \
                 (\"crate:top\")"
+        },
+        "section": {
+            "type": "string",
+            "description": "Cut the model open to see holes and wall thickness: x, y, z, or a \
+                position such as \"x=0.2\". Cut surfaces are blue"
         },
         "only": {"type": "boolean", "description": "Hide everything but the focused objects"},
         "size": {"type": "integer", "description": "Pixels, 64 to 2048, default 800"}

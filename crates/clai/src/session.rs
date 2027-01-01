@@ -104,6 +104,8 @@ impl Session {
             Views::Several(names) => names,
         };
         let views: Result<Vec<_>, _> = names.iter().map(|name| name.parse()).collect();
+        let section = args.section.as_deref().map(str::parse).transpose();
+        let section = section.map_err(|error: clai_render::UnknownSection| error.to_string())?;
         let scene = self.history.scene();
         let focus = match args.focus.as_deref() {
             Some(focus) => targets(scene, focus)?,
@@ -126,6 +128,7 @@ impl Session {
             },
             objects,
             focus,
+            section,
             size: args.size,
         };
         let renderer = match self.renderer.take() {

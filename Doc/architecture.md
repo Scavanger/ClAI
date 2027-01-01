@@ -102,6 +102,7 @@ Operations live in `src/edit/` and follow common rules:
 - The camera moves as close as the content allows, and the shape of the image follows the shape of the content. Empty space in an image costs tokens but shows nothing.
 - Back sides of faces have red stripes in every mode, which makes flipped faces visible.
 - In the tag mode, a face has the colour of its rarest tag, because that one says most about it. Edges with tags are drawn as thick lines.
+- A section cuts a copy of each mesh with `plane_cut`, closes it and draws the half behind the plane. The half towards the camera of the first view that does not look along the plane is left out. Open surfaces stay open there, so a wall without thickness shows as a line.
 - Names of views, axes, scale and legend are drawn into the finished image on the CPU.
 - Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.

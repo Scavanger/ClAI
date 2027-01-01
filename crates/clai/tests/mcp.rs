@@ -228,6 +228,7 @@ fn an_agent_can_build_look_and_export() {
         json!({"mode": "tags", "focus": "crate:panel"}),
         json!({"mode": "wire", "focus": "bolt*", "only": true, "views": ["top", "-30,20"]}),
         json!({"mode": "normals", "focus": "bolt1", "size": 64, "views": ["persp"]}),
+        json!({"section": "x=0.1", "views": "right"}),
     ] {
         let reply = client.call("view", arguments);
         assert!(!reply.is_error() && reply.content("text").is_empty());
@@ -321,6 +322,11 @@ fn errors_help_the_agent() {
         ("view", json!({"focus": "a"}), "no object named 'a'"),
         ("view", json!({"focus": "a*"}), "no object matches 'a*'"),
         ("view", json!({"only": true}), "'only' needs 'focus'"),
+        (
+            "view",
+            json!({"section": "front"}),
+            "unknown section 'front', use x, y or z",
+        ),
         ("inspect", json!({"object": "a"}), "no object named 'a'"),
         ("docs", json!({"query": "cube"}), "did you mean 'box'?"),
         ("session", json!({"action": "undo"}), "nothing to undo"),
