@@ -3,6 +3,7 @@
 use crate::id::{FaceId, HalfId};
 use crate::mesh::Mesh;
 use glam::{DVec2, DVec3};
+use std::collections::HashMap;
 
 impl Mesh {
     /// Splits a face into triangles without changing the mesh. Each triangle lists three
@@ -105,7 +106,7 @@ fn is_ear([a, b, c]: [usize; 3], rest: &[usize], flat: &[DVec2], slack: f64) -> 
 }
 
 /// A corner as the number of its outline and its position there.
-type Corner = (usize, usize);
+pub(crate) type Corner = (usize, usize);
 
 /// Turns closed lines on a plane into polygons that face in the direction of the normal.
 /// Lines inside others are holes. A surface without holes becomes one polygon, others are
@@ -150,7 +151,62 @@ pub(crate) fn fill_outlines(outlines: &[Vec<DVec3>], normal: DVec3) -> Vec<Vec<C
     polygons
 }
 
-fn area(outline: &[DVec2]) -> f64 {
+/// Divides a flat shape into as few polygons as possible. The first line runs around it
+/// counter-clockwise, the others are its holes and run clockwise.
+pub(crate) fn fill_profile(lines: &[Vec<DVec2>]) -> Vec<Vec<Corner>> {
+    let raised = lines
+        .iter()
+        .map(|line| line.iter().map(|p| p.extend(0.0)).collect());
+    let raised: Vec<Vec<DVec3>> = raised.collect();
+    let polygons = fill_outlines(&raised, DVec3::Z);
+    match polygons.iter().all(|polygon| polygon.len() == 3) && polygons.len() > 1 {
+        true => joined(polygons, |(line, i): Corner| lines[line][i]),
+        false => polygons,
+    }
+}
+
+/// Joins polygons across their longest common sides. Polygons cannot have holes, so some sides
+/// remain around them.
+fn joined(mut polygons: Vec<Vec<Corner>>, point: impl Fn(Corner) -> DVec2) -> Vec<Vec<Corner>> {
+    let next = |polygon: &[Corner], i: usize| polygon[(i + 1) % polygon.len()];
+    // The polygon to the left of each side
+    let mut owners: HashMap<(Corner, Corner), usize> = HashMap::new();
+    for (p, polygon) in polygons.iter().enumerate() {
+        for (i, &corner) in polygon.iter().enumerate() {
+            owners.insert((corner, next(polygon, i)), p);
+        }
+    }
+    let is_shared = |&&(a, b): &&(Corner, Corner)| a < b && owners.contains_key(&(b, a));
+    let mut sides: Vec<(Corner, Corner)> = owners.keys().filter(is_shared).copied().collect();
+    let length = |&(a, b): &(Corner, Corner)| point(a).distance_squared(point(b));
+    sides.sort_by(|x, y| length(y).total_cmp(&length(x)).then(x.cmp(y)));
+    for (a, b) in sides {
+        let (Some(&p), Some(&q)) = (owners.get(&(a, b)), owners.get(&(b, a))) else {
+            continue;
+        };
+        // They must touch along this side only, otherwise the result has a hole
+        let common = polygons[p]
+            .iter()
+            .filter(|corner| polygons[q].contains(corner));
+        if p == q || common.count() != 2 {
+            continue;
+        }
+        let mut other = std::mem::take(&mut polygons[q]);
+        for (i, &corner) in other.iter().enumerate() {
+            owners.insert((corner, next(&other, i)), p);
+        }
+        // The other one from behind the side to its start
+        let first = other.iter().position(|corner| *corner == a).unwrap_or(0);
+        other.rotate_left(first);
+        let line = &mut polygons[p];
+        let at = line.iter().position(|corner| *corner == a).unwrap_or(0);
+        line.splice(at..=at, other.into_iter().filter(|corner| *corner != b));
+    }
+    polygons.retain(|polygon| !polygon.is_empty());
+    polygons
+}
+
+pub(crate) fn area(outline: &[DVec2]) -> f64 {
     let previous = outline.iter().cycle().skip(outline.len() - 1);
     previous
         .zip(outline)
@@ -159,7 +215,7 @@ fn area(outline: &[DVec2]) -> f64 {
         / 2.0
 }
 
-fn contains(outline: &[DVec2], p: DVec2) -> bool {
+pub(crate) fn contains(outline: &[DVec2], p: DVec2) -> bool {
     let previous = outline.iter().cycle().skip(outline.len() - 1);
     let crossings = previous.zip(outline).filter(|(a, b)| {
         (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)

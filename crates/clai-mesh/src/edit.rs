@@ -18,6 +18,7 @@ mod repeat;
 mod solidify;
 
 use crate::mesh::Mesh;
+use crate::primitives::ShapeError;
 use crate::select::SelectionError;
 use glam::DAffine3;
 
@@ -35,6 +36,12 @@ pub enum EditError {
     Selection(#[from] SelectionError),
     #[error("{0}")]
     Refused(String),
+}
+
+impl From<ShapeError> for EditError {
+    fn from(error: ShapeError) -> Self {
+        Self::Refused(error.0)
+    }
 }
 
 pub(crate) fn refuse<T>(reason: impl Into<String>) -> Result<T, EditError> {

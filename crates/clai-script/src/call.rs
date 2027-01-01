@@ -98,7 +98,18 @@ pub enum Arg {
     Points(Vec<DVec3>),
     Corners(Vec<Vec<u32>>),
     Nums(Vec<f64>),
+    Outline(Vec<DVec2>),
+    Outlines(Vec<Vec<DVec2>>),
+    Sections(Vec<Placed>),
     Function(Function),
+}
+
+/// An outline in the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub outline: Vec<DVec2>,
+    pub at: DVec3,
+    pub rot: DVec3,
 }
 
 /// A Rust type an argument can be read as.
@@ -133,6 +144,9 @@ from_arg! {
     Points => Vec<DVec3>,
     Corners => Vec<Vec<u32>>,
     Nums => Vec<f64>,
+    Outline => Vec<DVec2>,
+    Outlines => Vec<Vec<DVec2>>,
+    Sections => Vec<Placed>,
     Function => Function,
 }
 
@@ -182,6 +196,11 @@ pub enum Ret {
 impl Ret {
     pub fn count(count: usize) -> Self {
         Ret::Num(count as f64)
+    }
+
+    pub fn outline(points: Vec<DVec2>) -> Self {
+        let point = |p: DVec2| Ret::List(vec![Ret::Num(p.x), Ret::Num(p.y)]);
+        Ret::List(points.into_iter().map(point).collect())
     }
 
     pub fn objects(ids: Vec<NodeId>) -> Self {

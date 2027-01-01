@@ -5,7 +5,7 @@ use crate::id::FaceId;
 use crate::mesh::Mesh;
 use crate::select::{Element, Selection};
 use crate::surface::{CurvedSurface, SurfaceKind};
-use glam::{DAffine3, DMat3, DVec2, DVec3, dvec3};
+use glam::{DAffine3, DVec2, DVec3, dvec2, dvec3};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
@@ -14,9 +14,9 @@ pub const MAX_FACES: u64 = 4_000_000;
 
 /// Whether a tag of a basic shape says where a face is.
 pub(crate) fn is_place_name(tag: &str) -> bool {
-    const NAMES: [&str; 11] = [
+    const NAMES: [&str; 13] = [
         "right", "left", "top", "bottom", "front", "back", "side", "upper", "lower", "outer",
-        "inner",
+        "inner", "start", "end",
     ];
     let number = tag.strip_prefix("side").unwrap_or_default();
     NAMES.contains(&tag) || (!number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
@@ -25,7 +25,7 @@ pub(crate) fn is_place_name(tag: &str) -> bool {
 /// A shape cannot be built with these values.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub struct ShapeError(String);
+pub struct ShapeError(pub(crate) String);
 
 /// A box with the faces `right` (+X), `left` (-X), `top` (+Y), `bottom` (-Y), `front` (+Z)
 /// and `back` (-Z). All but top and bottom are also tagged `side`.
@@ -137,24 +137,8 @@ pub fn cone(
     let mut mesh = tube(radii, height, segments, height_segments, caps, 0.0, |_| {
         None
     })?;
-    let (low, high) = (radii[0], radii[1]);
-    let surface = if low == high {
-        CurvedSurface {
-            kind: SurfaceKind::Cylinder,
-            frame: DAffine3::from_scale(dvec3(low, 1.0, low)),
-        }
-    } else {
-        // From the tip, where the radius would be zero, to the wide end
-        let wide = low.max(high);
-        let length = height * wide / (low - high).abs();
-        let down = if low > high { -1.0 } else { 1.0 };
-        let scale = DMat3::from_diagonal(dvec3(wide, down * length, wide));
-        let tip = dvec3(0.0, down * (height / 2.0 - length), 0.0);
-        CurvedSurface {
-            kind: SurfaceKind::Cone,
-            frame: DAffine3::from_mat3_translation(scale, tip),
-        }
-    };
+    let ends = [-height / 2.0, height / 2.0];
+    let surface = CurvedSurface::around_y(dvec2(radii[0], ends[0]), dvec2(radii[1], ends[1]));
     let sides = mesh
         .faces()
         .filter(|&f| mesh.face_tags(f).any(|tag| tag == "side"));
@@ -305,8 +289,8 @@ pub fn torus(
 
 /// Polygons and the tags of their faces.
 #[derive(Default)]
-struct Shape {
-    polygons: Polygons,
+pub(crate) struct Shape {
+    pub polygons: Polygons,
     tags: Vec<(String, Vec<FaceId>)>,
 }
 
@@ -317,7 +301,7 @@ enum Ring {
 }
 
 impl Shape {
-    fn face(&mut self, corners: impl IntoIterator<Item = u32>, tags: &[&str]) {
+    pub fn face(&mut self, corners: impl IntoIterator<Item = u32>, tags: &[&str]) {
         self.polygons.face(corners);
         for tag in tags {
             self.tag_last(tag);
@@ -367,7 +351,12 @@ impl Shape {
         }
     }
 
-    fn build(self) -> Result<Mesh, ShapeError> {
+    pub fn build(self) -> Result<Mesh, ShapeError> {
+        Ok(self.build_mapped()?.0)
+    }
+
+    /// Also returns the mesh face of each polygon.
+    pub fn build_mapped(self) -> Result<(Mesh, Vec<Option<FaceId>>), ShapeError> {
         let built = Mesh::from_polygons(&self.polygons).map_err(failed)?;
         let mut mesh = built.mesh;
         for (tag, faces) in self.tags {
@@ -375,7 +364,7 @@ impl Shape {
             let selection = Selection::of_faces(&mesh, faces);
             mesh.add_tag(&selection, &tag).map_err(failed)?;
         }
-        Ok(mesh)
+        Ok((mesh, built.faces))
     }
 
     /// All faces stand for the same surface, with a radius of one before it is scaled.
@@ -401,7 +390,7 @@ fn centered(i: u32, steps: u32, length: f64) -> f64 {
 }
 
 /// Sine and cosine of `i / steps` of a full turn, exact at quarter turns.
-fn circle(i: f64, steps: f64) -> (f64, f64) {
+pub(crate) fn circle(i: f64, steps: f64) -> (f64, f64) {
     let quarters = 4.0 * i / steps;
     if quarters.fract() == 0.0 {
         return match (quarters as i64).rem_euclid(4) {
@@ -414,7 +403,7 @@ fn circle(i: f64, steps: f64) -> (f64, f64) {
     (TAU * i / steps).sin_cos()
 }
 
-fn positive(name: &str, values: &[f64]) -> Result<(), ShapeError> {
+pub(crate) fn positive(name: &str, values: &[f64]) -> Result<(), ShapeError> {
     if values.iter().all(|v| v.is_finite() && *v > 0.0) {
         Ok(())
     } else {
@@ -422,7 +411,7 @@ fn positive(name: &str, values: &[f64]) -> Result<(), ShapeError> {
     }
 }
 
-fn at_least(name: &str, minimum: u32, values: &[u32]) -> Result<(), ShapeError> {
+pub(crate) fn at_least(name: &str, minimum: u32, values: &[u32]) -> Result<(), ShapeError> {
     if values.iter().all(|&v| v >= minimum) {
         Ok(())
     } else {
@@ -430,7 +419,7 @@ fn at_least(name: &str, minimum: u32, values: &[u32]) -> Result<(), ShapeError> 
     }
 }
 
-fn check_faces(count: u64) -> Result<(), ShapeError> {
+pub(crate) fn check_faces(count: u64) -> Result<(), ShapeError> {
     if count <= MAX_FACES {
         Ok(())
     } else {

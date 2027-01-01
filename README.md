@@ -6,7 +6,7 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 ![A sci-fi supply box with rounded corners, latches, vents and a display, rendered by ClAI](Doc/images/scifi-box.png)
 
-> **Status:** early development. Agents can build models from basic shapes, edit them with tools such as bevel, extrude and loop cut, combine them with booleans, mirror and repeat them, look at them and export them. A preview window shows the model while the agent works. UVs and textures follow.
+> **Status:** early development. Agents can build models from basic shapes and from outlines (plates with holes, pipes, turned parts and lofts), edit them with tools such as bevel, extrude and loop cut, combine them with booleans, mirror and repeat them, look at them and export them. A preview window shows the model while the agent works. UVs and textures follow.
 
 ## Goals
 
@@ -56,7 +56,7 @@ clai docs box           # explains one of them, or a topic such as deform
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
 - Files can be imported and exported as glTF (`.glb`, `.gltf`) and OBJ. More formats will follow.
-- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
+- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a kettle](examples/kettle.luau), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
 
 ![A chair with rounded edges and a crate with iron corners, rendered by ClAI](Doc/images/chair-and-crate.png)
 

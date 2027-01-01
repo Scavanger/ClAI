@@ -52,6 +52,8 @@ Operations live in `src/edit/` and follow common rules:
 - Coordinates of the other objects that almost match those of the first one are moved exactly there before a boolean. Otherwise, rounding in a script would leave thin gaps between faces that should touch.
 - Mirroring and joined arrays both use `Mesh::repeat`. It joins vertices of different copies only, removes faces that lie on each other between two copies, and leaves the rest to `from_polygons`, which keeps solids apart that only touch. A mirror cuts away everything behind its plane first. A copy of a round face refers to the same surface if the surface did not change, as in both halves of a cylinder.
 - `Curve` is the path for everything that follows a line. Things on it stay upright. Only where it is so steep that this would turn them around suddenly, each direction follows from the one before.
+- Shapes from outlines (`outline.rs` for the lines, `sweep.rs` for the bodies) all connect copies of a line from section to section, whether it moves along a path, around an axis or changes its form. They are finished meshes like the basic shapes and not operations. Lines that cross themselves, and bends that are too tight for a profile, are refused, because the faces would run through each other.
+- In sharp corners of a path, a section is stretched so that the profile keeps its size before and after it. Round bends use the exact directions of their arcs instead.
 - Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
 

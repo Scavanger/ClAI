@@ -1322,6 +1322,211 @@ export("crate.obj")
 print(import("crate.obj"):tags().faces.side)
 ```
 
+## curves
+
+Flat plates with holes, pipes, turned parts and smooth bodies, made from outlines. An outline is a list of {x, y} points, made by hand in a loop or by circle, rect and fillet, with x to the right and y up as seen from the front. Points along a path are relative to the position of the object.
+
+### circle
+
+```
+circle(r, {seg=24, at={0, 0}}) -> outline
+```
+
+Returns the outline of a circle.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `r` | number | required | radius |
+| `seg` | whole number | `24` | number of points |
+| `at` | {x, y} | `{0, 0}` | position of the middle |
+
+```lua
+shape("washer", circle(0.01), {depth = 0.002, holes = circle(0.005)})
+```
+
+### rect
+
+```
+rect(size, {r=0, steps=4, at={0, 0}}) -> outline
+```
+
+Returns the outline of a rectangle, with round corners if wanted.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `size` | {x, y} or number | required | width and height |
+| `r` | number | `0` | radius of the corners |
+| `steps` | whole number | `4` | number of segments of a round corner of 90 degrees |
+| `at` | {x, y} | `{0, 0}` | position of the middle |
+
+```lua
+shape("phone", rect({0.07, 0.15}, {r = 0.01}), {depth = 0.008})
+```
+
+### fillet
+
+```
+fillet(outline, r, {steps=4, closed=true}) -> outline
+```
+
+Returns an outline with round corners. A radius that does not fit is reduced, with a warning.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `outline` | list of {x, y} | required | points of the line |
+| `r` | number or list of numbers | required | radius of all corners, or a list with one for each point, 0 keeps it sharp |
+| `steps` | whole number | `4` | number of segments of a round corner of 90 degrees |
+| `closed` | true or false | `true` | false for a line with two ends, as for lathe |
+
+```lua
+local corner = {{0, 0}, {0.1, 0}, {0.1, 0.02}, {0.02, 0.02}, {0.02, 0.08}, {0, 0.08}}
+shape("angle", fillet(corner, {0, 0, 0.004, 0.01, 0.004, 0}), {depth = 0.05})
+```
+
+### shape
+
+```
+shape(name, outline, {depth, [holes], at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
+```
+
+Creates a plate from an outline, with the face tags front (+Z), back, side and hole. It stands upright, rot = {-90, 0, 0} lays it down with the front up.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `outline` | list of {x, y} | required | points around the shape in any direction, the last one is connected with the first |
+| `depth` | number | required | thickness along Z, 0 for a flat face that looks to the front |
+| `holes` | list of outlines, each a list of {x, y} |  | one or several outlines of holes, their walls are tagged hole |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+| `anchor` | "center" or "bottom" or "top" | `"center"` | part of the shape that is placed at the position |
+
+```lua
+local holes = {circle(0.008, {at = {-0.03, 0}}), circle(0.008, {at = {0.03, 0}}), rect(0.02)}
+local plate = shape("plate", rect({0.1, 0.04}, {r = 0.01}), {depth = 0.005, holes = holes})
+plate:edges({sharp = 30}):bevel(0.0005)
+```
+
+### sweep
+
+```
+sweep(name, outline, points, {bend=0, smooth=false, steps=6, closed=false, twist=0, scale=1, [holes], caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Moves an outline along a path, for rails, frames, mouldings and cables. Its faces are tagged side, start and end. The outline keeps y up where the path is not steep, and x points to the left along the path.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `outline` | list of {x, y} | required | points around the shape in any direction, the last one is connected with the first |
+| `points` | list of {x, y, z} | required | path of the middle |
+| `bend` | number | `0` | radius of the bends at the points, 0 for sharp corners |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `steps` | whole number | `6` | number of segments in a bend of 90 degrees, or from point to point if it is smooth |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `twist` | number | `0` | turn from the start to the end in degrees |
+| `scale` | number | `1` | size at the end compared with the start, 0 for a tip |
+| `holes` | list of outlines, each a list of {x, y} |  | one or several outlines of holes, their walls are tagged hole |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local path = {{0, 0.9, 0}, {1.5, 0.9, 0}, {2.5, 0.3, 0}, {2.5, 0.3, 1}}
+sweep("handrail", rect({0.04, 0.06}, {r = 0.015}), path, {bend = 0.15})
+local frame = {{-0.3, -0.2, 0}, {0.3, -0.2, 0}, {0.3, 0.2, 0}, {-0.3, 0.2, 0}}
+sweep("frame", rect({0.02, 0.04}), frame, {closed = true, at = {0, 2, 0}})
+```
+
+### pipe
+
+```
+pipe(name, points, {r, [wall], seg=16, [bend], smooth=false, steps=6, closed=false, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a round pipe, rod or hose along a path, with the face tags side, start and end, and inside if it has a wall.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, y, z} | required | path of the middle |
+| `r` | number | required | outer radius |
+| `wall` | number |  | thickness of the wall, without it the pipe is solid |
+| `seg` | whole number | `16` | number of segments around the pipe |
+| `bend` | number |  | radius of the bends at the points, 3 * r if missing, 0 for sharp corners |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `steps` | whole number | `6` | number of segments in a bend of 90 degrees, or from point to point if it is smooth |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+pipe("exhaust", {{0, 0, 0}, {0, 0, -1}, {0.3, 0, -1.2}, {0.3, 0.5, -1.2}}, {r = 0.03, wall = 0.002})
+pipe("hose", {{1, 0, 0}, {1.2, 0.3, 0}, {1.5, 0.1, 0.3}, {1.8, 0.4, 0}}, {r = 0.01, smooth = true})
+```
+
+### lathe
+
+```
+lathe(name, outline, {seg=32, smooth=false, steps=6, closed=false, angle=360, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Turns an outline around the Y axis, for bottles, wheels, knobs and columns. Faces that look straight up or down are tagged top and bottom, all others side. Less than a full turn has the ends start and end.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `outline` | list of {x, y} | required | line of {distance from the axis, height}, usually from the bottom to the top |
+| `seg` | whole number | `32` | number of segments of a full turn |
+| `smooth` | true or false | `false` | a smooth curve through the points instead of straight lines |
+| `steps` | whole number | `6` | number of segments in a bend of 90 degrees, or from point to point if it is smooth |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `angle` | number | `360` | degrees from the front (+Z) towards +X |
+| `caps` | true or false | `true` | whether the ends of the line are closed towards the axis, false for an open surface |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+lathe("knob", fillet({{0, 0}, {0.015, 0}, {0.015, 0.01}, {0.022, 0.02}, {0, 0.02}}, 0.003, {closed = false}))
+local vase = lathe("vase", {{0.05, 0}, {0.09, 0.1}, {0.04, 0.22}, {0.05, 0.26}}, {smooth = true, at = {0.3, 0, 0}})
+vase:faces("top"):delete()
+vase:solidify(0.004)
+lathe("seal", circle(0.01, {at = {0.1, 0}}), {closed = true, at = {0.6, 0, 0}})
+```
+
+### loft
+
+```
+loft(name, sections, {smooth=false, steps=6, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Connects outlines with each other, for hulls, ducts, handles and blades. Its faces are tagged side, start and end. An outline with a single point makes a tip.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `sections` | list of {outline, at = {x, y, z}, rot = {x, y, z}} | required | outlines in their order with their positions, which look to +Z unless they are turned, and may have different numbers of points |
+| `smooth` | true or false | `false` | a smooth surface through the sections instead of straight lines |
+| `steps` | whole number | `6` | number of segments from section to section if it is smooth |
+| `caps` | true or false | `true` | whether the ends are closed |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+loft("duct", {{rect({0.4, 0.3}), at = {0, 0, 0}}, {circle(0.12), at = {0, 0.1, 0.5}}})
+loft("hull", {
+  {{{0, 0}}, at = {1, 0.1, 1.5}},
+  {rect({0.4, 0.3}, {r = 0.1}), at = {1, 0, 0.8}},
+  {rect({0.6, 0.4}, {r = 0.15}), at = {1, 0, -0.5}},
+}, {smooth = true})
+```
+
 ## deform
 
 Bend, twist or taper whole objects.

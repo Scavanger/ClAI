@@ -73,7 +73,20 @@ plate:subtract(drills):tag("hole")
 plate:edges({sharp = 30}):bevel(0.001, {seg = 2})
 ```
 
+Plates, pipes, turned parts and smooth bodies come from outlines, see `docs` with `curves`:
+
+```lua
+-- A flat plate with holes, a pipe with round bends, a turned knob and a grip between two outlines
+local holes = {circle(0.004, {at = {-0.03, 0}}), circle(0.004, {at = {0.03, 0}})}
+shape("flange", rect({0.08, 0.03}, {r = 0.01}), {depth = 0.004, holes = holes})
+pipe("tube", {{0, 0, 0}, {0, 0, 0.1}, {0, 0.08, 0.1}}, {r = 0.01, wall = 0.001})
+local line = {{0, 0}, {0.01, 0}, {0.006, 0.01}, {0.015, 0.02}, {0, 0.025}}
+lathe("knob", fillet(line, 0.003, {closed = false}), {at = {0, 0.075, 0.1}})
+loft("grip", {{rect(0.02), at = {0.1, 0, 0}}, {circle(0.006), at = {0.1, 0, 0.08}}})
+```
+
 - **Booleans:** pass all cutters in one call, and let them stick out where they shall cut through. They are deleted afterwards unless you set `keep = true`. Use `inset` and `extrude` for recesses that follow a whole face, they leave fewer edges.
+
 Symmetric and repeated parts need to be built only once, see `docs` with `modify`:
 
 ```lua

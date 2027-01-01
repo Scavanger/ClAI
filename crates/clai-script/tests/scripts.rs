@@ -1200,6 +1200,107 @@ fn surfaces_are_thickened() {
 }
 
 #[test]
+fn outlines_become_objects() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        print(rect({2, 1}), #circle(1), #rect(1, {r = 0.1}), circle(1, {seg = 4, at = {1, 0}})[1])
+        print(#fillet({{0, 0}, {1, 0}, {1, 1}}, {0, 0.1, 0}, {closed = false, steps = 2}))
+        -- The depth alone, and one hole without a list around it
+        print(shape("plate", rect({0.2, 0.1}), 0.01):bounds().size)
+        local washer = shape("washer", circle(0.01), {depth = 0.002, holes = circle(0.005), anchor = "bottom"})
+        print(washer:tags().faces, washer:bounds().min.y)
+        -- By hand, also with a third value
+        local star = {}
+        for i = 1, 10 do
+          local angle, r = math.rad(36 * i), if i % 2 == 0 then 1 else 0.5
+          star[i] = {r * math.cos(angle), r * math.sin(angle), 0}
+        end
+        print(shape("star", star, {depth = 0}):stats().faces)
+
+        local rail = sweep("rail", rect(0.1), {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}}, {at = {0, 0, 5}})
+        print(rail:bounds().min, rail:stats().volume, rail:faces("end"):center())
+        local tube = pipe("tube", {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}}, {r = 0.1, wall = 0.02, seg = 8, steps = 3})
+        print(tube:tags().faces, tube:stats().closed)
+        pipe("wire", {{0, 0, 0}, {1, 0, 0}, {1, 0.01, 0}}, {r = 0.001, bend = 0.05, seg = 6})
+        local bottle = lathe("bottle", {{0.05, 0}, {0.05, 0.1}, {0.02, 0.15}}, {smooth = true, steps = 4})
+        print(bottle:tags().faces, bottle:bounds().size.y)
+        print(loft("duct", {{rect(1)}, {circle(0.5), at = {0, 0, 1}, rot = {0, 0, 45}}}):tags().faces)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "{{1, -0.5}, {1, 0.5}, {-1, 0.5}, {-1, -0.5}} 24 20 {2, 0}",
+            "5",
+            "{0.2, 0.1, 0.01}",
+            "{back=24, front=24, hole=24, side=24} 0",
+            "1",
+            "{0, -0.05, 4.95} 0.02 {1, 1, 5}",
+            "{end=8, inside=40, side=40, start=8} true",
+            "{bottom=1, side=256, top=1} 0.15",
+            "{end=1, side=24, start=1}",
+        ]
+    );
+    assert_eq!(
+        report.warnings,
+        ["pipe: only a bend of 0.01 fits at some corners, not 0.05"]
+    );
+}
+
+#[test]
+fn impossible_curves_are_explained() {
+    for (source, expected) in [
+        (
+            r#"shape("a", {{0, 0}, {1, 0, 2}, {1, 1}}, 1)"#,
+            "shape: 'outline': entry 2 must be {x, y}, got a list with 3 entries",
+        ),
+        (
+            r#"shape("a", rect(1), {depth = 1, holes = {circle(0.1), circle(2)}})"#,
+            "shape: hole 2 is not inside the outline",
+        ),
+        (
+            r#"shape("a", rect(1), {depth = 1, holes = {circle(0.1), 5}})"#,
+            "shape: 'holes': entry 2 must be a list of {x, y}, got 5",
+        ),
+        (
+            r#"fillet(rect(1), {0.1, 0.2})"#,
+            "fillet: 'r' needs one radius for all or one for each of the 4 points, got 2",
+        ),
+        (
+            r#"pipe("a", {{0, 0, 0}, {1, 0, 0}}, {r = 0.1, wall = 0.1})"#,
+            "pipe: 'wall' must be larger than 0 and smaller than 'r'",
+        ),
+        (
+            r#"sweep("a", rect(0.1), {{0, 0, 0}, {1, 0, 0}, {1, 0, 0}}, {bend = 1})"#,
+            "sweep: point 3 is in the same place as the one before",
+        ),
+        (
+            r#"sweep("a", rect(0.1), {{0, 0, 0}, {1, 0, 0}}, {bend = 1, smooth = true})"#,
+            "sweep: use either 'bend' or 'smooth'",
+        ),
+        (
+            r#"loft("a", {{rect(1)}, {rect(1), pos = {0, 0, 1}}})"#,
+            "loft: 'sections': entry 2: unknown option 'pos', did you mean 'at'?",
+        ),
+        (
+            r#"loft("a", {rect(1), rect(2)})"#,
+            "loft: 'sections': entry 1 must be {outline, at = {x, y, z}}, got a list with 4 entries",
+        ),
+        (
+            r#"revolve("a", {{0, 0}, {1, 1}})"#,
+            "unknown name 'revolve', did you mean 'lathe'?",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
 fn impossible_copies_are_explained() {
     for (source, expected) in [
         (

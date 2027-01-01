@@ -3,7 +3,7 @@
 use crate::call::{Call, Fail, Ret};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::{DAffine3, DQuat, DVec3, EulerRot};
-use clai_mesh::primitives::{self, ShapeError};
+use clai_mesh::primitives;
 use clai_mesh::{Mesh, Polygons};
 use clai_scene::{NodeId, Transform};
 use std::sync::Arc;
@@ -15,9 +15,9 @@ pub const TOPIC: Topic = Topic {
     funcs: FUNCS,
 };
 
-const NAME: Param = Param::required("name", Kind::Text, "unique name of the object");
+pub const NAME: Param = Param::required("name", Kind::Text, "unique name of the object");
 
-const PLACE: &[Param] = &[
+pub const PLACE: &[Param] = &[
     Param::with(
         "at",
         Kind::Vec3,
@@ -33,20 +33,20 @@ const PLACE: &[Param] = &[
     Param::optional("parent", Kind::Object, "object this one moves with"),
 ];
 
-const ANCHOR: &[Param] = &[Param::with(
+pub const ANCHOR: &[Param] = &[Param::with(
     "anchor",
     Kind::Choice(&["center", "bottom", "top"]),
     Default::Text("center"),
     "part of the shape that is placed at the position",
 )];
 
-const CAPS: Param = Param::with(
+pub const CAPS: Param = Param::with(
     "caps",
     Kind::Bool,
     Default::Bool(true),
     "whether the ends are closed",
 );
-const SEG: Param = Param::with(
+pub const SEG: Param = Param::with(
     "seg",
     Kind::Int,
     Default::Int(32),
@@ -378,7 +378,11 @@ group("chair", {a, b}):move({2, 0, 0})"#,
     },
 ];
 
-fn add_shape(call: &mut Call, mesh: Result<Mesh, ShapeError>) -> Result<Ret, Fail> {
+/// Creates an object in the place that the options say.
+pub fn add_shape<E: std::error::Error>(
+    call: &mut Call,
+    mesh: Result<Mesh, E>,
+) -> Result<Ret, Fail> {
     let mut mesh = mesh?;
     let anchor: Option<String> = call.args.opt("anchor")?;
     if let Some(bounds) = mesh.bounds() {

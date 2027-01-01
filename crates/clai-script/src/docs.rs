@@ -89,6 +89,7 @@ fn default_text(param: &Param) -> String {
         Default::Int(n) => n.to_string(),
         Default::Bool(b) => b.to_string(),
         Default::Text(text) => format!("\"{text}\""),
+        Default::Zero2 => "{0, 0}".to_owned(),
         Default::Zero3 => "{0, 0, 0}".to_owned(),
     }
 }
@@ -261,6 +262,21 @@ fn describe(funcs: &[&Func]) -> String {
     let line =
         |param: &Param| format!("  {}: {} - {}\n", param.name, param.kind.label(), param.doc);
     let common = common_params(funcs);
+    // Of several meanings of a name, only the most frequent one counts as common
+    let uses = |param: &Param| {
+        funcs
+            .iter()
+            .flat_map(|func| params(func))
+            .filter(|p| *p == param)
+            .count()
+    };
+    let is_usual = |param: &&&Param| {
+        let mut others = common
+            .iter()
+            .filter(|other| other.name == param.name && *other != *param);
+        others.all(|other| uses(other) < uses(param))
+    };
+    let common: Vec<&Param> = common.iter().filter(is_usual).copied().collect();
     let mut parts: Vec<String> = Vec::new();
     if !common.is_empty() {
         let lines: String = common.iter().map(|param| line(param)).collect();

@@ -6,7 +6,7 @@
 use crate::id::{FaceId, NONE};
 use crate::mesh::Mesh;
 use crate::select::{Element, Selection, SelectionError};
-use glam::{DAffine3, DVec3, dvec3};
+use glam::{DAffine3, DMat3, DVec2, DVec3, dvec3};
 use std::f64::consts::TAU;
 
 /// The surface of a face.
@@ -52,6 +52,26 @@ const SLACK: f64 = 1e-7;
 const STEPS: u32 = 4;
 
 impl CurvedSurface {
+    /// The cylinder or cone that a line around the Y axis describes. Takes the radius and the
+    /// height of both ends, which must not have the same height.
+    pub(crate) fn around_y(low: DVec2, high: DVec2) -> Self {
+        if low.x == high.x {
+            return Self {
+                kind: SurfaceKind::Cylinder,
+                frame: DAffine3::from_scale(dvec3(low.x, 1.0, low.x)),
+            };
+        }
+        // From the tip, where the radius would be zero, to the wide end
+        let wide = if low.x > high.x { low } else { high };
+        let length = wide.x * (high.y - low.y) / (high.x - low.x);
+        let scale = DMat3::from_diagonal(dvec3(wide.x, length, wide.x));
+        let tip = dvec3(0.0, wide.y - length, 0.0);
+        Self {
+            kind: SurfaceKind::Cone,
+            frame: DAffine3::from_mat3_translation(scale, tip),
+        }
+    }
+
     /// Whether the transform can be reversed.
     pub(crate) fn is_valid(&self) -> bool {
         let has_kind = match self.kind {

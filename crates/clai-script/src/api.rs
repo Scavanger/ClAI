@@ -2,6 +2,7 @@
 
 pub mod boolean;
 pub mod cleanup;
+pub mod curves;
 pub mod deform;
 pub mod edit;
 pub mod files;
