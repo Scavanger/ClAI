@@ -60,7 +60,21 @@ top:tag("worktop")
 cabinet:edges({sharp = 30}):bevel(0.003, {seg = 2})
 ```
 
-- **Order:** large forms first, then cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
+Holes, slots and shapes that grow into each other are made with closed objects:
+
+```lua
+local plate = box("plate", {0.2, 0.02, 0.1})
+plate:union(cylinder("boss", {r = 0.02, h = 0.03, at = {0, 0.02, 0}}))
+local drills = {}
+for i, x in {-0.08, 0, 0.08} do
+  drills[i] = cylinder("drill" .. i, {r = 0.006, h = 0.2, at = {x, 0, 0}})
+end
+plate:subtract(drills):tag("hole")
+plate:edges({sharp = 30}):bevel(0.001, {seg = 2})
+```
+
+- **Booleans:** pass all cutters in one call, and let them stick out where they shall cut through. They are deleted afterwards unless you set `keep = true`. Use `inset` and `extrude` for recesses that follow a whole face, they leave fewer edges.
+- **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.
 - **All edges of a corner in one call,** for example `edges({sharp = 30}):bevel(0.01)`. Bevelling them one after the other makes untidy corners.
 - **Read the warnings.** If a bevel was narrower than wanted, there was no space: bevel earlier, or select fewer edges.
@@ -84,7 +98,7 @@ An image costs about width x height / 750 tokens, so the default is about 850. F
 
 ## Limits of this version
 
-There are no functions yet for cutting one shape out of another, mirroring, UVs or materials. For a hole, `inset` a face on both sides and `bridge` them. Use `mesh` with your own points and faces for shapes that nothing else can make.
+There are no functions yet for mirroring, UVs or materials. Use `mesh` with your own points and faces for shapes that nothing else can make.
 
 ## Without MCP
 

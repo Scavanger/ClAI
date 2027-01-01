@@ -124,6 +124,36 @@ macro_rules! attr_types {
                 }
             }
 
+            /// Sets the entry `to` to a mixture of three entries of another list of the
+            /// same type.
+            fn blend_from(&mut self, source: &Self, from: [usize; 3], parts: [f64; 3], to: usize) {
+                let [a, b, c] = from;
+                let first = parts[0] + parts[1];
+                let t = if first > 0.0 { parts[1] / first } else { 0.0 };
+                match (self, source) {
+                    $((Values::$variant(v), Values::$variant(s)) => {
+                        v[to] = AttrType::mix(AttrType::mix(s[a], s[b], t), s[c], parts[2]);
+                    })*
+                    _ => {}
+                }
+            }
+
+            /// Adds the entries of another list. Returns whether it has the same type.
+            fn append(&mut self, other: &Self) -> bool {
+                match (self, other) {
+                    $((Values::$variant(a), Values::$variant(b)) => a.extend_from_slice(b),)*
+                    _ => return false,
+                }
+                true
+            }
+
+            /// As many default values of the same type.
+            fn blank(&self, len: usize) -> Self {
+                match self {
+                    $(Values::$variant(_) => Values::$variant(vec![Default::default(); len])),*
+                }
+            }
+
             /// Used memory in bytes.
             fn byte_size(&self) -> usize {
                 match self {
@@ -193,6 +223,10 @@ impl Layers {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    pub(crate) fn has_no_layers(&self) -> bool {
+        self.layers.is_empty()
     }
 
     /// Names and values in the order in which the layers were added.
@@ -266,6 +300,35 @@ impl Layers {
         }
     }
 
+    /// Sets every layer's entry `to` to a mixture of three entries of an earlier state of the
+    /// same layers. The parts add up to one.
+    pub(crate) fn blend_from(
+        &mut self,
+        source: &Self,
+        from: [usize; 3],
+        parts: [f64; 3],
+        to: usize,
+    ) {
+        for ((_, values), (_, source)) in self.layers.iter_mut().zip(&source.layers) {
+            values.blend_from(source, from, parts, to);
+        }
+    }
+
+    /// Adds the entries of other layers. Where a layer is missing on one side or has another
+    /// type there, its entries are default values.
+    pub(crate) fn append(&mut self, other: &Self) {
+        for (name, values) in &other.layers {
+            self.insert(name, |len| values.blank(len));
+        }
+        self.len += other.len;
+        for (name, values) in &mut self.layers {
+            let added = other.layers.iter().find(|(n, _)| n == name);
+            if !added.is_some_and(|(_, added)| values.append(added)) {
+                values.resize(self.len);
+            }
+        }
+    }
+
     pub(crate) fn gather(&mut self, sources: &[u32]) {
         self.len = sources.len();
         for (_, values) in &mut self.layers {
@@ -309,6 +372,19 @@ mod tests {
             error.to_string(),
             "layer 'crease' holds float values, not bool"
         );
+
+        let mut other = Layers::default();
+        other.resize(1);
+        other.ensure::<f64>("crease").unwrap()[0] = 2.0;
+        other.ensure::<bool>("pin").unwrap()[0] = true;
+        let mut both = layers.clone();
+        both.append(&other);
+        assert!(both.is_consistent(4));
+        assert_eq!(both.get("crease"), Some(&[0.0, 0.5, 0.0, 2.0][..]));
+        assert_eq!(both.get("pin"), Some(&[false, false, false, true][..]));
+        let old = both.clone();
+        both.blend_from(&old, [3, 1, 0], [0.25, 0.25, 0.5], 2);
+        assert_eq!(both.get::<f64>("crease").unwrap()[2], 0.625);
 
         layers.gather(&[1, 0]);
         assert_eq!(layers.get::<f64>("crease"), Some(&[0.5, 0.0][..]));

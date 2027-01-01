@@ -72,6 +72,17 @@ impl TagSets {
         self.change(set, name, true)
     }
 
+    /// Adds the sets of another mesh. Returns the index here of each of them.
+    pub(crate) fn append(&mut self, other: &Self) -> Vec<u32> {
+        let sets = 0..other.sets.len() as u32;
+        sets.map(|set| {
+            other
+                .names_of(set)
+                .fold(0, |new, name| self.with(new, name))
+        })
+        .collect()
+    }
+
     /// The set of all names that both sets contain.
     pub(crate) fn common(&mut self, a: u32, b: u32) -> u32 {
         let other = self.sets[b as usize].clone();

@@ -144,7 +144,7 @@ fn distance(placed: &Placed, element: Element, id: usize, point: DVec3) -> f64 {
     }
 }
 
-fn closest_on_line(p: DVec3, a: DVec3, b: DVec3) -> DVec3 {
+pub(crate) fn closest_on_line(p: DVec3, a: DVec3, b: DVec3) -> DVec3 {
     let line = b - a;
     let length_squared = line.length_squared();
     if length_squared == 0.0 {

@@ -146,7 +146,7 @@ impl Mesh {
         if width <= 0.0 {
             return refuse("the width must be larger than zero");
         }
-        self.atomic(|mesh, _| {
+        self.atomic(|mesh, before| {
             let labels = mesh.labels(faces, each)?;
             let seam = mesh.raise(&labels, "rim", true);
             if seam.walls.is_empty() {
@@ -178,6 +178,14 @@ impl Mesh {
             }
             for (v, offset) in mesh.normal_offsets(&labels) {
                 mesh.points[v.index()] += offset * depth + offsets[v.index()] * width;
+            }
+            for &rim in &seam.walls {
+                let mut sides = mesh.face_halves(rim).map(|h| mesh.face(h.twin()));
+                let inner = sides.find(|&side| is_raised(&labels, side)).flatten();
+                if let Some(inner) = inner {
+                    drop(sides);
+                    mesh.inherit_surface(rim, before, inner);
+                }
             }
             Ok(mesh.raised(faces, seam.walls))
         })

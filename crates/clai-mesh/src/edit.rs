@@ -7,6 +7,7 @@
 //!   as `wall`, because they do not belong to the front or top of a shape any more.
 
 mod bevel;
+mod boolean;
 mod cut;
 mod deform;
 mod draft;
@@ -19,6 +20,7 @@ use crate::select::SelectionError;
 use glam::DAffine3;
 
 pub use bevel::{Bevel, Bevelled, MAX_BEVEL_SEGMENTS};
+pub use boolean::Boolean;
 pub use cut::{Keep, PlaneCut};
 pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
@@ -62,8 +64,9 @@ impl Mesh {
     ) -> Result<R, EditError> {
         let before = self.clone();
         let result = operation(self, &before);
-        if result.is_err() {
-            *self = before;
+        match result.is_ok() {
+            true => self.check_surfaces(&before),
+            false => *self = before,
         }
         debug_assert_eq!(self.validate(), Ok(()));
         result
@@ -84,6 +87,7 @@ impl Mesh {
             return refuse("an object with a scale of zero cannot be edited");
         }
         let original = self.points.clone();
+        let surfaces = self.surfaces.clone();
         self.transform(transform);
         let placed = self.points.clone();
         let result = operation(self);
@@ -98,6 +102,10 @@ impl Mesh {
             if is_same {
                 *point = original;
             }
+        }
+        // Operations only add surfaces
+        for (surface, original) in self.surfaces.iter_mut().zip(surfaces) {
+            *surface = original;
         }
         result
     }

@@ -2,6 +2,7 @@
 
 use crate::attr::{Domain, Layers};
 use crate::id::{EdgeId, FaceId, HalfId, MAX_SLOTS, NONE, REMOVED, VertId};
+use crate::surface::CurvedSurface;
 use crate::tags::TagSets;
 use glam::DVec3;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,6 +44,10 @@ pub struct Mesh {
     pub(crate) vert_tags: Vec<u32>,
     pub(crate) edge_tags: Vec<u32>,
     pub(crate) face_tags: Vec<u32>,
+    /// Round surfaces that faces stand for.
+    pub(crate) surfaces: Vec<CurvedSurface>,
+    /// Index of the round surface of each face, `NONE` for all others.
+    pub(crate) face_surfaces: Vec<u32>,
     /// Changes when indices get a new meaning. Selections remember it.
     pub(crate) layout: u64,
 }
@@ -86,6 +91,8 @@ impl Default for Mesh {
             vert_tags: Vec::new(),
             edge_tags: Vec::new(),
             face_tags: Vec::new(),
+            surfaces: Vec::new(),
+            face_surfaces: Vec::new(),
             layout: new_layout(),
         }
     }
@@ -409,7 +416,8 @@ impl Mesh {
             + self.face_half.len()
             + self.vert_tags.len()
             + self.edge_tags.len()
-            + self.face_tags.len();
+            + self.face_tags.len()
+            + self.face_surfaces.len();
         size_of_val(&self.points[..])
             + size_of_val(&self.halves[..])
             + numbers * size_of::<u32>()
@@ -474,6 +482,8 @@ impl Mesh {
         gather(&mut self.vert_tags, &verts);
         gather(&mut self.edge_tags, &edges);
         gather(&mut self.face_tags, &faces);
+        gather(&mut self.face_surfaces, &faces);
+        self.compact_surfaces();
         self.layout = new_layout();
         self.removed_verts = 0;
         self.removed_edges = 0;
@@ -536,6 +546,7 @@ impl Mesh {
         self.vert_tags.resize(verts, 0);
         self.edge_tags.resize(halves / 2, 0);
         self.face_tags.resize(faces, 0);
+        self.face_surfaces.resize(faces, NONE);
     }
 
     /// Unlinks an edge that has no faces. Its vertices may end up without edges.

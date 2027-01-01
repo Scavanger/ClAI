@@ -1,5 +1,6 @@
 //! The script functions, grouped by topic.
 
+pub mod boolean;
 pub mod cleanup;
 pub mod deform;
 pub mod edit;

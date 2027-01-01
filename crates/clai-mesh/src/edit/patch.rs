@@ -25,7 +25,7 @@ impl Mesh {
     }
 
     /// Adds a face to half-edges that form a closed line. It has the attributes of another
-    /// face, but only the given tags.
+    /// face, but only the given tags and no round surface.
     pub(crate) fn add_face_on(&mut self, halves: &[HalfId], like: FaceId, tags: u32) -> FaceId {
         let f = FaceId(self.face_half.len() as u32);
         self.face_half.push(halves[0].0);
@@ -103,7 +103,9 @@ impl Mesh {
         self.face_half[face.index()] = edge.0;
 
         let part: Vec<HalfId> = self.cycle(edge.twin(), Self::next).collect();
-        faces.push(self.add_face_on(&part, face, self.face_tags[face.index()]));
+        let new = self.add_face_on(&part, face, self.face_tags[face.index()]);
+        self.face_surfaces[new.index()] = self.face_surfaces[face.index()];
+        faces.push(new);
         Some(edge.edge())
     }
 

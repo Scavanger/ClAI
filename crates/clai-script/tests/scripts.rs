@@ -729,7 +729,8 @@ fn errors_explain_what_to_do() {
         ),
         (
             "box('a', 1):explode(1)",
-            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, bend, twist, taper",
+            "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, apply, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
+             union, intersect, bend, twist, taper",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1011,4 +1012,90 @@ fn docs_find_topics_and_functions() {
     let found = docs::lookup("write objects file").unwrap();
     assert!(found.starts_with("export(path, [objects]) - "), "{found}");
     assert!(docs::lookup("hyperspace").is_err());
+}
+
+#[test]
+fn objects_are_combined() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local crate = box("crate", {1, 1, 1, at = {3, 0.5, 0}, rot = {0, 90, 0}})
+        local lid = crate:faces("top"):tag("lid")
+        local drills = {}
+        for i, z in {-0.25, 0.25} do
+            drills[i] = cylinder("drill" .. i, {r = 0.1, h = 2, seg = 16, at = {3, 0.5, z}})
+        end
+        sphere("bulb", {r = 0.02, parent = "drill1"})
+        local holes = crate:subtract(drills)
+        print(#holes, #crate:faces("cut"), #(lid * crate:faces("lid")), crate:stats().closed)
+        print(#holes:outline():bevel(0.01), #find("drill*"), get("bulb"):parent())
+        print(get("bulb"):bounds().center)
+
+        local cup = cylinder("cup", {r = 0.2, h = 0.2, seg = 16})
+        local grip = box("grip", {0.3, 0.05, 0.05, at = {0.2, 0, 0}})
+        grip:faces():tag("grip")
+        print(#cup:union("grip", {keep = true}), #cup:faces("grip"), #find("grip"))
+        cup:intersect(grip, {keep = true})
+        print(cup:stats().volume)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(report.log[0], "32 32 1 true");
+    assert_eq!(report.log[1], "64 0 nil");
+    assert_eq!(report.log[2], "{3, 0.5, -0.25}");
+    assert_eq!(report.log[3], "5 5 1");
+    let volume: f64 = report.log[4].parse().unwrap();
+    assert!((volume - 0.3 * 0.05 * 0.05).abs() < 1e-6, "{volume}");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+    let report = try_run(
+        &mut scene,
+        r#"
+        local block = box("block", 1)
+        block:subtract({box("far", {1, 1, 1, at = {5, 0, 0}}), box("near", {1, 1, 1, at = {0.5, 0, 0}})})
+        block:union(box("core", {0.1, 0.1, 0.1, at = {-0.25, 0, 0}}))
+        "#,
+    );
+    assert_eq!(
+        report.unwrap().warnings,
+        [
+            "'far' cuts nothing out of 'block'",
+            "'core' adds nothing to 'block', it is inside"
+        ]
+    );
+}
+
+#[test]
+fn impossible_booleans_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):subtract(plane("b", 1))"#,
+            "'b' is not closed, close it with object:edges({border = true}):fill() first",
+        ),
+        (
+            r#"box("a", 1):flip():union(box("b", 1))"#,
+            "'a' is inside out, turn it with object:flip() first",
+        ),
+        (
+            r#"local a = box("a", 1) a:union(a)"#,
+            "an object cannot be combined with itself",
+        ),
+        (
+            r#"box("a", 1):union(find("drill*"))"#,
+            "'others' contains no objects",
+        ),
+        (
+            r#"box("a", 1):intersect(box("b", {1, 1, 1, at = {3, 0, 0}}))"#,
+            "nothing would remain, the objects have nothing in common",
+        ),
+        (
+            r#"box("a", 1):subtract(group("b", {}))"#,
+            "'b' is a group without a mesh",
+        ),
+        (r#"box("a", 1):difference("b")"#, "did you mean 'subtract'?"),
+    ] {
+        let message = failure(source);
+        assert!(message.contains(expected), "{message}");
+    }
 }

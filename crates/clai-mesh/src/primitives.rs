@@ -4,12 +4,23 @@ use crate::build::Polygons;
 use crate::id::FaceId;
 use crate::mesh::Mesh;
 use crate::select::{Element, Selection};
-use glam::{DVec2, DVec3, dvec3};
+use crate::surface::{CurvedSurface, SurfaceKind};
+use glam::{DAffine3, DMat3, DVec2, DVec3, dvec3};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 /// Largest number of faces of one shape.
 pub const MAX_FACES: u64 = 4_000_000;
+
+/// Whether a tag of a basic shape says where a face is.
+pub(crate) fn is_place_name(tag: &str) -> bool {
+    const NAMES: [&str; 11] = [
+        "right", "left", "top", "bottom", "front", "back", "side", "upper", "lower", "outer",
+        "inner",
+    ];
+    let number = tag.strip_prefix("side").unwrap_or_default();
+    NAMES.contains(&tag) || (!number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+}
 
 /// A shape cannot be built with these values.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -123,9 +134,33 @@ pub fn cone(
     height_segments: u32,
     caps: bool,
 ) -> Result<Mesh, ShapeError> {
-    tube(radii, height, segments, height_segments, caps, 0.0, |_| {
+    let mut mesh = tube(radii, height, segments, height_segments, caps, 0.0, |_| {
         None
-    })
+    })?;
+    let (low, high) = (radii[0], radii[1]);
+    let surface = if low == high {
+        CurvedSurface {
+            kind: SurfaceKind::Cylinder,
+            frame: DAffine3::from_scale(dvec3(low, 1.0, low)),
+        }
+    } else {
+        // From the tip, where the radius would be zero, to the wide end
+        let wide = low.max(high);
+        let length = height * wide / (low - high).abs();
+        let down = if low > high { -1.0 } else { 1.0 };
+        let scale = DMat3::from_diagonal(dvec3(wide, down * length, wide));
+        let tip = dvec3(0.0, down * (height / 2.0 - length), 0.0);
+        CurvedSurface {
+            kind: SurfaceKind::Cone,
+            frame: DAffine3::from_mat3_translation(scale, tip),
+        }
+    };
+    let sides = mesh
+        .faces()
+        .filter(|&f| mesh.face_tags(f).any(|tag| tag == "side"));
+    let sides = Selection::of_faces(&mesh, sides);
+    mesh.set_surface(&sides, surface).map_err(failed)?;
+    Ok(mesh)
 }
 
 /// A regular prism along Y with the faces `side`, `top` and `bottom`. The sides are also
@@ -222,7 +257,7 @@ pub fn sphere(radius: f64, segments: u32, rings: u32) -> Result<Mesh, ShapeError
             }
         }
     }
-    shape.build()
+    shape.build_round(SurfaceKind::Sphere, radius)
 }
 
 /// A ring around the Y axis. `radius` is measured to the middle of the tube. The faces are
@@ -265,7 +300,7 @@ pub fn torus(
             }
         }
     }
-    shape.build()
+    shape.build_round(SurfaceKind::Torus(tube_radius / radius), radius)
 }
 
 /// Polygons and the tags of their faces.
@@ -340,6 +375,16 @@ impl Shape {
             let selection = Selection::of_faces(&mesh, faces);
             mesh.add_tag(&selection, &tag).map_err(failed)?;
         }
+        Ok(mesh)
+    }
+
+    /// All faces stand for the same surface, with a radius of one before it is scaled.
+    fn build_round(self, kind: SurfaceKind, scale: f64) -> Result<Mesh, ShapeError> {
+        let mut mesh = self.build()?;
+        let frame = DAffine3::from_scale(DVec3::splat(scale));
+        let all = mesh.select_all(Element::Face);
+        mesh.set_surface(&all, CurvedSurface { kind, frame })
+            .map_err(failed)?;
         Ok(mesh)
     }
 }

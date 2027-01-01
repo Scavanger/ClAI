@@ -132,6 +132,7 @@ impl Mesh {
         // The outline of each joined face as the half-edge that starts at each vertex
         let mut outlines: HashMap<u32, HashMap<VertId, HalfId>> = HashMap::new();
         let mut tags: HashMap<u32, u32> = HashMap::new();
+        let mut surfaces: HashMap<u32, u32> = HashMap::new();
         for face in &old_faces {
             let f = root(&mut roots, face.like.0);
             if sizes[f as usize] < 2 {
@@ -139,6 +140,10 @@ impl Mesh {
             }
             let common = tags.get(&f).copied().unwrap_or(face.tags);
             tags.insert(f, draft.tag_sets.common(common, face.tags));
+            let surface = surfaces.entry(f).or_insert(face.surface);
+            if *surface != face.surface {
+                *surface = NONE;
+            }
             let outline = outlines.entry(f).or_default();
             for h in face.corners.iter().map(|corner| corner.like) {
                 if group(self, &mut roots, h.twin()) != f
@@ -169,6 +174,7 @@ impl Mesh {
                     return refuse("the joined face would have a hole");
                 }
                 face.tags = tags.get(&f).copied().unwrap_or(0);
+                face.surface = surfaces.get(&f).copied().unwrap_or(NONE);
                 joined.push(face.like);
             }
             face.corners.retain(|c| !dropped[c.vert as usize]);
@@ -523,7 +529,8 @@ pub(super) struct Line {
     pub is_closed: bool,
 }
 
-fn root(roots: &mut [u32], mut f: u32) -> u32 {
+/// The first element of the group that an element belongs to.
+pub(super) fn root(roots: &mut [u32], mut f: u32) -> u32 {
     while roots[f as usize] != f {
         roots[f as usize] = roots[roots[f as usize] as usize];
         f = roots[f as usize];

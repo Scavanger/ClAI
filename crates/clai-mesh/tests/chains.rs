@@ -5,8 +5,8 @@ mod common;
 use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, EulerRot, dvec3};
 use clai_mesh::primitives::{cylinder, torus};
 use clai_mesh::{
-    Bevel, Deform, Direction, Domain, EditError, Element, FaceId, Keep, Mesh, Motion, Path,
-    Selection, attr,
+    Bevel, Boolean, Deform, Direction, Domain, EditError, Element, FaceId, Keep, Mesh, Motion,
+    Path, Selection, attr,
 };
 use common::*;
 use proptest::prelude::*;
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_FACES: usize = 3000;
 
 /// Tags for surfaces that did not exist before.
-const NEW: [&str; 5] = ["wall", "rim", "fill", "bridge", "bevel"];
+const NEW: [&str; 6] = ["wall", "rim", "fill", "bridge", "bevel", "cut"];
 
 /// Random numbers that decide what a step does.
 #[derive(Clone, Debug)]
@@ -160,6 +160,22 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
             profile: 0.1 + step.size * 0.8,
         };
         Ok(vec![mesh.bevel(parts, shape)?.faces])
+    }),
+    ("boolean", Rule::Closed, |mesh, parts, step| {
+        let mut other = match step.choice {
+            0..3 => cube(step.count),
+            _ => cylinder(0.3, 2.0, 6, 1, true).unwrap(),
+        };
+        let all = other.select_all(Element::Face);
+        other.add_tag(&all, "cut").unwrap();
+        let place = center(mesh, parts) + step.direction() * 0.5;
+        other.transform(&DAffine3::from_translation(place));
+        let operation = match step.count {
+            1 => Boolean::Union,
+            2 => Boolean::Intersect,
+            _ => Boolean::Subtract,
+        };
+        mesh.boolean(&[other], operation)
     }),
     ("move", Rule::Closed, |mesh, parts, step| {
         let around = center(mesh, parts);
@@ -358,7 +374,7 @@ proptest! {
 fn every_operation_succeeds_sometimes() {
     let mut runner = proptest::test_runner::TestRunner::deterministic();
     let mut successes = vec![0; OPERATIONS.len()];
-    for i in 0..3000 {
+    for i in 0..5000 {
         let steps = steps().new_tree(&mut runner).unwrap().current();
         let step = &steps[0];
         let mut mesh = start(i % 6);

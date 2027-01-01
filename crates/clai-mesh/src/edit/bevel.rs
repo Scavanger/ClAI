@@ -6,7 +6,7 @@
 use super::draft::{Draft, DraftCorner, DraftFace};
 use super::extrude::between;
 use super::{EditError, refuse};
-use crate::id::{EdgeId, HalfId, VertId};
+use crate::id::{EdgeId, HalfId, NONE, VertId};
 use crate::mesh::Mesh;
 use crate::primitives::MAX_FACES;
 use crate::select::{Element, Selection};
@@ -596,8 +596,10 @@ impl<'a> Plan<'a> {
                 if let Some(like) = mesh.face(like) {
                     draft.faces.push(DraftFace {
                         id: None,
+                        is_part: false,
                         like,
                         tags,
+                        surface: NONE,
                         corners,
                     });
                 }

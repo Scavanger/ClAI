@@ -214,7 +214,9 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
         }
         Kind::Object => return object(value, scene).map(Arg::Object),
         Kind::Objects => {
-            let table = value.as_table().ok_or(Problem::Type)?;
+            let Some(table) = value.as_table() else {
+                return object(value, scene).map(|id| Arg::Objects(vec![id]));
+            };
             let objects = items(table).map(|item| object(&item, scene));
             return objects.collect::<Result<_, _>>().map(Arg::Objects);
         }

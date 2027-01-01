@@ -33,6 +33,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - At most two faces meet at an edge, and all faces around a vertex can be reached from each other by walking around it. A vertex may lie on several borders, but two closed surfaces never share one. `Mesh::from_polygons` cuts other input open and reports it.
 - Removed elements leave gaps, so indices stay valid while a script runs. `Mesh::compact` closes the gaps afterwards.
 - Every element stores one number for all its tags: the index of a tag combination in a table of the mesh. Operations carry tags over by copying it.
+- A face can refer to the exact round surface it stands for (`CurvedSurface`): a cylinder, cone, sphere or torus of a standard size and a transform from there into the mesh, which covers uneven scale as well. Basic shapes set it. Flat faces have no entry, because their plane follows from their corners. `Mesh::surface` returns both.
 - A `Selection` remembers for which layout of the mesh it was made, so using it after a rebuild is an error instead of a wrong result.
 - `Mesh::validate` checks the structure. Tests call it after every operation.
 
@@ -42,10 +43,13 @@ Operations live in `src/edit/` and follow common rules:
 
 - They are atomic: `Mesh::atomic` restores the mesh if an operation fails. Reasons for a refusal are written for agents, because they end up in the message of the script.
 - Elements that still exist keep their index. A selection made before an operation can be used after it.
-- Parts of a face keep its tags. New surfaces only get a tag that says what they are (`wall`, `rim`, `fill`, `bridge`, `bevel`), because they do not belong to the front or top any more. A rim also keeps the tags of its face, and a bevel gets those of its edge. Joined faces keep the tags they have in common.
+- Parts of a face keep its tags. New surfaces only get a tag that says what they are (`wall`, `rim`, `fill`, `bridge`, `bevel`, `cut`), because they do not belong to the front or top any more. A rim also keeps the tags of its face, and a bevel gets those of its edge. Joined faces keep the tags they have in common.
+- Parts of a face keep its round surface, new surfaces have none. After an operation, `Mesh::check_surfaces` compares all faces that have changed with their old distance from the surface and removes the entry where it is not true any more.
 - Scripts use scene coordinates. `Mesh::edit_in` moves the mesh there and back, and points that were not touched keep their exact values.
 - There are two ways to change the structure. Local changes such as extrusions and cuts edit the half-edges directly. Everything that joins or replaces faces in a wider area describes the new list of faces as a `Draft`, which builds the mesh again and hands over indices, tags and attributes.
 - A bevel is planned for a width of one. All new points move in proportion to the width, so the largest width that fits follows from the edges that shrink.
+- Booleans (`boolean.rs`) use Manifold for the shape only. All objects are put into one mesh, and every triangle that goes to Manifold has the number of its flat section, which comes back with the result. Points on straight lines are removed, the triangles of a section are joined to as few faces as possible, and a `Draft` connects them with the old faces, corners and edges. Attributes of new corners are calculated from the place in the old face.
+- Coordinates of the other objects that almost match those of the first one are moved exactly there before a boolean. Otherwise, rounding in a script would leave thin gaps between faces that should touch.
 - Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
 
@@ -121,7 +125,7 @@ Operations live in `src/edit/` and follow common rules:
 
 A project (`.clai`) keeps a scene without loss. It is a ZIP archive:
 
-- `scene.json` has the format version, the nodes with parent, transform and mesh, and for each mesh the element counts, tags and attribute layers.
+- `scene.json` has the format version, the nodes with parent, transform and mesh, and for each mesh the element counts, tags, attribute layers and round surfaces.
 - `meshes/<n>.bin` has the numbers of one mesh, little-endian and without gaps: points (`f64`), corners per face, point of each corner, tag combination of each vertex, edge and face, then the layers.
 - Meshes are stored as polygons and not as half-edges, see `Parts` in `clai-mesh`. The format therefore does not depend on the kernel. Edges have no entry of their own; they are numbered in the order in which the corners reach them.
 - Change `VERSION` in `project.rs` when older versions of ClAI would misread a new file. New optional fields do not need it.

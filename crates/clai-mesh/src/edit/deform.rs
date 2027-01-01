@@ -5,7 +5,7 @@ use crate::geometry::Bounds;
 use crate::id::VertId;
 use crate::mesh::Mesh;
 use crate::select::Selection;
-use glam::{DQuat, DVec3};
+use glam::{DAffine3, DQuat, DVec3};
 
 /// A movement of the selected part of a mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +48,12 @@ impl Motion {
             }
         }
     }
+
+    fn to_affine(self) -> DAffine3 {
+        let origin = self.apply(DVec3::ZERO, 1.0);
+        let [x, y, z] = DVec3::AXES.map(|axis| self.apply(axis, 1.0) - origin);
+        DAffine3::from_cols(x, y, z, origin)
+    }
 }
 
 impl Mesh {
@@ -74,8 +80,14 @@ impl Mesh {
         }
         selected.iter().for_each(|v| parts[v.index()] = 1.0);
         let moved: Vec<VertId> = self.verts().filter(|v| parts[v.index()] > 0.0).collect();
+        let before = (!self.surfaces.is_empty()).then(|| self.clone());
         for &v in &moved {
             self.points[v.index()] = motion.apply(self.point(v), parts[v.index()]);
+        }
+        if let Some(before) = before {
+            let is_whole: Vec<bool> = parts.iter().map(|&part| part == 1.0).collect();
+            self.move_surfaces(&is_whole, &motion.to_affine());
+            self.check_surfaces(&before);
         }
         self.reset_normals_at(&moved);
         Ok(())
@@ -150,9 +162,13 @@ impl Mesh {
                 })
             }
         };
+        let before = (!self.surfaces.is_empty()).then(|| self.clone());
         let verts: Vec<VertId> = self.verts().collect();
         for &v in &verts {
             self.points[v.index()] = place(self.point(v));
+        }
+        if let Some(before) = before {
+            self.check_surfaces(&before);
         }
         self.reset_normals_at(&verts);
         Ok(())

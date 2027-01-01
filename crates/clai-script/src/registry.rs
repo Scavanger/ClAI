@@ -44,7 +44,7 @@ pub enum Kind {
     Choice(&'static [&'static str]),
     /// An object or its name.
     Object,
-    /// A list of objects or names.
+    /// Objects or names in a list, or one alone.
     Objects,
     Points,
     /// Lists of point numbers that start at 1.
@@ -73,7 +73,7 @@ impl Kind {
                 quoted.join(" or ")
             }
             Kind::Object => "object or its name".to_owned(),
-            Kind::Objects => "list of objects".to_owned(),
+            Kind::Objects => "object or list of objects".to_owned(),
             Kind::Points => "list of {x, y, z}".to_owned(),
             Kind::Corners => "list of faces, each a list of point numbers".to_owned(),
             Kind::Range => "{from, to}".to_owned(),
@@ -180,6 +180,7 @@ pub static TOPICS: &[Topic] = &[
     crate::api::object::TOPIC,
     crate::api::selection::TOPIC,
     crate::api::edit::TOPIC,
+    crate::api::boolean::TOPIC,
     crate::api::files::TOPIC,
     crate::api::deform::TOPIC,
     crate::api::cleanup::TOPIC,
@@ -200,15 +201,19 @@ pub fn is_special(func: &Func) -> bool {
 const SYNONYMS: &[(&str, &str)] = &[
     ("angle", "rot"),
     ("ball", "sphere"),
+    ("carve", "subtract"),
     ("clone", "duplicate"),
     ("copy", "duplicate"),
     ("cube", "box"),
     ("cuboid", "box"),
     ("cyl", "cylinder"),
     ("destroy", "delete"),
+    ("difference", "subtract"),
     ("dimensions", "size"),
     ("donut", "torus"),
     ("height", "h"),
+    ("intersection", "intersect"),
+    ("join", "union"),
     ("load", "import"),
     ("location", "at"),
     ("name", "rename"),

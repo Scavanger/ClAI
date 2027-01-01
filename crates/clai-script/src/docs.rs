@@ -24,7 +24,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
   crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
-  bridge or bevel. Selections stay valid, so steps can be chained:
+  bridge, bevel or cut. Selections stay valid, so steps can be chained:
   crate:faces(\"front\"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.

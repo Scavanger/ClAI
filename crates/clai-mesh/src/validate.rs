@@ -27,8 +27,15 @@ impl Mesh {
                 && self.face_attrs.is_consistent(self.face_half.len())
                 && self.vert_tags.len() == self.points.len()
                 && self.edge_tags.len() == edges
-                && self.face_tags.len() == self.face_half.len(),
+                && self.face_tags.len() == self.face_half.len()
+                && self.face_surfaces.len() == self.face_half.len(),
             || "a layer or tag list has the wrong length".to_owned(),
+        )?;
+        ensure(
+            self.face_surfaces
+                .iter()
+                .all(|&s| s == NONE || (s as usize) < self.surfaces.len()),
+            || "a face refers to a missing surface".to_owned(),
         )?;
         ensure(
             self.verts().count() == self.vert_count()

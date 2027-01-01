@@ -24,7 +24,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
   crate:faces():where(function(f) return f.center.x > 0 and f.size < 0.1 end)
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
-  bridge or bevel. Selections stay valid, so steps can be chained:
+  bridge, bevel or cut. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - print shows tables and objects in a readable form.
@@ -255,7 +255,7 @@ Creates an object without a mesh that other objects move with. The objects keep 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `name` | text | required | unique name of the object |
-| `objects` | list of objects |  | objects to put into the group |
+| `objects` | object or list of objects |  | objects to put into the group |
 | `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
 | `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
 | `parent` | object or its name |  | object this one moves with |
@@ -1223,6 +1223,64 @@ local rock = sphere("rock", {r = 0.5, at = {1, 0, 0}})
 rock:verts({y = {-0.5, -0.3}}):scale({1, 0, 1})
 ```
 
+## boolean
+
+Combine closed objects. They return the faces that come from the others.
+
+### subtract
+
+```
+object:subtract(others, {keep=false}) -> selection
+```
+
+Cuts other objects out of this one, for holes, slots and recesses. The new faces have the tag cut and the tags that you gave the others, but no names such as top. Cutters should stick out where they shall cut through.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
+| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+
+```lua
+local crate = box("crate", {1, 0.6, 0.6})
+local drill = cylinder("drill", {r = 0.1, h = 1, rot = {90, 0, 0}})
+crate:subtract(drill):outline():bevel(0.01)
+```
+
+### union
+
+```
+object:union(others, {keep=false}) -> selection
+```
+
+Joins other objects with this one and removes everything inside. All faces keep their tags. Faces in one plane stay separate until you dissolve them.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
+| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+
+```lua
+local mug = cylinder("mug", {r = 0.04, h = 0.1})
+mug:union(torus("handle", {r = 0.025, tube = 0.006, at = {0.045, 0, 0}, rot = {90, 0, 0}}))
+```
+
+### intersect
+
+```
+object:intersect(others, {keep=false}) -> selection
+```
+
+Keeps only what this object has in common with all others. Faces of the others are tagged like those of subtract.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
+| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+
+```lua
+box("lens", {1, 1, 0.3}):intersect(sphere("ball", {r = 0.4}))
+```
+
 ## files
 
 Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
@@ -1238,7 +1296,7 @@ Writes objects to a file. Existing files are replaced, but only if the whole scr
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `path` | text | required | file name with extension |
-| `objects` | list of objects |  | objects to export with everything below them, all if missing |
+| `objects` | object or list of objects |  | objects to export with everything below them, all if missing |
 
 ```lua
 local crate = box("crate", 1)

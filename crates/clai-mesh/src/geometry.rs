@@ -130,6 +130,9 @@ impl Mesh {
         for p in &mut self.points {
             *p = transform.transform_point3(*p);
         }
+        for surface in &mut self.surfaces {
+            surface.frame = *transform * surface.frame;
+        }
         if let Some(normals) = self.attrs_mut(Domain::Corner).get_mut::<DVec3>(NORMAL) {
             let matrix = transform.matrix3.inverse().transpose();
             for n in normals {
