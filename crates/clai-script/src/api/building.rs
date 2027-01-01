@@ -419,8 +419,8 @@ stairs("flight", {h = 2.9, kind = "slab", turn = 90, railing = "both", at = {3, 
             NAME,
             Param::required(
                 "points",
-                Kind::Points,
-                "{x, y, z} on the ground or the steps, each gets a post",
+                Kind::Plan,
+                "{x, z}, or {x, y, z} on a slope or on steps, each gets a post",
             ),
         ],
         options: Options {

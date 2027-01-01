@@ -1,6 +1,7 @@
 -- Posts at the points and between them, a rail on top, and something that fills the fields
 local o = ...
 local points, h, r, closed = o.points, o.h, o.r, o.closed
+for i, p in points do points[i] = vec(p[1], p[2], p[3]) end
 if h <= 0 or r <= 0 or o.gap <= 0 or o.every <= 0 then
   error("'h', 'r', 'gap' and 'every' must be larger than zero", 0)
 end

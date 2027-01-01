@@ -1825,6 +1825,7 @@ fn floors_and_stairs_connect_levels() {
 
         local rail = railing("rail", {{0, 0, 0}, {3, 1, 0}, {3, 1, 3}}, {h = 1, every = 1.5, at = {0, 2, 0}})
         print(rail:bounds().min, rail:bounds().max, rail:position())
+        print(railing("flat", {{0, 0}, {3, 0}, {3, 3}}, {h = 1}):bounds().max)
         "#,
     );
     assert_eq!(
@@ -1839,6 +1840,7 @@ fn floors_and_stairs_connect_levels() {
             "{-0.5, 0, -2.8} {1.6, 3.70496, 0.3} {0, 0, 0}",
             "2.8125 {0.107138, 0.1875, 0.586633}",
             "{-0.02, 2, -0.0337882} {3.03168, 4.00262, 3.02} {0, 2, 0}",
+            "{3.03, 1, 3.02}",
         ]
     );
 }

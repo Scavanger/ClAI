@@ -2181,7 +2181,7 @@ Creates a railing or fence along a line, which may also go up, with the face tag
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `name` | text | required | unique name of the object |
-| `points` | list of {x, y, z} | required | {x, y, z} on the ground or the steps, each gets a post |
+| `points` | list of {x, z} | required | {x, z}, or {x, y, z} on a slope or on steps, each gets a post |
 | `h` | number | `0.9` | height |
 | `style` | "bars" or "rails" or "glass" or "pickets" | `"bars"` | what is between the posts, pickets make a garden fence |
 | `gap` | number | `0.12` | distance from one bar or picket to the next |
