@@ -349,6 +349,18 @@ impl<'a> Plan<'a> {
         if n == 3 && chosen.len() == 1 {
             return;
         }
+        if !is_open && self.is_hollow(ring, first) {
+            // The gap would lie on the wrong side of the vertex, which moves onto the arc instead
+            let arc = self.arcs[ring[first].index()].clone();
+            let middle = self.segments / 2;
+            let place = |i: usize| ring[(first + i) % n].index();
+            for i in 2..n - 2 {
+                self.corners[place(i)] = vec![arc[middle]];
+            }
+            self.corners[place(1)] = arc[..=middle].iter().rev().copied().collect();
+            self.corners[place(n - 2)] = arc[middle..].iter().rev().copied().collect();
+            return;
+        }
         // The vertex stays, and the gap between it and the arcs is closed
         if !is_open || first >= 2 {
             self.corners[ring[(first + n - 2) % n].index()].insert(0, right);
@@ -369,6 +381,22 @@ impl<'a> Plan<'a> {
                 verts: vec![v.0, pair[1], pair[0]],
             }));
         }
+    }
+
+    /// Whether the faces at the end of an edge surround its arc, as at an inner corner of a
+    /// recess. Otherwise they end in front of it.
+    fn is_hollow(&self, ring: &[HalfId], first: usize) -> bool {
+        let n = ring.len();
+        let opposite = (1..n - 1).map(|i| ring[(first + i) % n]);
+        let normals = opposite.filter_map(|h| self.mesh.face(h));
+        let normal: DVec3 = normals.map(|f| self.mesh.face_normal(f)).sum();
+        let arc = &self.arcs[ring[first].index()];
+        let triangles = arc.windows(2);
+        let gap: DVec3 = triangles
+            .map(|pair| self.offset(pair[1]).cross(self.offset(pair[0])))
+            .sum();
+        // Close to a right angle neither way is wrong
+        gap.dot(normal) < -0.1 * gap.length() * normal.length()
     }
 
     fn bevel_verts(&mut self, selection: &Selection) -> Result<(), EditError> {

@@ -256,6 +256,37 @@ fn corners_of_a_recess_are_smooth() {
     }
 }
 
+/// The inner corners of a cross-shaped recess have four edges each, and the bevel ends there.
+#[test]
+fn bevels_can_end_at_hollow_corners() {
+    for (depth, segments) in [-0.2, 0.2]
+        .into_iter()
+        .flat_map(|d| (1..=6).map(move |s| (d, s)))
+    {
+        let mut mesh = cube(3);
+        let cross = mesh.faces().filter(|&f| {
+            let center = mesh.face_center(f);
+            center.y > 0.49 && center.x.abs().min(center.z.abs()) < 0.1
+        });
+        let cross = Selection::of_faces(&mesh, cross);
+        mesh.inset(&cross, 0.05, 0.0, false).unwrap();
+        mesh.extrude(&cross, depth, Direction::Normals).unwrap();
+        let upright = mesh.edges().filter(|&e| {
+            let [a, b] = mesh.edge_verts(e).map(|v| mesh.point(v));
+            (a.y - b.y).abs() > 0.1 && a.y.max(b.y) > 0.49 && a.x.abs().max(a.z.abs()) < 0.49
+        });
+        let upright = Selection::of_edges(&mesh, upright);
+        assert_eq!(count(&mesh, &upright), 12);
+        apply(&mut mesh, &upright, bevel(0.06, segments));
+        assert!(mesh.is_closed());
+        // Seen from above the surface has no folds
+        let flat = mesh.faces().filter(|&f| mesh.face_normal(f).y.abs() > 0.9);
+        let (upper, lower): (Vec<_>, Vec<_>) = flat.partition(|&f| mesh.face_normal(f).y > 0.0);
+        assert_eq!(lower.len(), 9, "{depth} {segments}");
+        close(upper.iter().map(|&f| mesh.face_area(f)).sum(), 1.0);
+    }
+}
+
 #[test]
 fn vertices_can_be_bevelled() {
     let mut mesh = cube(1);
