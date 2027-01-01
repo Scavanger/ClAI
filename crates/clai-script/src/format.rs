@@ -223,7 +223,11 @@ pub fn summary(node: &Node) -> String {
         Some(_) => ", open",
         None => "",
     };
-    contents(node) + closed
+    let linked = match node.link() {
+        Some(_) => ", linked",
+        None => "",
+    };
+    contents(node) + closed + linked
 }
 
 fn change<'a>(change: &Change<'a>) -> Entry<'a> {

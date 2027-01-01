@@ -7,7 +7,7 @@ use clai_mesh::Mesh;
 
 pub const TOPIC: Topic = Topic {
     name: "cleanup",
-    doc: "Join vertices, separate parts, convert triangles and quads, and apply scale.",
+    doc: "Merge, split and convert elements, and apply scale.",
     is_special: true,
     funcs: FUNCS,
 };

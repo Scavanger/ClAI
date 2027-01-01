@@ -324,7 +324,7 @@ top:inset(0.02):extrude(-0.1)"#,
             };
             let fill = call.args.get("fill")?;
             let world = call.state.scene.world(object)?;
-            let mesh = call.state.scene.mesh_mut(object)?;
+            let mut mesh = call.state.scene.mesh_mut(object)?;
             let all = mesh.select_all(Element::Face);
             let cut = mesh.edit_in(&world, |mesh| {
                 mesh.plane_cut(&all, point, normal, keep, fill)
@@ -415,7 +415,7 @@ pub fn edit<R>(
 ) -> Result<(NodeId, R), Fail> {
     let selected = call.selected()?.clone();
     let world = call.state.scene.world(selected.object)?;
-    let mesh = call.state.scene.mesh_mut(selected.object)?;
+    let mut mesh = call.state.scene.mesh_mut(selected.object)?;
     if mesh.count(&selected.selection)? == 0 {
         return Err(Fail::new("the selection is empty"));
     }

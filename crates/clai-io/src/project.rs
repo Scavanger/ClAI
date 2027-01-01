@@ -10,7 +10,7 @@ use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, DVec4};
 use clai_mesh::{CurvedSurface, Domain, Mesh, Parts, SurfaceKind};
 use clai_scene::{NodeId, Scene, Transform};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
 use zip::write::SimpleFileOptions;
@@ -40,6 +40,9 @@ struct NodeData {
     scale: [f64; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mesh: Option<usize>,
+    /// The same number for all instances of an object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link: Option<usize>,
 }
 
 /// Describes the content of the file with the numbers.
@@ -107,6 +110,7 @@ pub fn save(scene: &Scene) -> Result<Vec<u8>, IoError> {
         .collect();
     let mut meshes: Vec<&Arc<Mesh>> = Vec::new();
     let mut mesh_index: HashMap<*const Mesh, usize> = HashMap::new();
+    let mut links: HashMap<u32, usize> = HashMap::new();
     let mut nodes = Vec::new();
     for (_, node) in scene.iter() {
         let transform = node.transform();
@@ -123,6 +127,10 @@ pub fn save(scene: &Scene) -> Result<Vec<u8>, IoError> {
             rotation: transform.rotation.to_array(),
             scale: transform.scale.to_array(),
             mesh,
+            link: node.link().map(|link| {
+                let next = links.len();
+                *links.entry(link).or_insert(next)
+            }),
         });
     }
 
@@ -296,6 +304,21 @@ pub fn open(bytes: &[u8]) -> Result<Scene, IoError> {
             scale: DVec3::from_array(node.scale),
         };
         scene.attach(id, parent, transform).map_err(IoError::new)?;
+    }
+    let mut links: BTreeMap<usize, (Option<usize>, Vec<NodeId>)> = BTreeMap::new();
+    for (node, &id) in data.nodes.iter().zip(&ids) {
+        if let Some(link) = node.link {
+            let (mesh, nodes) = links.entry(link).or_insert((node.mesh, Vec::new()));
+            if *mesh != node.mesh {
+                return Err(IoError::new(
+                    "the project is damaged: linked objects with different meshes",
+                ));
+            }
+            nodes.push(id);
+        }
+    }
+    for (_, nodes) in links.values() {
+        scene.link(nodes).map_err(IoError::new)?;
     }
     Ok(scene)
 }

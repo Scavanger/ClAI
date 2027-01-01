@@ -86,7 +86,7 @@ const FUNCS: &[Func] = &[
         run: |call| {
             let tag: String = call.args.get("tag")?;
             let selected = call.selected()?.clone();
-            let mesh = call.state.scene.mesh_mut(selected.object)?;
+            let mut mesh = call.state.scene.mesh_mut(selected.object)?;
             mesh.add_tag(&selected.selection, &tag)?;
             Ok(Ret::Selection(selected))
         },
@@ -94,16 +94,24 @@ const FUNCS: &[Func] = &[
     Func {
         on: On::Selection,
         name: "untag",
-        params: TAG,
+        params: &[Param::optional("tag", Kind::Text, "all tags if missing")],
         options: Options::NONE,
         returns: "selection",
         doc: "Removes a tag.",
         example: r#"box("crate", 1):faces("top"):untag("top")"#,
         run: |call| {
-            let tag: String = call.args.get("tag")?;
+            let tag: Option<String> = call.args.opt("tag")?;
             let selected = call.selected()?.clone();
-            let mesh = call.state.scene.mesh_mut(selected.object)?;
-            mesh.remove_tag(&selected.selection, &tag)?;
+            let mut mesh = call.state.scene.mesh_mut(selected.object)?;
+            let element = selected.selection.element();
+            let all = || {
+                let counts = mesh.tag_counts(element).into_iter();
+                counts.map(|(tag, _)| tag.to_owned()).collect()
+            };
+            let tags: Vec<String> = tag.map_or_else(all, |tag| vec![tag]);
+            for tag in tags {
+                mesh.remove_tag(&selected.selection, &tag)?;
+            }
             Ok(Ret::Selection(selected))
         },
     },
@@ -414,13 +422,23 @@ pub fn filtered(call: &Call, selected: Selected) -> Result<Ret, Fail> {
 
 /// The tag query of a call, if there is one.
 pub fn query(call: &Call, object: NodeId, element: Element) -> Result<Option<TagQuery>, Fail> {
-    let Some(text) = call.args.opt::<String>("query")? else {
-        return Ok(None);
-    };
+    match call.args.opt::<String>("query")? {
+        Some(text) => tag_query(call, object, element, &text).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A tag query for elements of an object, which must have all of its tags.
+pub fn tag_query(
+    call: &Call,
+    object: NodeId,
+    element: Element,
+    text: &str,
+) -> Result<TagQuery, Fail> {
     let query: TagQuery = text.parse()?;
     let mesh = call.state.scene.mesh(object)?;
     check_names(mesh, element, &query, call.state.scene.node(object)?.name())?;
-    Ok(Some(query))
+    Ok(query)
 }
 
 /// A misspelt tag would otherwise select nothing without a warning.

@@ -398,7 +398,7 @@ pub fn add_shape<E: std::error::Error>(
     add(call, Some(mesh))
 }
 
-fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
+pub fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
     let name: String = call.args.get("name")?;
     let transform = Transform {
         translation: call.args.get("at")?,
@@ -409,6 +409,12 @@ fn add(call: &mut Call, mesh: Option<Mesh>) -> Result<Ret, Fail> {
     let id = scene.add(&name, mesh.map(Arc::new))?;
     scene.attach(id, call.args.opt("parent")?, transform)?;
     Ok(Ret::Object(id))
+}
+
+/// Creates an object without a mesh at the origin.
+pub fn add_group(call: &mut Call) -> Result<NodeId, Fail> {
+    let name: String = call.args.get("name")?;
+    Ok(call.state.scene.add(&name, None)?)
 }
 
 /// From degrees around the fixed axes X, then Y, then Z.

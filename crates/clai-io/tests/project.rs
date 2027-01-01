@@ -36,6 +36,8 @@ fn sample() -> Scene {
     for child in [post, copy] {
         scene.attach(child, Some(group), transform).unwrap();
     }
+    // An instance of the second one only
+    scene.copy(&[copy], "instance", true).unwrap();
     scene
 }
 
@@ -61,6 +63,8 @@ fn a_project_keeps_everything() {
     }
     let meshes: Vec<_> = copy.iter().filter_map(|(_, node)| node.mesh()).collect();
     assert!(Arc::ptr_eq(meshes[0], meshes[1]));
+    let links: Vec<_> = copy.iter().map(|(_, node)| node.link().is_some()).collect();
+    assert_eq!(links, [false, true, false, true]);
     // The same scene always gives the same file
     assert_eq!(save(&copy).unwrap(), bytes);
     assert!(open(&save(&Scene::new()).unwrap()).unwrap().is_empty());
@@ -110,6 +114,7 @@ fn wrong_files_are_explained() {
         ("\"faces\":[[0,12]]", "\"faces\":[[0,99]]"),
         ("\"faces\":[[0,12]]", "\"faces\":[[3,2],[0,2]]"),
         ("\"frame\":[0.1,", "\"frame\":[0.0,"),
+        ("\"mesh\":0,\"link\":0", "\"link\":0"),
         ("\"nodes\"", "\"other\""),
     ] {
         assert!(open(&replaced(old, new)).is_err(), "{old} {new}");

@@ -113,6 +113,16 @@ soap:subdivide(3)
 
 - **Shading:** edges look smooth up to an angle of 30°. Small round parts with 6 to 10 segments need `:shade(50)`, and `:shade(0)` gives a faceted look.
 
+Let ClAI put things into their place instead of calculating positions, see `docs` with `place`:
+
+```lua
+local cabinet = box("sideboard", {1.2, 0.8, 0.4, anchor = "bottom"})
+-- From above until it touches, and with its back against a side
+cylinder("vase", {r = 0.05, h = 0.25}):place_on(cabinet, {at = {0.4, 0, 0}})
+box("sign", {0.3, 0.1, 0.01}):place_on(cabinet:faces("front"), {side = "back"})
+box("plinth", {1.1, 0.05, 0.35}):align(cabinet, {x = "center", y = "before", z = "min"})
+```
+
 Do not build common details by hand: bolts, gears, threads, handles, cables, vents and panel lines are ready-made, see `docs` with `parts`:
 
 ```lua
@@ -124,8 +134,29 @@ handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0
 bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})
 ```
 
+Buildings have functions of their own, see `docs` with `building`. Walls follow a plan of `{x, z}` points, and windows and doors cut their opening themselves:
+
+```lua
+local plan = {{-3, -2}, {3, -2}, {3, 2}, {-3, 2}}
+floor("ground", plan)
+local house = wall("house", plan, {closed = true})
+door("entry", {1, 2.1}, {wall = house, at = {-1, 0, 2}, trim = 0.08})
+window("window1", {1.2, 1.3}, {wall = house, at = {1.5, 0.9, 2}, panes = {2, 2}})
+roof("roof", {6.24, 4.24}, {at = {0, 2.7, 0}, courses = 0.3})
+```
+
+For outdoor scenes see `docs` with `landscape`. Make the ground level first, then build, and spread plants and stones last:
+
+```lua
+local land = terrain("land", 30, {h = 3})
+land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 0})
+local hut = box("hut", {6, 3, 4, anchor = "bottom"})
+local path = land:level({{0, 3}, {2, 8}, {0, 15}}, {w = 1.5})
+scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut, path}, linked = true})
+```
+
 - **Details on round bodies:** build them flat, place them in front of the body and use `detail:wrap(body)` from the topic `deform`. Then `union` or `subtract` joins or cuts them as usual.
-- **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected.
+- **Copies:** `array`, `array_around` and `array_along` return a list of objects, which `subtract` takes as cutters. With `join = true` they make one mesh, and pieces that touch are connected. With `linked = true` they make instances: an edit of one changes all of them.
 - **Order:** large forms first, then booleans, cuts and insets, bevels at the end. A bevel replaces edges, and every later step has more faces to deal with.
 - **Bevel almost everything.** Real objects have no perfectly sharp edges, and without bevels they catch no light. Use about 1 to 2 % of the size of the part. One segment is enough for small props, 4 look round.
 - **All edges of a corner in one call,** for example `edges({sharp = 30}):bevel(0.01)`. Bevelling them one after the other makes untidy corners.
@@ -137,7 +168,7 @@ bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0,
 ## Checking
 
 - Look at least once from the front, the side and an angle. The default of `view` shows this in one image.
-- The straight views show best whether parts touch. Floating parts are the most common mistake: let parts overlap by a few millimetres.
+- The straight views show best whether parts touch. Floating parts are the most common mistake: use `place_on`, or let parts overlap by a few millimetres.
 - Two faces in the same place flicker in other programs. Move one of them by a few millimetres.
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.

@@ -239,20 +239,18 @@ fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
                 // If it fails half-way, nothing remains of it
                 let before = state.borrow().scene.clone();
                 let generated = generate(lua, source, this, args);
-                generated
-                    .map(|value| MultiValue::from_iter([value]))
-                    .map_err(|error| {
-                        state.borrow_mut().scene = before;
-                        let Some(message) = message(&error) else {
-                            return error;
-                        };
-                        // The line in the script of the program would only confuse
-                        let inner = message.strip_prefix(GENERATOR);
-                        let inner = inner.and_then(|rest| rest.split_once(": "));
-                        let message = inner.map_or(message, |(_, text)| text);
-                        let at = position(lua, 1);
-                        Error::runtime(format!("{at}{}: {message}", func.name))
-                    })
+                generated.map_err(|error| {
+                    state.borrow_mut().scene = before;
+                    let Some(message) = message(&error) else {
+                        return error;
+                    };
+                    // The line in the script of the program would only confuse
+                    let inner = message.strip_prefix(GENERATOR);
+                    let inner = inner.and_then(|rest| rest.split_once(": "));
+                    let message = inner.map_or(message, |(_, text)| text);
+                    let at = position(lua, 1);
+                    Error::runtime(format!("{at}{}: {message}", func.name))
+                })
             }
             Ok(value) => to_luau(lua, value).map(|value| MultiValue::from_iter([value])),
             Err(Fail(message)) => {
@@ -264,8 +262,8 @@ fn wrap(lua: &Lua, func: &'static Func) -> mlua::Result<Function> {
 }
 
 /// Runs a script of the program with checked arguments. It creates objects without a place, which
-/// they get afterwards.
-fn generate(lua: &Lua, source: &str, this: This, args: Args) -> mlua::Result<Value> {
+/// they get afterwards, unless it sets `o.placed`.
+fn generate(lua: &Lua, source: &str, this: This, args: Args) -> mlua::Result<MultiValue> {
     let fail = |Fail(message)| Error::runtime(message);
     let options = lua.create_table()?;
     for (name, arg) in args.0.iter().cloned() {
@@ -282,7 +280,7 @@ fn generate(lua: &Lua, source: &str, this: This, args: Args) -> mlua::Result<Val
             vec![Ret::Selection(selected), object]
         }
     };
-    let mut values = vec![Value::Table(options)];
+    let mut values = vec![Value::Table(options.clone())];
     for value in this {
         values.push(to_luau(lua, value)?);
     }
@@ -292,8 +290,9 @@ fn generate(lua: &Lua, source: &str, this: This, args: Args) -> mlua::Result<Val
     let compiler = Compiler::new().set_optimization_level(0);
     let script = lua.load(source).set_name(format!("={GENERATOR}"));
     let script = script.set_compiler(compiler).set_environment(builtins);
-    let result: Value = script.call(MultiValue::from_iter(values))?;
-    if let Some(ObjectHandle(id)) = args::handle(&result)
+    let result: MultiValue = script.call(MultiValue::from_iter(values))?;
+    if let Some(ObjectHandle(id)) = result.front().and_then(args::handle)
+        && !options.raw_get::<bool>("placed")?
         && let Some(at) = args.opt("at").map_err(fail)?
     {
         let state = shared(lua)?;
@@ -469,6 +468,7 @@ fn to_luau(lua: &Lua, value: Ret) -> mlua::Result<Value> {
         Ret::Selection(selected) => {
             Value::UserData(lua.create_userdata(SelectionHandle(selected))?)
         }
+        Ret::Function(function) => Value::Function(function),
         Ret::List(values) => {
             let table = lua.create_table()?;
             for value in values {

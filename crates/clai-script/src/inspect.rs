@@ -195,21 +195,33 @@ pub fn object(scene: &Scene, id: NodeId) -> Result<String, String> {
     if !place.is_empty() {
         lines.push(place.join(", "));
     }
+    let others = scene.instances(id).map_err(|error| error.to_string())?;
+    if !others.is_empty() {
+        lines.push("edits also change:".to_owned());
+        let others = entries(scene, &others, |_| String::new());
+        lines.extend(list(&others, MAX_LINES));
+    }
     let children = scene.children(Some(id));
-    let children: Vec<Entry> = children
-        .iter()
-        .filter_map(|&child| scene.node(child).ok())
-        .map(|child| Entry {
-            prefix: "  ",
-            name: child.name(),
-            text: summary(child),
-        })
-        .collect();
+    let children = entries(scene, &children, summary);
     if !children.is_empty() {
         lines.push("children:".to_owned());
         lines.extend(list(&children, MAX_LINES));
     }
     Ok(lines.join("\n"))
+}
+
+fn entries<'a>(
+    scene: &'a Scene,
+    nodes: &[NodeId],
+    text: impl Fn(&Node) -> String,
+) -> Vec<Entry<'a>> {
+    let nodes = nodes.iter().filter_map(|&id| scene.node(id).ok());
+    let entry = |node: &'a Node| Entry {
+        prefix: "  ",
+        name: node.name(),
+        text: text(node),
+    };
+    nodes.map(entry).collect()
 }
 
 fn mesh_lines(mesh: &Mesh, world: &DAffine3) -> Vec<String> {

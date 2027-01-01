@@ -57,6 +57,7 @@ Operations live in `src/edit/` and follow common rules:
 - Smooth subdivision (`subdivide.rs`) follows Catmull and Clark. An edge with a crease stays sharp for some steps and then becomes round, as in OpenSubdiv, and the crease is stored as an edge layer. A face whose middle does not see all of its corners is divided into quads first.
 - Support edges (`support.rs`) are not bevels. They divide the faces next to an edge without moving anything, so that they also work at corners that point inwards.
 - `wrap.rs` lays a flat mesh onto another one. Each vertex goes straight ahead on the surface from triangle to triangle, first along the longer side of the flat mesh and then across, so that lengths stay the same. The ways follow the smooth normals, because on the bare triangles two ways would part behind a vertex that lies between them. Before that, the flat mesh is cut where the surface bends by more than 10 degrees.
+- `Ground` (`ground.rs`) has the triangles of any number of meshes as seen from above, sorted into a flat grid. It answers how high the surface is at a place and how far something has to fall until it touches it, which also finds the place where two edges cross. `Mesh::level` (`level.rs`) makes the ground flat below an area or along a road.
 - Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel. All connected faces in the same plane count as one for this.
 - Whether an edge looks hard depends on the angle between its faces. Faces carry the limit and edges a fixed look, if a script has set them, so that both survive every operation and the project file. `Mesh::looks_hard` is the one place that decides, for exported normals and for the lines in images. `Mesh::is_sharp` only measures the angle.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
@@ -66,6 +67,7 @@ Operations live in `src/edit/` and follow common rules:
 `clai-scene` holds named nodes with a transform, an optional parent and an optional mesh.
 
 - Cloning a scene is cheap because meshes are shared until one of the clones edits them. Transactions, undo and copies of objects all rely on this.
+- Instances share their mesh for good. They have the same number in `Node::link`, and `Scene::mesh_mut` returns a guard that gives the edited mesh to all of them. Ordinary copies also share the mesh, but only until one of them is edited.
 - Node ids are never reused, so a script that keeps an object it has deleted gets an error instead of another object.
 - A node cannot be skewed, because translation, rotation and scale cannot express that. Operations that would need it return an error.
 - `History` keeps earlier scenes for undo and named checkpoints. It forgets the oldest steps after 100 steps or when their meshes need more than 1 GB. `new`, `open` and `restore` are steps too, so none of them can lose work.
@@ -78,7 +80,8 @@ Operations live in `src/edit/` and follow common rules:
 - `docs` without a query returns the reference: the basics and one line for each main function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
 - Agents carry the reference through the whole conversation, and a test limits it to 4,000 tokens. Functions that only some models need therefore belong to a topic with `is_special`. The reference has one line for such a topic, which names its functions, and `docs` with the name of the topic explains them. Names alone must be enough to find a function, and errors about a wrong call of a special function end with its signature, because agents may call it without having read more.
 - Functions return a `Ret` value and never touch Luau themselves.
-- Ready-made parts such as bolts and gears are Luau scripts in `src/generators/` that use the same functions as agents do. Their entries in `src/api/parts.rs` have parameters and documentation like all others, so the script gets a table of checked arguments. It builds the part at the origin, and the host puts the result in its place. A part that fails leaves nothing behind, and the error names the line of the agent's script. `docs` with `gear.luau` shows the source.
+- Ready-made parts such as bolts and gears are Luau scripts in `src/generators/` that use the same functions as agents do. Their entries in `src/api/parts.rs` have parameters and documentation like all others, so the script gets a table of checked arguments. It builds the part at the origin, and the host puts the result in its place, unless the script did that itself and set `o.placed`, as windows in a wall do. Parts of buildings work in the same way, their entries are in `src/api/building.rs`, as do terrain and rocks in `src/api/landscape.rs`. A part that fails leaves nothing behind, and the error names the line of the agent's script. `docs` with `gear.luau` shows the source.
+- Everything random takes a seed and gives the same result on every computer, apart from rounding: Rust code uses `random.rs`, and generators use `math.noise` or count on from the seed themselves, never `math.random`.
 - Error messages start with script name and line, say what was expected and suggest the probable name. They are the main help for agents, so tests compare them word by word.
 - The time limit also covers `pcall` loops: once it is reached, every further step of the script fails.
 
@@ -130,7 +133,7 @@ Operations live in `src/edit/` and follow common rules:
 
 - Exports are collected while the script runs and written after it has succeeded.
 - Importers fill a `Surface` with polygons and corner data, which builds the mesh, reports repairs and drops normals that ClAI would calculate anyway.
-- OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and shared meshes. Its importer joins points at the same place, because glTF stores a point once per normal.
+- OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and stores a mesh that several objects share only once. Which of them are instances is known only to project files. Its importer joins points at the same place, because glTF stores a point once per normal.
 - Files can contain anything. Importers check every index, and a property test feeds them damaged files.
 
 A project (`.clai`) keeps a scene without loss. It is a ZIP archive:

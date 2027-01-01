@@ -153,7 +153,7 @@ pub(crate) fn closest_on_line(p: DVec3, a: DVec3, b: DVec3) -> DVec3 {
     a + line * ((p - a).dot(line) / length_squared).clamp(0.0, 1.0)
 }
 
-fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> DVec3 {
+pub(crate) fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> DVec3 {
     let normal = (b - a).cross(c - a);
     if normal.length_squared() > 0.0 {
         let above = p - normal * ((p - a).dot(normal) / normal.length_squared());

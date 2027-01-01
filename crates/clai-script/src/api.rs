@@ -1,14 +1,17 @@
 //! The script functions, grouped by topic.
 
 pub mod boolean;
+pub mod building;
 pub mod cleanup;
 pub mod curves;
 pub mod deform;
 pub mod edit;
 pub mod files;
+pub mod landscape;
 pub mod modify;
 pub mod object;
 pub mod parts;
+pub mod place;
 pub mod scene;
 pub mod selection;
 pub mod shapes;

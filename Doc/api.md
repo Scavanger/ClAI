@@ -675,14 +675,14 @@ box("crate", 1):faces("front"):tag("panel")
 ### untag
 
 ```
-selection:untag(tag) -> selection
+selection:untag([tag]) -> selection
 ```
 
 Removes a tag.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
-| `tag` | text | required | letters, digits, _ - and . |
+| `tag` | text |  | all tags if missing |
 
 ```lua
 box("crate", 1):faces("top"):untag("top")
@@ -1289,6 +1289,170 @@ export("crate.obj")
 print(import("crate.obj"):tags().faces.side)
 ```
 
+## place
+
+Put objects onto, beside or against each other. Objects take everything below them along.
+
+### place_on
+
+```
+object:place_on(target, {[at], [side], spin=0, offset=0, sink=false}) -> object
+```
+
+Puts the object onto another one or against faces. On an object, it comes from above and stops where both touch, and it stays as it is turned. On faces, it turns so that its underside or the given side touches them. Its front looks down then if it stands on a wall.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `target` | object, its name or a selection | required | what it shall stand on or lie against |
+| `at` | {x, y, z} |  | place in scene coordinates, without it the object keeps its place above another object, or goes to the centre of faces |
+| `side` | "bottom" or "top" or "back" or "front" or "left" or "right" or "origin" |  | side of the object that touches the surface, for example back for a picture on a wall or top for a lamp below a ceiling. With origin, the surface goes through its position, for bolts with a shaft |
+| `spin` | number | `0` | degrees around the direction away from the surface |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+| `sink` | true or false | `false` | go down until no point of the underside hangs in the air, for uneven ground |
+
+```lua
+local desk = box("desk", {1.4, 0.75, 0.7, anchor = "bottom"})
+local lamp = cylinder("lamp", {r = 0.08, h = 0.3}):place_on(desk, {at = {0.5, 0, -0.2}})
+bolt("knob", {r = 0.01, head = "round"}):place_on(desk:faces("front"))
+local wall = box("wall", {3, 2.5, 0.1, at = {0, 1.25, -0.5}})
+box("picture", {0.6, 0.4, 0.03}):place_on(wall:faces("front"), {at = {0, 1.6, 0}, side = "back"})
+```
+
+### attach
+
+```
+object:attach(own, to, {spin=0, offset=0, follow=true}) -> object
+```
+
+Moves and turns the object until its own faces lie against other ones, centre on centre, and makes it move with the other object from then on.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `own` | selection or tag query | required | faces of this object that shall touch |
+| `to` | object, its name or a selection | required | faces of the other object |
+| `spin` | number | `0` | degrees around the direction away from the surface |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+| `follow` | true or false | `true` | whether the other object becomes the parent |
+
+```lua
+local trunk = pipe("trunk", {{0, 0, 0}, {0, 1, 0}, {0.5, 1.5, 0}}, {r = 0.1})
+pipe("branch", {{0, 0, 0}, {0, 0.6, 0}, {0.3, 0.9, 0}}, {r = 0.1}):attach("start", trunk:faces("end"))
+```
+
+### align
+
+```
+object:align(to, {[x], [y], [z], gap=0}) -> object
+```
+
+Moves the object so that its bounding box lines up with that of another object or selection. Axes that are not given stay as they are.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `to` | object, its name or a selection | required | what it is compared with |
+| `x` | "min" or "center" or "max" or "before" or "after" |  | min, center and max bring the same sides or the middles in line, before and after put it next to the other one on the side of smaller or larger values |
+| `y` | "min" or "center" or "max" or "before" or "after" |  | the same for the height, after is on top |
+| `z` | "min" or "center" or "max" or "before" or "after" |  | the same for the depth, after is in front |
+| `gap` | number | `0` | distance for before and after |
+
+```lua
+local cabinet = box("cabinet", {0.8, 0.9, 0.5, at = {2, 0.45, 0}})
+box("shelf", {0.4, 0.02, 0.3}):align(cabinet, {x = "after", y = "max", z = "min"})
+box("lid", {0.8, 0.03, 0.5}):align(cabinet, {x = "center", y = "after", z = "center", gap = 0.002})
+```
+
+### snap
+
+```
+object:snap(step, {turn=0}) -> object
+```
+
+Moves the position of the object to the next point of a grid, relative to the parent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `step` | {x, y, z} or number | required | distance of the grid lines on each axis, 0 leaves an axis as it is |
+| `turn` | number | `0` | also turn it to the next multiple of these degrees |
+
+```lua
+local part = box("part", 1):move({1.9, 0, 0.3}):rotate({0, 85, 0}):snap(0.5, {turn = 90})
+print(part:position(), part:rotation())
+```
+
+### closest
+
+```
+selection:closest(point) -> {face, point, normal, distance}
+```
+
+Finds the place on the selected faces that is closest to a point. The face is a selection.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `point` | {x, y, z} | required | any point in scene coordinates |
+
+```lua
+local ball = sphere("ball", {r = 1})
+local hit = ball:faces():closest({3, 2, 0})
+print(hit.point, hit.normal)
+```
+
+### distribute
+
+```
+distribute(objects, axis, {[gap], [from], [to]}) -> number
+```
+
+Puts objects of any size in a row with equal gaps, and returns the gap.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects | required | objects in their order |
+| `axis` | "x" or "y" or "z" | required | axis of the scene |
+| `gap` | number |  | distance between two of them, without it they fill the space |
+| `from` | number |  | where the first one starts, its place now if missing |
+| `to` | number |  | where the last one ends, its place now if missing |
+
+```lua
+local books = {}
+for i, w in {0.03, 0.05, 0.02, 0.04} do books[i] = box("book" .. i, {w, 0.24, 0.17}) end
+distribute(books, "x", {gap = 0.001})
+print(distribute({box("a", 1), box("b", 2), box("c", 1)}, "z", {from = -4, to = 4}))
+```
+
+### layout
+
+```
+layout(name, rows, modules, {cell, keep=false, linked=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Builds something from modules on a grid, for example rooms from parts of walls, and returns a group with the copies. Its middle is at the position. The position of a module comes to the middle of its cell, only its height is kept, so put a part that belongs at the edge of its cell into a group.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `rows` | list of texts | required | a plan as seen from above, the first row is at the back. Each letter is a cell, spaces and dots are empty |
+| `modules` | table of objects by letter | required | the object for each letter, or {object, degrees} to turn it around Y |
+| `cell` | {x, z} or number | required | size of a cell |
+| `keep` | true or false | `false` | whether the originals stay where they are, otherwise they become the first copies |
+| `linked` | true or false | `false` | make instances, as object:instance does |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local wall = box("wall", {2, 2.5, 0.2, anchor = "bottom"})
+local door = wall:duplicate("door")
+door:subtract(box("hole", {0.9, 2, 1, anchor = "bottom"}))
+local post = box("post", {0.2, 2.5, 0.2, anchor = "bottom"})
+local corner = group("corner", {post, box("a", {1, 2.5, 0.2, at = {0.5, 1.25, 0}}), box("b", {0.2, 2.5, 1, at = {0, 1.25, 0.5}})})
+layout("room", {
+  "r--7",
+  "|  |",
+  "L-DJ",
+}, {["-"] = wall, ["|"] = {wall, 90}, D = door, r = corner, L = {corner, 90}, J = {corner, 180}, ["7"] = {corner, 270}}, {cell = 2})
+```
+
 ## curves
 
 Flat plates with holes, pipes, turned parts and smooth bodies, made from outlines. An outline is a list of {x, y} points, made by hand in a loop or by circle, rect and fillet, with x to the right and y up as seen from the front. Points along a path are relative to the position of the object.
@@ -1785,9 +1949,489 @@ hull:cut({0.3, 0, 0}, {1, 0, 0}):groove(0.01, 0.008)
 hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
 ```
 
+## building
+
+Houses and other buildings. A plan is a list of {x, z} points as seen from above, relative to the position of the object. Windows and doors cut their opening into a wall themselves. The source can be read like that of the parts.
+
+### wall
+
+```
+wall(name, points, {h=2.7, depth=0.24, closed=false, line="center", at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a wall along a line with clean corners and the face tags outside, inside, top, bottom and end. An open wall has its outside on the right as seen along the line, which is the front if it goes to +X.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, z} | required | plan of the line |
+| `h` | number | `2.7` | height |
+| `depth` | number | `0.24` | thickness |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `line` | "center" or "outside" or "inside" | `"center"` | which part of the wall the points describe |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local house = wall("house", {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {closed = true})
+wall("partition", {{1, -2.88}, {1, 0.5}, {3.88, 0.5}}, {depth = 0.1})
+door("entry", {1, 2.1}, {wall = house, at = {0, 0, 3}})
+window("window1", {1.2, 1.3}, {wall = house, at = {2.5, 0.9, 3}, panes = {2, 2}})
+```
+
+### opening
+
+```
+object:opening(size, {at, form="flat", [rise]}) -> selection, {at, rot, depth}
+```
+
+Cuts a hole through a wall or another closed object, wherever its closest upright side is. Returns the faces inside of it, tagged reveal, and the place for something that is put there: the bottom middle on the outside, the rotation and the thickness of the wall.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `size` | {x, y} or number | required | width and height |
+| `at` | {x, y, z} | required | bottom middle in scene coordinates, which only has to be near the wall |
+| `form` | "flat" or "arch" or "pointed" or "circle" | `"flat"` | flat or arched at the top, or round all over |
+| `rise` | number |  | height of the arch alone, half a circle if missing, less for a flatter one |
+
+```lua
+local w = wall("w", {{0, 0}, {5, 0}, {5, -4}})
+w:opening({1.4, 2.2}, {at = {1.5, 0, 0}, form = "arch"})
+local faces, place = w:opening(0.8, {at = {5, 1.4, -2}, form = "circle"})
+box("shelf", {0.8, 0.03, 0.4, at = place.at, rot = place.rot})
+```
+
+### archway
+
+```
+archway(size, {form="arch", [rise], grow=0, steps=8}) -> outline
+```
+
+Returns the outline of an opening with an arch that stands on {0, 0}, for shape and sweep.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `size` | {x, y} or number | required | width and height |
+| `form` | "flat" or "arch" or "pointed" or "circle" | `"arch"` | flat or arched at the top, or round all over |
+| `rise` | number |  | height of the arch alone, half a circle if missing, less for a flatter one |
+| `grow` | number | `0` | makes it larger by this distance on all sides, for frames around it |
+| `steps` | whole number | `8` | number of segments of a quarter circle |
+
+```lua
+local hole = archway({1, 2}, {form = "pointed"})
+shape("frame", archway({1, 2}, {form = "pointed", grow = 0.1}), {depth = 0.1, holes = hole})
+```
+
+### window
+
+```
+window(name, size, {[wall], at={0, 0, 0}, rot={0, 0, 0}, [parent], form="flat", [rise], panes=1, frame=0.06, bar=0.03, depth=0.07, [inset], sill=0.05, trim=0, glass=true}) -> object
+```
+
+Creates a window with the face tags frame, glass, sill and trim. With a wall, it cuts the opening and finds its place in it.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y} or number | required | width and height |
+| `wall` | object or its name |  | wall or other closed object that gets the opening and becomes the parent. Then at is the place in the scene, which only has to be near the wall, and rot is not used |
+| `at` | {x, y, z} | `{0, 0, 0}` | bottom middle on the outside of the wall, relative to the parent if there is no wall |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z, the outside is at the front (+Z) |
+| `parent` | object or its name |  | object this one moves with |
+| `form` | "flat" or "arch" or "pointed" or "circle" | `"flat"` | flat or arched at the top, or round all over |
+| `rise` | number |  | height of the arch alone, half a circle if missing, less for a flatter one |
+| `panes` | whole number or {x, z} | `1` | number of panes side by side and one above the other |
+| `frame` | number | `0.06` | width of the frame |
+| `bar` | number | `0.03` | width of the bars between the panes |
+| `depth` | number | `0.07` | depth of the frame |
+| `inset` | number |  | distance of the frame from the outside of the wall, in the middle of the wall if missing |
+| `sill` | number | `0.05` | how far the board below it sticks out of the wall, 0 for none |
+| `trim` | number | `0` | width of a casing on the wall around it, 0 for none |
+| `glass` | true or false | `true` | whether it has glass |
+
+```lua
+local w = wall("w", {{-3, 0}, {3, 0}})
+window("window1", {1, 1.3}, {wall = w, at = {-1.5, 0.9, 0}, panes = {2, 3}, trim = 0.08})
+window("window2", {1.2, 1.8}, {wall = w, at = {0.5, 0.6, 0}, form = "arch", panes = {2, 4}})
+window("window3", 0.6, {wall = w, at = {2.2, 1.5, 0}, form = "circle"})
+```
+
+### door
+
+```
+door(name, size, {[wall], at={0, 0, 0}, rot={0, 0, 0}, [parent], form="flat", [rise], style="panels", panels=2, leaves=1, hinge="left", open=0, handle="lever", frame=0.05, depth=0.1, leaf=0.04, [inset], trim=0}) -> object
+```
+
+Creates a door frame with one or two leaves below it, which are objects with their position at the hinge, for example entry_leaf of entry. Turn them around Y to open the door later. The face tags are frame, trim, leaf, panel, glass, ledge and handle.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y} or number | required | width and height |
+| `wall` | object or its name |  | wall or other closed object that gets the opening and becomes the parent. Then at is the place in the scene, which only has to be near the wall, and rot is not used |
+| `at` | {x, y, z} | `{0, 0, 0}` | bottom middle on the outside of the wall, relative to the parent if there is no wall |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z, the outside is at the front (+Z) |
+| `parent` | object or its name |  | object this one moves with |
+| `form` | "flat" or "arch" or "pointed" | `"flat"` | how it ends at the top |
+| `rise` | number |  | height of the arch alone, half a circle if missing, less for a flatter one |
+| `style` | "panels" or "plain" or "glass" or "planks" | `"panels"` | what the leaf looks like |
+| `panels` | whole number or {x, z} | `2` | number of panels or panes side by side and one above the other |
+| `leaves` | whole number | `1` | 1 or 2 |
+| `hinge` | "left" or "right" | `"left"` | side of the hinge as seen from outside, for a single leaf |
+| `open` | number | `0` | how far it is open in degrees, negative to the outside |
+| `handle` | "lever" or "knob" or "none" | `"lever"` | handles on both sides |
+| `frame` | number | `0.05` | width of the frame |
+| `depth` | number | `0.1` | depth of the frame |
+| `leaf` | number | `0.04` | thickness of the leaf |
+| `inset` | number |  | distance of the frame from the outside of the wall, flush with the inside if missing |
+| `trim` | number | `0` | width of a casing on the wall around it, 0 for none |
+
+```lua
+local w = wall("w", {{-3, 0}, {3, 0}})
+door("entry", {1, 2.1}, {wall = w, at = {-1.5, 0, 0}, trim = 0.08, open = 30})
+door("gate", {1.8, 2.3}, {wall = w, at = {1, 0, 0}, form = "arch", style = "planks", leaves = 2})
+```
+
+### floor
+
+```
+floor(name, points, {h=0.2, [holes], at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a floor, ceiling or platform whose top is at the height of its position, with the face tags top, bottom, side and hole.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, z} | required | plan of the line |
+| `h` | number | `0.2` | thickness |
+| `holes` | list of lists of {x, z} |  | one or several plans of holes, for stairs and shafts |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+floor("ground", plan)
+floor("upper", plan, {at = {0, 2.9, 0}, holes = {{1, -2}, {3.5, -2}, {3.5, -1}, {1, -1}}})
+```
+
+### stairs
+
+```
+stairs(name, {h, w=1, kind="solid", turn=0, going=0.28, [steps], railing="none", style="bars", at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates stairs that start at the position and lead to the back (-Z), with the face tags tread, riser, side, bottom, landing and stringer, and those of a railing.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `h` | number | required | height of the floor they lead to |
+| `w` | number | `1` | width |
+| `kind` | "solid" or "slab" or "open" | `"solid"` | filled down to the ground, with a sloped underside, or boards with air between them |
+| `turn` | number | `0` | 90 or 180 for a landing in the middle and a turn to the left, negative to the right |
+| `going` | number | `0.28` | depth of a step |
+| `steps` | whole number |  | how often one steps up, about every 0.175 if missing. The last step is the floor they lead to |
+| `railing` | "none" or "left" or "right" or "both" | `"none"` | sides with a railing, as seen on the way up |
+| `style` | "bars" or "rails" or "glass" or "pickets" | `"bars"` | style of the railing |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+stairs("steps", {h = 0.5, w = 2})
+stairs("flight", {h = 2.9, kind = "slab", turn = 90, railing = "both", at = {3, 0, 0}})
+```
+
+### spiral_stairs
+
+```
+spiral_stairs(name, {h, r=0.9, pole=0.08, turn=360, [steps], railing=true, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a spiral staircase around the Y axis, with the face tags pole, tread, side, bar and rail.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `h` | number | required | height of the floor they lead to |
+| `r` | number | `0.9` | outer radius |
+| `pole` | number | `0.08` | radius of the pole |
+| `turn` | number | `360` | degrees from the bottom to the top, from the front (+Z) towards +X |
+| `steps` | whole number |  | how often one steps up, about every 0.19 if missing |
+| `railing` | true or false | `true` | whether it has a railing |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+spiral_stairs("spiral", {h = 2.9, turn = 300})
+```
+
+### railing
+
+```
+railing(name, points, {h=0.9, style="bars", gap=0.12, every=1.5, r=0.02, closed=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a railing or fence along a line, which may also go up, with the face tags post, rail, bar, glass and picket.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, z} | required | {x, z}, or {x, y, z} on a slope or on steps, each gets a post |
+| `h` | number | `0.9` | height |
+| `style` | "bars" or "rails" or "glass" or "pickets" | `"bars"` | what is between the posts, pickets make a garden fence |
+| `gap` | number | `0.12` | distance from one bar or picket to the next |
+| `every` | number | `1.5` | largest distance between two posts |
+| `r` | number | `0.02` | half the thickness of the posts |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+railing("balcony", {{0, 3, 0}, {0, 3, 1.2}, {3, 3, 1.2}, {3, 3, 0}}, {style = "glass"})
+railing("fence", {{-5, 0, 3}, {5, 0, 3}}, {style = "pickets", h = 1, every = 2, r = 0.04})
+```
+
+### roof
+
+```
+roof(name, size, {kind="gable", pitch=35, [ridge], h=0.2, [overhang], verge=0.2, gable=0.24, courses=0, steep=65, [share], at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a roof whose position is in the middle at the height of the upper edge of the walls. Its face tags are roof, soffit, eave and verge. The walls in the gables are objects below it, for example roof_gable1 of roof at the front or right end, and can get windows.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y} or number | required | width (X) and depth (Z) of the house, measured on the outside of its walls |
+| `kind` | "gable" or "hip" or "shed" or "gambrel" or "mansard" | `"gable"` | two slopes, four slopes, one slope that is low at the front, or two or four slopes that are steep in their lower part |
+| `pitch` | number | `35` | slope in degrees |
+| `ridge` | "x" or "z" |  | direction of the ridge, along the longer side if missing |
+| `h` | number | `0.2` | thickness |
+| `overhang` | number |  | how far it reaches beyond the walls at the eaves, 0.4 if missing, or 0.15 for steep ones |
+| `verge` | number | `0.2` | the same at the gables |
+| `gable` | number | `0.24` | thickness of the walls that close the gables, 0 for none |
+| `courses` | number | `0` | height of a row of tiles or shingles, which overlap, 0 for a smooth roof |
+| `steep` | number | `65` | slope of the lower part of gambrel and mansard roofs |
+| `share` | number |  | how much of the way to the ridge the lower part covers, from 0 to 1 |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+wall("walls", plan, {closed = true, line = "outside"})
+roof("roof", {8, 6}, {at = {0, 2.7, 0}, courses = 0.3})
+window("attic", 0.8, {wall = "roof_gable1", at = {4, 3.2, 0}, form = "circle"})
+```
+
+### arch
+
+```
+arch(name, size, {depth=0.4, ring=0.3, form="arch", [rise], stones=0, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates an arch around an opening of this size that stands on the position, for gates, arcades and bridges. Its face tags are front, back and side, or stone, key and pier.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y} or number | required | width and height |
+| `depth` | number | `0.4` | depth along Z |
+| `ring` | number | `0.3` | width of the stones |
+| `form` | "arch" or "pointed" | `"arch"` | round or pointed |
+| `rise` | number |  | height of the arch alone, half a circle if missing, less for a flatter one |
+| `stones` | whole number | `0` | number of single stones in the arch, an odd number has a larger one at the top, 0 for one smooth piece |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+arch("gate", {2.4, 3}, {stones = 13})
+arch("arcade1", {1.6, 2.6}, {ring = 0.2, at = {4, 0, 0}}):array(4, {1.8, 0, 0})
+```
+
+### column
+
+```
+column(name, {h, r, [r2], flutes=0, square=false, base=true, capital=true, seg=32, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a column that stands on the position, with the face tags base, shaft and capital.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `h` | number | required | height with base and capital |
+| `r` | number | required | radius of the shaft at the bottom |
+| `r2` | number |  | radius at the top, a little less than r if missing |
+| `flutes` | whole number | `0` | number of grooves along the shaft, 20 to 24 are usual |
+| `square` | true or false | `false` | a square pillar instead of a round one |
+| `base` | true or false | `true` | whether it has a base |
+| `capital` | true or false | `true` | whether it has a capital |
+| `seg` | whole number | `32` | number of segments around the axis |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+column("column1", {h = 3, r = 0.18, flutes = 20}):array(4, {1.5, 0, 0})
+column("pillar", {h = 3, r = 0.2, square = true, at = {0, 0, 3}})
+```
+
+### moulding
+
+```
+moulding(name, points, {profile="cornice", w=0.08, h=0.1, side="outside", offset=0, closed=false, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a cornice, skirting board or string course along a wall, with clean corners and the face tag moulding. Its lower edge is at the height of the position.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `points` | list of {x, z} | required | plan of the line |
+| `profile` | "cornice" or "skirting" or "round" or "steps" | `"cornice"` | its shape, use sweep for one of your own |
+| `w` | number | `0.08` | how far it sticks out |
+| `h` | number | `0.1` | height |
+| `side` | "outside" or "inside" | `"outside"` | side of the line that it is on, which is the same as for wall |
+| `offset` | number | `0` | distance from the line, half the thickness of a wall on the same line |
+| `closed` | true or false | `false` | whether the line returns to its first point |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+local plan = {{-2, -1.5}, {2, -1.5}, {2, 1.5}, {-2, 1.5}}
+wall("walls", plan, {closed = true})
+moulding("cornice", plan, {closed = true, offset = 0.12, w = 0.2, h = 0.25, at = {0, 2.45, 0}})
+moulding("skirting", plan, {closed = true, offset = 0.12, side = "inside", profile = "skirting", w = 0.015})
+```
+
+## landscape
+
+Terrain, rocks, and things spread at random. The same seed always gives the same result. Put buildings on the ground with level and place_on.
+
+### terrain
+
+```
+terrain(name, size, {h=2, kind="hills", [every], rough=0.4, seed=1, [form], [seg], base=1, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates ground with the face tags top, side and bottom. Its position is on the ground in the middle.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, z} or number | required | width (X) and depth (Z) |
+| `h` | number | `2` | height from the lowest to the highest point |
+| `kind` | "hills" or "mountains" | `"hills"` | round hills or sharp ridges |
+| `every` | number |  | distance from one hill to the next, a third of the longer side if missing |
+| `rough` | number | `0.4` | how strong the small bumps are, from 0 to 1 |
+| `seed` | whole number | `1` | any number, each gives another result |
+| `form` | function |  | function(x, z) that returns the height, instead of random hills |
+| `seg` | whole number or {x, z} |  | number of faces along each side, 64 along the longer one if missing |
+| `base` | number | `1` | how far the closed block below it reaches under the lowest point, 0 for the surface alone |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+terrain("land", 40, {h = 3, seed = 4})
+terrain("crater", 20, {at = {40, 0, 0}, form = function(x, z)
+  local r = math.sqrt(x * x + z * z)
+  return 2 * math.exp(-(r - 5) ^ 2 / 4)
+end})
+```
+
+### level
+
+```
+object:level(points, {[w], [y], blend=2}) -> selection
+```
+
+Makes the ground level below a building or along a road, and returns the faces there. The corners need not be at edges of the ground, but its faces should be smaller than the area.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `points` | list of {x, z} | required | corners of the area in scene coordinates, or the points of a line if there is a w |
+| `w` | number |  | width of a strip along the line, for roads and paths. It follows the ground from point to point |
+| `y` | number |  | height in the scene, the average of the area if missing |
+| `blend` | number | `2` | width of the slope around it |
+
+```lua
+local land = terrain("land", 40, {h = 4})
+local site = land:level({{-5, -4}, {5, -4}, {5, 4}, {-5, 4}})
+box("house", {8, 3, 6}):place_on(land)
+land:level({{0, 5}, {3, 11}, {1, 20}}, {w = 2}):tag("road")
+```
+
+### scatter
+
+```
+scatter(name, objects, on, {[count], [distance], seed=1, [scale], turn=360, tilt=0, slope=40, [avoid], offset=0, keep=false, linked=false}) -> object
+```
+
+Spreads copies over the ground and returns a group with them. Each one stands with its position on a random place, and so deep that its underside does not hang in the air. Without keep, the originals become copies too.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `objects` | object or list of objects | required | what is copied, chosen at random. One that is in the list twice comes twice as often |
+| `on` | object, its name or a selection | required | the ground, or the faces of it that get something |
+| `count` | whole number |  | number of copies, as many as possible if only the distance is given |
+| `distance` | number |  | smallest distance between two positions, far enough that nothing overlaps if missing |
+| `seed` | whole number | `1` | any number, each gives another result |
+| `scale` | {from, to} |  | smallest and largest factor for the size, 1 if missing |
+| `turn` | number | `360` | turn each one by up to these degrees around Y |
+| `tilt` | number | `0` | how far they lean with the slope, 0 for trees to 1 for stones and grass |
+| `slope` | number | `40` | steepest ground in degrees that gets something |
+| `avoid` | object or selection, or a list of them |  | objects or faces, as of a road, that nothing may be above or below |
+| `offset` | number | `0` | distance from the surface, negative to sink in |
+| `keep` | true or false | `false` | whether the originals stay where they are, otherwise they become the first copies |
+| `linked` | true or false | `false` | make instances, as object:instance does |
+
+```lua
+local land = terrain("land", 30)
+local house = box("house", {6, 3, 5}):place_on(land)
+local trunk = cylinder("trunk1", {r = 0.15, h = 1.2, anchor = "bottom"})
+cone("crown", {r = 1, h = 3, at = {0, 1, 0}, anchor = "bottom", parent = trunk})
+scatter("forest", trunk, land, {count = 30, scale = {0.7, 1.3}, avoid = house, linked = true})
+scatter("stones", {rock("stone1", 0.4), rock("stone2", {0.5, 0.2, 0.3})}, land, {count = 20, tilt = 1, seed = 2})
+```
+
+### rock
+
+```
+rock(name, size, {seed=1, rough=0.4, detail=2, at={0, 0, 0}, rot={0, 0, 0}, [parent]}) -> object
+```
+
+Creates a rock that stands on the position, with the face tags rock and bottom.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the object |
+| `size` | {x, y, z} or number | required | width, height and depth |
+| `seed` | whole number | `1` | any number, each gives another result |
+| `rough` | number | `0.4` | how uneven it is, from 0 to 1 |
+| `detail` | whole number | `2` | 1 for 80 triangles, each step has four times as many |
+| `at` | {x, y, z} | `{0, 0, 0}` | position, relative to the parent |
+| `rot` | {x, y, z} | `{0, 0, 0}` | degrees around X, then Y, then Z |
+| `parent` | object or its name |  | object this one moves with |
+
+```lua
+rock("boulder", {1.6, 1.1, 1.3}, {seed = 7})
+rock("pebble", 0.2, {at = {1.5, 0, 0}, detail = 1}):shade(0)
+```
+
 ## deform
 
-Bend, twist or taper whole objects, or lay flat ones onto a surface.
+Deform whole objects, or lay flat ones onto a surface.
 
 ### bend
 
@@ -1869,12 +2513,12 @@ tank:union(vent:wrap(tank))
 
 ## modify
 
-Mirror, repeat or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
 
 ### mirror
 
 ```
-object:mirror(side, {at=0, weld=0.0001, [name]}) -> object
+object:mirror(side, {at=0, weld=0.0001, [name], linked=false}) -> object
 ```
 
 Makes the object symmetric: one side replaces the other one, and both are joined at the plane. An object that is on one side only gets its other half. With a name, it creates a separate object for the other side instead.
@@ -1885,6 +2529,7 @@ Makes the object symmetric: one side replaces the other one, and both are joined
 | `at` | number | `0` | position of the plane on this axis |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
 | `name` | text |  | leave the object as it is and create a mirrored copy of it and everything below it with this name |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local hull = box("hull", {0.5, 0.4, 2, at = {0.25, 0, 0}})
@@ -1896,7 +2541,7 @@ cylinder("wheel", {r = 0.2, h = 0.1, at = {0.6, -0.2, 0.7}, rot = {0, 0, 90}}):m
 ### array
 
 ```
-object:array(count, step, {join=false, weld=0.0001}) -> list of objects
+object:array(count, step, {join=false, weld=0.0001, linked=false}) -> list of objects
 ```
 
 Repeats the object in a straight line. Copies get the next free numbers as names, and the list starts with the object itself.
@@ -1907,6 +2552,7 @@ Repeats the object in a straight line. Copies get the next free numbers as names
 | `step` | {x, y, z} | required | distance from each object to the next |
 | `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local wall = box("wall", {2, 1, 0.1})
@@ -1917,7 +2563,7 @@ box("stair", {1, 0.2, 0.3, at = {3, 0.1, 0}}):array(8, {0, 0.2, -0.3})
 ### array_around
 
 ```
-object:array_around(count, {axis="y", around={0, 0, 0}, angle=360, rise=0, join=false, weld=0.0001}) -> list of objects
+object:array_around(count, {axis="y", around={0, 0, 0}, angle=360, rise=0, join=false, weld=0.0001, linked=false}) -> list of objects
 ```
 
 Repeats the object in a circle around an axis, for bolts, spokes and teeth. Names and list are like those of array.
@@ -1931,6 +2577,7 @@ Repeats the object in a circle around an axis, for bolts, spokes and teeth. Name
 | `rise` | number | `0` | distance along the axis from each object to the next, for spirals |
 | `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local hub = cylinder("hub", {r = 0.2, h = 0.05})
@@ -1941,7 +2588,7 @@ box("step1", {1, 0.05, 0.3, at = {1.5, 0, 0}}):array_around(12, {angle = 270, ri
 ### array_along
 
 ```
-object:array_along(points, {[count], [distance], smooth=false, closed=false, turn="path", join=false, weld=0.0001}) -> list of objects
+object:array_along(points, {[count], [distance], smooth=false, closed=false, turn="path", join=false, weld=0.0001, linked=false}) -> list of objects
 ```
 
 Places the object and its copies at equal distances along a path, for fences, rivets and chains. The object itself moves to the first point. Names and list are like those of array.
@@ -1956,12 +2603,78 @@ Places the object and its copies at equal distances along a path, for fences, ri
 | `turn` | "path" or "upright" or "none" | `"path"` | whether +Z of the objects follows the path, only to the sides, or not at all |
 | `join` | true or false | `false` | make one mesh and return this object instead of a list, without copies of what is below it |
 | `weld` | number | `0.0001` | largest distance between vertices that become one where the parts of a mesh meet |
+| `linked` | true or false | `false` | make instances, as object:instance does |
 
 ```lua
 local path = {{0, 0, 0}, {2, 0, 1}, {4, 0, 0}, {5, 0, -3}}
 box("post1", {0.1, 1, 0.1, anchor = "bottom"}):array_along(path, {distance = 0.8, smooth = true})
 local frame = {{0, 1, 0}, {1, 1, 0}, {1, 2, 0}, {0, 2, 0}}
 sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})
+```
+
+### pivot
+
+```
+object:pivot(point) -> object
+```
+
+Moves the point around which the object turns and scales, without moving the object or anything below it, for example to a hinge.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `point` | {x, y, z} | required | new position of the object in scene coordinates |
+
+```lua
+local lid = box("lid", {0.4, 0.02, 0.3, at = {0, 0.3, 0}})
+lid:pivot({0, 0.29, -0.15}):rotate({-60, 0, 0})
+```
+
+### join
+
+```
+object:join(others) -> selection
+```
+
+Puts the meshes of other objects into this one without cutting anything, so that many loose parts become one object. All faces keep their tags. It is fast, but use union for a body without hidden faces. Returns the faces of the others.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `others` | object or list of objects | required | one or several objects, which are deleted |
+
+```lua
+local stool = cylinder("stool", {r = 0.2, h = 0.04, at = {0, 0.45, 0}})
+stool:join(cylinder("leg1", {r = 0.02, h = 0.45, at = {0.14, 0.22, 0}}):array_around(3))
+```
+
+### instance
+
+```
+object:instance(name) -> object
+```
+
+Copies the object with everything below it like duplicate, but every later edit of a mesh changes the original and all of its instances. Place, rotation and scale are independent.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | unique name of the copy |
+
+```lua
+local window = box("window1", {1, 1.2, 0.1})
+window:instance("window2"):move({2, 0, 0})
+window:faces("front"):inset(0.08):extrude(-0.04)
+```
+
+### unlink
+
+```
+object:unlink() -> object
+```
+
+Makes an instance and everything below it independent, so that it can be edited without the others.
+
+```lua
+local posts = box("post1", {0.1, 1, 0.1}):array(5, {1, 0, 0}, {linked = true})
+posts[5]:unlink():faces("top"):extrude(0.2)
 ```
 
 ### solidify
@@ -1986,7 +2699,7 @@ rim:outline():bevel(0.001, {seg = 2})
 
 ## cleanup
 
-Join vertices, separate parts, convert triangles and quads, and apply scale.
+Merge, split and convert elements, and apply scale.
 
 ### merge
 

@@ -138,9 +138,11 @@ fn sheet() {
 fn tags() {
     let mut scene = shapes();
     let block = scene.find("block").unwrap();
-    let mesh = scene.mesh_mut(block).unwrap();
-    let right = mesh.select(Element::Face, &"right".parse().unwrap());
+    let right = scene.mesh(block).unwrap();
+    let right = right.select(Element::Face, &"right".parse().unwrap());
+    let mut mesh = scene.mesh_mut(block).unwrap();
     mesh.add_tag(&right, "panel").unwrap();
+    drop(mesh);
     let sheet = primitives::grid(DVec2::ONE, [2; 2]).unwrap();
     add(&mut scene, "sheet", sheet, dvec3(-1.2, 0.01, 0.0));
     let mut shot = shot(&[View::PERSPECTIVE], Mode::Tags);

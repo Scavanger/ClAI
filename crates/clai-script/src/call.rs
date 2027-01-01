@@ -101,7 +101,41 @@ pub enum Arg {
     Outline(Vec<DVec2>),
     Outlines(Vec<Vec<DVec2>>),
     Sections(Vec<Placed>),
+    Plan(Plan),
+    Plans(Vec<Plan>),
+    Target(Target),
+    Targets(Vec<Target>),
+    Part(Part),
+    Rows(Vec<String>),
+    Modules(Vec<Module>),
     Function(Function),
+}
+
+/// Points on the ground, usually all at the same height.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan(pub Vec<DVec3>);
+
+/// What an object is placed on or compared with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Object(NodeId),
+    /// Usually faces, the function checks it.
+    Faces(Selected),
+}
+
+/// Some faces of an object.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Part {
+    Tags(String),
+    Faces(Selected),
+}
+
+/// An object that a letter of a plan stands for, and how far it is turned.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Module {
+    pub letter: char,
+    pub object: NodeId,
+    pub degrees: f64,
 }
 
 /// An outline in the scene.
@@ -147,6 +181,13 @@ from_arg! {
     Outline => Vec<DVec2>,
     Outlines => Vec<Vec<DVec2>>,
     Sections => Vec<Placed>,
+    Plan => Plan,
+    Plans => Vec<Plan>,
+    Target => Target,
+    Targets => Vec<Target>,
+    Part => Part,
+    Rows => Vec<String>,
+    Modules => Vec<Module>,
     Function => Function,
 }
 
@@ -180,6 +221,7 @@ pub enum Ret {
     Vec3(DVec3),
     Object(NodeId),
     Selection(Selected),
+    Function(Function),
     List(Vec<Ret>),
     Fields(Vec<(String, Ret)>),
     /// Several values, as in `local cap, wall = ...`.
@@ -214,6 +256,13 @@ impl Arg {
             Arg::Points(points) => list(points.into_iter().map(Ret::Vec3).collect()),
             Arg::Nums(values) => list(values.into_iter().map(Ret::Num).collect()),
             Arg::Outline(points) => Ret::outline(points),
+            Arg::Outlines(lines) => list(lines.into_iter().map(Ret::outline).collect()),
+            Arg::Vec2(v) => Ret::nums(v.to_array()),
+            Arg::Ints2(n) => Ret::nums(n.map(f64::from)),
+            Arg::Ints3(n) => Ret::nums(n.map(f64::from)),
+            Arg::Function(function) => Ret::Function(function),
+            Arg::Plan(plan) => Ret::plan(plan),
+            Arg::Plans(plans) => list(plans.into_iter().map(Ret::plan).collect()),
             _ => return None,
         })
     }
@@ -224,9 +273,19 @@ impl Ret {
         Ret::Num(count as f64)
     }
 
+    fn nums<const N: usize>(numbers: [f64; N]) -> Self {
+        Ret::List(numbers.map(Ret::Num).into())
+    }
+
     pub fn outline(points: Vec<DVec2>) -> Self {
-        let point = |p: DVec2| Ret::List(vec![Ret::Num(p.x), Ret::Num(p.y)]);
-        Ret::List(points.into_iter().map(point).collect())
+        let points = points.into_iter().map(|p| Ret::nums(p.to_array()));
+        Ret::List(points.collect())
+    }
+
+    /// Lists of numbers, which are more precise than vectors.
+    fn plan(Plan(points): Plan) -> Self {
+        let points = points.into_iter().map(|p| Ret::nums(p.to_array()));
+        Ret::List(points.collect())
     }
 
     pub fn objects(ids: Vec<NodeId>) -> Self {

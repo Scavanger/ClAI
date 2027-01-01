@@ -6,8 +6,8 @@ use super::shapes::{degrees, rotation};
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::registry::{Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::DVec3;
-use clai_mesh::{Element, Mesh, Selection};
-use clai_scene::Transform;
+use clai_mesh::{Element, Hit, Mesh, Selection};
+use clai_scene::{NodeId, Transform};
 
 pub const TOPIC: Topic = Topic {
     name: "object",
@@ -353,25 +353,28 @@ if hit then sphere("knob", {r = 0.1, at = hit.point}) end"#,
             let Some(hit) = mesh.raycast(from, direction, &world) else {
                 return Ok(Ret::Nothing);
             };
-            let selection = Selection::of_faces(mesh, [hit.face]);
-            let fields = [
-                ("face", Ret::Selection(Selected { object, selection })),
-                ("point", Ret::Vec3(hit.point)),
-                ("normal", Ret::Vec3(hit.normal)),
-                ("distance", Ret::Num(hit.distance)),
-            ];
-            Ok(Ret::Fields(
-                fields.map(|(name, v)| (name.to_owned(), v)).into(),
-            ))
+            Ok(hit_fields(object, mesh, hit))
         },
     },
 ];
+
+/// A place on the surface of an object.
+pub fn hit_fields(object: NodeId, mesh: &Mesh, hit: Hit) -> Ret {
+    let selection = Selection::of_faces(mesh, [hit.face]);
+    let fields = [
+        ("face", Ret::Selection(Selected { object, selection })),
+        ("point", Ret::Vec3(hit.point)),
+        ("normal", Ret::Vec3(hit.normal)),
+        ("distance", Ret::Num(hit.distance)),
+    ];
+    Ret::Fields(fields.map(|(name, v)| (name.to_owned(), v)).into())
+}
 
 fn transform(call: &Call) -> Result<Transform, Fail> {
     Ok(call.state.scene.node(call.object()?)?.transform())
 }
 
-fn change(call: &mut Call, edit: impl FnOnce(&mut Transform)) -> Result<Ret, Fail> {
+pub fn change(call: &mut Call, edit: impl FnOnce(&mut Transform)) -> Result<Ret, Fail> {
     let id = call.object()?;
     let mut transform = transform(call)?;
     edit(&mut transform);

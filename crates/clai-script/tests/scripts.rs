@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -970,7 +970,7 @@ fn docs_find_topics_and_functions() {
         "Y is up",
         // Options that all shapes have are only there once
         "\n  ... stands for at={0, 0, 0}, rot={0, 0, 0}, [parent]\n",
-        "\n  cylinder(name, {r, h, seg=32, hseg=1, caps=true, ..., anchor=\"center\"}) -> object - Creates a cylinder",
+        "\n  cylinder(name, {r, h, seg=32, hseg=1, caps=true, ..., anchor=\"center\"}) - A cylinder",
         "\n  selection:tag(tag) - Adds a tag\n",
         "\n  selection:delete() -> nothing - ",
         "\n  each: every face separately",
@@ -981,7 +981,7 @@ fn docs_find_topics_and_functions() {
     assert!(!reference.contains("\n  size: "), "{reference}");
     // Special functions are named, and their topic explains them
     let line =
-        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Bend, twist or taper";
+        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Deform whole objects";
     assert!(reference.contains(line), "{reference}");
     assert!(!reference.contains("object:bend("), "{reference}");
     let help = docs::lookup("deform").unwrap();
@@ -1166,6 +1166,47 @@ fn objects_are_repeated() {
             "48",
             "12",
         ]
+    );
+}
+
+#[test]
+fn instances_are_edited_together() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local window = box("window1", {1, 1, 0.1})
+        local other = window:instance("window2"):move({2, 0, 0}):scale({2, 1, 1})
+        local copy = window:duplicate("copy")
+        other:faces("front"):inset(0.1):tag("glass")
+        print(window:faces("glass"):bounds().size.x, other:faces("glass"):bounds().size.x, copy:stats().faces)
+        local row = box("post1", {0.1, 1, 0.1, at = {0, 3, 0}}):array(4, {1, 0, 0}, {linked = true})
+        row[2]:delete()
+        row[4]:unlink():faces("top"):extrude(1)
+        row[1]:faces("bottom"):extrude(1)
+        for _, post in {row[1], row[3], row[4]} do print(post:bounds().min.y, post:bounds().max.y) end
+        local twin = row[1]:mirror("x", {at = -1, name = "twin", linked = true})
+        twin:faces("right"):tag("inner")
+        print(twin:faces("inner"):center(), row[3]:faces("inner"):center())
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "0.9 1.8 6",
+            "1.5 3.5",
+            "1.5 3.5",
+            "2.5 4.5",
+            "{-2.05, 3, 0} {2.05, 3, 0}",
+        ]
+    );
+    assert_eq!(report.changes[0], "+ window1 12v 10f, closed, linked");
+    let post = scene.find("post1").unwrap();
+    let text = inspect::object(&scene, post).unwrap();
+    assert!(
+        text.ends_with("edits also change:\n  post3\n  twin"),
+        "{text}"
     );
 }
 
@@ -1511,6 +1552,660 @@ fn ready_made_parts_fit() {
 }
 
 #[test]
+fn objects_are_put_into_their_place() {
+    let printed = output(
+        r#"
+        local desk = box("desk", {1.4, 0.75, 0.7, at = {3, 0, 0}, anchor = "bottom"})
+        -- From above, wherever it was before, and also if it is a part of the other one
+        local lamp = cylinder("lamp", {r = 0.1, h = 0.3, parent = desk})
+        print(lamp:place_on(desk, {at = {3.5, 9, 0.1}}):bounds().center, lamp:bounds().min.y)
+        print(box("book", {0.2, 0.3, 0.05, at = {3, 0, 0}}):place_on("desk", {side = "back", spin = 90}):bounds().size)
+        -- Its front looks down on a wall, and its back can touch it instead
+        local knob = cone("knob", {r = 0.1, h = 0.2}):place_on(desk:faces("front"))
+        print(knob:faces("bottom"):center(), knob:faces("bottom"):normal(), knob:rotation())
+        local sign = group("sign", {box("plate", {0.4, 0.2, 0.02, at = {7, 7, 7}})})
+        sign:place_on(desk:faces("right"), {at = {9, 0.5, 0.1}, side = "back", offset = 0.01})
+        print(sign:bounds().min, sign:bounds().size)
+        local bulb = cone("bulb", {r = 0.1, h = 0.2}):place_on(desk:faces("bottom"), {side = "top"})
+        print(bulb:bounds().max.y, bulb:faces("bottom"):normal())
+        local screw = bolt("screw", {r = 0.01, h = 0.1}):place_on(desk:faces("left"), {side = "origin"})
+        print(screw:position(), screw:bounds().max.x)
+
+        -- Uneven ground
+        local slope = plane("slope", {10, 10, at = {0, -5, 0}}):rotate({0, 0, 45})
+        local hut = box("hut", 1):place_on(slope)
+        print(hut:bounds().min.y, hut:place_on(slope, {sink = true}):bounds().min.y)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{3.5, 0.9, 0.1} 0.75",
+            "{0.3, 0.05, 0.2}",
+            "{3, 0.375, 0.35} {0, 0, -1} {90, 0, 0}",
+            "{3.71, 0.4, -0.1} {0.02, 0.2, 0.4}",
+            "0 {0, -1, 0}",
+            "{2.3, 0.375, 0} 2.4",
+            "-4.5 -5.5",
+        ]
+    );
+    let printed = output(
+        r#"
+        local base = box("base", {2, 1, 1, at = {1, 2, 3}})
+        local lid = box("lid", {1, 0.2, 0.5}):align(base, {x = "max", y = "after", z = "center", gap = 0.1})
+        print(lid:bounds().min, lid:bounds().max)
+        print(lid:align(base:faces("left"), {x = "before"}):bounds().max, lid:align("base", {y = "min"}):bounds().min)
+
+        local part = box("part", 1):move({1.9, 0.2, 0.3}):rotate({0, 85, 0}):snap({0.5, 0, 0.25}, {turn = 90})
+        print(part:position(), part:rotation())
+
+        local a, b, c = box("a", 1), box("b", {2, 1, 1}), box("c", 1)
+        print(distribute({a, b, c}, "x", {from = -3, to = 3}), b:position().x, c:position().x)
+        print(distribute({a, b, c}, "x", {gap = 0.5, to = 0}), a:position().x, c:position().x)
+
+        -- Parts of a parent that is turned and scaled
+        local trunk = group("trunk", {}, {at = {5, 0, 0}, rot = {0, 90, 0}}):scale(2)
+        local stem = box("stem", {1, 1, 1, parent = trunk})
+        local arm = box("arm", {0.5, 2, 0.5, rot = {20, 30, 40}}):attach("bottom", stem:faces("front"), {offset = 0.1})
+        print(arm:faces("bottom"):center(), arm:faces("bottom"):normal(), arm:parent():name())
+        local twin = box("twin", 1):attach("right", arm:faces("top"), {follow = false, spin = 90})
+        print(twin:faces("left"):center(), twin:parent())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{1, 2.6, 2.75} {2, 2.8, 3.25}",
+            "{0, 2.8, 3.25} {-1, 1.5, 2.75}",
+            "{2, 0.2, 0.25} {0, 90, 0}",
+            "1 0 2.5",
+            "0.5 -4.5 -0.5",
+            "{6.1, 0, 0} {-1, 0, 0} stem",
+            "{9.1, 0, 0} nil",
+        ]
+    );
+}
+
+#[test]
+fn modules_are_laid_out_by_a_plan() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        local wall = box("wall", {2, 3, 0.2, at = {50, 1.5, 7}})
+        local pillar = box("pillar", {0.2, 3, 0.2, anchor = "bottom"})
+        local lamp = sphere("lamp", {r = 0.1})
+        local room = layout("room", [[
+            o-o
+            | .
+            o-o
+        ]], {["-"] = wall, ["|"] = {wall, 90}, o = pillar, x = lamp}, {cell = 1.1, at = {10, 0, 0}})
+        print(room:bounds().min, room:bounds().max, #room:children())
+        print(get("wall2"):position(), get("wall2"):rotation(), get("wall"):parent())
+        local wide = layout("wide", {"LL"}, {L = lamp}, {cell = {3, 1}, keep = true})
+        print(wide:bounds().size.x, lamp:position(), lamp:parent())
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        report.log,
+        [
+            "{8.8, 0, -1.2} {11.2, 3, 1.2} 7",
+            "{-1.1, 1.5, 0} {0, 90, 0} room (group)",
+            "3.2 {0, 0, 0} nil",
+        ]
+    );
+    assert_eq!(report.warnings, ["layout: 'lamp' (x) is not in the plan"]);
+}
+
+#[test]
+fn impossible_places_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):place_on(box("b", {1, 1, 1, at = {5, 0, 0}}))"#,
+            "place_on: 'a' is not above 'b' (x 4.5 to 5.5, z -0.5 to 0.5), but at x -0.5 to 0.5, \
+             z -0.5 to 0.5. Say where with 'at'",
+        ),
+        (
+            r#"local a = box("a", 1) a:place_on(a:faces("top"))"#,
+            "place_on: an object cannot be placed on itself",
+        ),
+        (
+            r#"local a = box("a", 1) a:place_on(a)"#,
+            "place_on: 'a' has no mesh besides the object itself",
+        ),
+        (
+            r#"box("a", 1):place_on(box("b", 1):edges())"#,
+            "place_on: faces are needed, not edges",
+        ),
+        (
+            r#"box("a", 1):place_on("c")"#,
+            "place_on: 'target': there is no object named 'c'",
+        ),
+        (
+            r#"box("a", 1):attach("tip", box("b", 1):faces("top"))"#,
+            "attach: no face of 'a' has the tag 'tip', did you mean 'top'?",
+        ),
+        (
+            r#"box("a", 1):attach("top", box("b", 1))"#,
+            "attach: 'to' must be faces, as in object:faces(\"top\")",
+        ),
+        (
+            r#"box("a", 1):align(box("b", 1))"#,
+            "align: give at least one of 'x', 'y' and 'z'",
+        ),
+        (
+            r#"distribute({box("a", 1)}, "x")"#,
+            "distribute: 'objects' needs at least two objects",
+        ),
+        (
+            r#"layout("a", {"W?"}, {W = box("b", 1)}, {cell = 1})"#,
+            "layout: row 1 has the letter '?' without a module, there is: W",
+        ),
+        (
+            r#"layout("a", {"W"}, {Wall = box("b", 1)}, {cell = 1})"#,
+            "layout: 'modules': 'Wall' is not a single letter",
+        ),
+        (
+            r#"layout("a", {"W"}, {W = 3}, {cell = 1})"#,
+            "layout: 'modules': 'W' must be an object or {object, degrees}, got 3",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+    let report = try_run(
+        &mut Scene::new(),
+        r#"distribute({box("a", 1), box("b", 1)}, "x", {from = 0, to = 1.5})"#,
+    );
+    assert_eq!(
+        report.unwrap().warnings,
+        ["distribute: the objects overlap by 0.5, there is too little space"]
+    );
+}
+
+#[test]
+fn walls_get_doors_and_windows() {
+    let printed = output(
+        r#"
+        -- The outside does not depend on the direction of the line
+        local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+        local back = {{-4, 3}, {4, 3}, {4, -3}, {-4, -3}}
+        for i, points in {plan, back} do
+            local w = wall("w" .. i, points, {closed = true})
+            print(w:bounds().size, w:faces("outside"):bounds().size, w:faces("inside"):bounds().size, w:stats().volume)
+        end
+        local open = wall("open", {{0, 0}, {5, 0}, {5, -4}}, {depth = 0.2, line = "outside", h = 3})
+        print(open:bounds().min, open:bounds().max, open:faces("end"):count(), open:stats().closed)
+        print(open:faces("outside", {normal = {0, 0, 1}}):center(), open:faces("outside", {normal = {1, 0, 0}}):center())
+
+        -- The place only has to be near the wall
+        local faces, place = open:opening({1, 2}, {at = {2, 0, -1}})
+        print(place.at, place.rot, place.depth, faces:count(), open:stats().closed, open:bounds().size.y)
+        local hole, side = open:opening(0.8, {at = {4, 1, -2}, form = "circle"})
+        print(side.at, side.rot, hole:bounds().size)
+        -- A wall without tags has its outside at the closest side, and in the middle at the front
+        for i, z in {10, 9.9} do
+            local plain = box("plain" .. i, {4, 3, 0.3, at = {0, 1.5, 10}})
+            local _, found = plain:opening({0.5, 1}, {at = {z - 10, 1, z}})
+            print(found.at, found.rot.y)
+        end
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{8.24, 2.7, 6.24} {8.24, 2.7, 6.24} {7.76, 2.7, 5.76} 18.144",
+            "{8.24, 2.7, 6.24} {8.24, 2.7, 6.24} {7.76, 2.7, 5.76} 18.144",
+            "{0, 0, -4} {5, 3, 0} 2 true",
+            "{2.5, 1.5, 0} {5, 1.5, -2}",
+            "{2, 0, 0} {0, 0, 0} 0.2 3 true 3",
+            "{5, 1, -2} {0, 90, 0} {0.2, 0.8, 0.8}",
+            "{0, 1, 10.15} 0",
+            "{-0.1, 1, 9.85} 180",
+        ]
+    );
+    let printed = output(
+        r#"
+        local w = wall("w", {{-4, 0}, {4, 0}})
+        local a = window("a", {1, 1.2}, {wall = w, at = {-3, 0.9, 1}, panes = {2, 3}, trim = 0.1})
+        print(a:position(), a:parent(), a:bounds().min, a:bounds().max)
+        print(a:faces("glass"):bounds().size, a:faces("frame"):bounds().size, a:stats().closed)
+        local b = window("b", {1, 1.5}, {wall = w, at = {-1, 0.5, 0}, form = "pointed", sill = 0, glass = false, inset = 0.02})
+        print(b:bounds().min, b:bounds().max, b:tags().faces.glass)
+
+        local c = door("c", {1, 2.1}, {wall = w, at = {1, 0, 0}, open = 90})
+        local leaf = c:children()[1]
+        print(c:bounds().size.y, leaf, leaf:position(), leaf:faces("leaf"):bounds().min, leaf:faces("leaf"):bounds().max)
+        leaf:rotation({0, 0, 0})
+        print(leaf:faces("leaf"):bounds().min, leaf:faces("leaf"):bounds().max)
+        local d = door("d", {1.6, 2.2}, {wall = w, at = {3, 0, 0}, form = "arch", style = "planks", leaves = 2, handle = "none"})
+        for _, leaf in d:children() do print(leaf:name(), leaf:bounds().min, leaf:bounds().max) end
+
+        -- Without a wall they stand on their own
+        local free = window("free", 1, {at = {0, 1, 5}, rot = {0, 90, 0}, sill = 0})
+        print(free:bounds().min, free:bounds().max)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{-3, 0.9, 0.12} w (16v 12f) {-3.6, 0.8, -0.14} {-2.4, 2.2, 0.17}",
+            "{0.94, 1.14, 0.01} {1, 1.2, 0.07} true",
+            "{-1.5, 0.5, 0.03} {-0.5, 2, 0.1} nil",
+            "2.1 c_leaf (400v 312f) {-0.447, 0, -0.24} {0.553, 0.006, -1.014} {0.593, 2.047, -0.12}",
+            "{0.553, 0.006, -0.12} {1.447, 2.047, -0.08}",
+            "d_leaf1 {2.253, 0.006, -0.145} {2.9985, 2.14685, -0.08}",
+            "d_leaf2 {3.0015, 0.006, -0.145} {3.747, 2.14685, -0.08}",
+            "{-0.07, 1, 4.5} {0, 2, 5.5}",
+        ]
+    );
+}
+
+#[test]
+fn floors_and_stairs_connect_levels() {
+    let printed = output(
+        r#"
+        local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+        local upper = floor("upper", plan, {h = 0.3, at = {0, 3, 0}, holes = {{1, -2}, {3, -2}, {3, 1}, {1, 1}}})
+        print(upper:bounds().min, upper:bounds().max, upper:faces("top"):normal(), upper:stats().volume)
+        print(upper:faces("hole"):bounds().min, upper:faces("hole"):bounds().max)
+
+        for _, kind in {"solid", "slab", "open"} do
+            local s = stairs(kind, {h = 3, steps = 15, kind = kind, going = 0.3})
+            print(kind, s:faces("tread"):bounds().min, s:faces("tread"):bounds().max, s:stats().closed)
+        end
+        local left = stairs("left", {h = 3, steps = 15, turn = 90, going = 0.3, at = {0, 1, 0}})
+        print(left:bounds().min, left:bounds().max, left:faces("landing"):center())
+        local right = stairs("right", {h = 3, steps = 15, turn = -180, going = 0.3, railing = "both"})
+        print(right:bounds().min, right:bounds().max, right:position())
+        local spiral = spiral_stairs("spiral", {h = 3, steps = 16, turn = 270, railing = false})
+        print(spiral:faces("tread"):bounds().max.y, spiral:faces("tread", {near = {0, 0.2, 1}}):center())
+
+        local rail = railing("rail", {{0, 0, 0}, {3, 1, 0}, {3, 1, 3}}, {h = 1, every = 1.5, at = {0, 2, 0}})
+        print(rail:bounds().min, rail:bounds().max, rail:position())
+        print(railing("flat", {{0, 0}, {3, 0}, {3, 3}}, {h = 1}):bounds().max)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{-4, 2.7, -3} {4, 3, 3} {0, 1, 0} 12.6",
+            "{1, 2.7, -2} {3, 3, 1}",
+            "solid {-0.5, 0.2, -4.2} {0.5, 2.8, 0} true",
+            "slab {-0.5, 0.2, -4.2} {0.5, 2.8, 0} true",
+            "open {-0.46, 0.2, -4.2} {0.46, 2.8, 0.02} true",
+            "{-2.6, 1, -2.8} {0.5, 3.8, 0} {0, 2.4, -2.3}",
+            "{-0.5, 0, -2.8} {1.6, 3.70496, 0.3} {0, 0, 0}",
+            "2.8125 {0.107138, 0.1875, 0.586633}",
+            "{-0.02, 2, -0.0337882} {3.03168, 4.00262, 3.02} {0, 2, 0}",
+            "{3.03, 1, 3.02}",
+        ]
+    );
+}
+
+#[test]
+fn roofs_fit_on_their_walls() {
+    let printed = output(
+        r#"
+        for _, kind in {"gable", "hip", "shed", "gambrel", "mansard"} do
+            local roof = roof(kind, {8, 6}, {kind = kind, pitch = 45, at = {0, 3, 0}, overhang = 0.5, verge = 0.25})
+            local low = roof:faces("soffit"):bounds()
+            print(kind, low.min, low.max, roof:stats().closed, #roof:children())
+            for _, wall in roof:children() do
+                print(wall:name(), wall:bounds().min, wall:bounds().max, wall:faces("outside"):normal(), wall:stats().closed)
+            end
+        end
+        -- The ridge follows the longer side, and rows of tiles do not change the size
+        local long = roof("long", {4, 9}, {courses = 0.3})
+        local smooth = roof("smooth", {4, 9})
+        print(long:children()[1]:faces("outside"):normal(), smooth:bounds().size, long:faces("roof"):count() > 20, long:stats().closed)
+        print(roof("across", {4, 9}, {ridge = "x"}):children()[1]:faces("outside"):normal())
+        print(#roof("open", 5, {gable = 0}):children(), roof("tent", 5, {kind = "hip", courses = 0.4}):stats().closed)
+        local attic = window("attic", 0.8, {wall = "long_gable1", at = {0, 0.5, 4.5}, form = "circle"})
+        print(attic:position(), attic:parent():name())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "gable {-4.25, 2.5, -3.5} {4.25, 6, 3.5} true 2",
+            "gable_gable1 {3.76, 3, -3} {4, 6, 3} {1, 0, 0} true",
+            "gable_gable2 {-4, 3, -3} {-3.76, 6, 3} {-1, 0, 0} true",
+            "hip {-4.5, 2.5, -3.5} {4.5, 6, 3.5} true 0",
+            "shed {-4.25, 2.5, -3.5} {4.25, 9.5, 3.5} true 3",
+            "shed_gable1 {3.76, 3, -2.76} {4, 8.76, 3} {1, 0, 0} true",
+            "shed_gable2 {-4, 3, -2.76} {-3.76, 8.76, 3} {-1, 0, 0} true",
+            "shed_gable3 {-4, 3, -3} {4, 9, -2.76} {0, 0, -1} true",
+            "gambrel {-4.25, 1.92775, -3.5} {4.25, 7.03006, 3.5} true 2",
+            "gambrel_gable1 {3.76, 3, -3} {4, 7.03006, 3} {1, 0, 0} true",
+            "gambrel_gable2 {-4, 3, -3} {-3.76, 7.03006, 3} {-1, 0, 0} true",
+            "mansard {-4.5, 1.92775, -3.5} {4.5, 6.51503, 3.5} true 0",
+            "{0, 0, 1} {4.8, 1.92465, 9.4} true true",
+            "{1, 0, 0}",
+            "0 true",
+            "{0, 0.5, 4.5} long_gable1",
+        ]
+    );
+}
+
+#[test]
+fn ornaments_have_exact_sizes() {
+    let printed = output(
+        r#"
+        local function show(object)
+            print(object:bounds().min, object:bounds().max, object:stats().closed, #find())
+        end
+        show(arch("smooth", {2, 3}, {ring = 0.25, depth = 0.5}))
+        show(arch("stones", {2, 3}, {ring = 0.25, depth = 0.5, stones = 9, at = {5, 0, 0}}))
+        show(arch("pointed", {2, 3}, {form = "pointed", stones = 8, rot = {0, 90, 0}}))
+        show(column("round", {h = 3, r = 0.2}))
+        show(column("fluted", {h = 3, r = 0.2, flutes = 20, base = false, capital = false, at = {2, 1, 0}}))
+        show(column("square", {h = 3, r = 0.2, square = true}))
+        print(get("round"):faces("shaft"):bounds().size, get("stones"):faces("key"):bounds().max.y)
+
+        -- The direction of the plan makes no difference, and the inside is smaller
+        local plan = {{-2, -1}, {2, -1}, {2, 1}, {-2, 1}}
+        local back = {{-2, 1}, {2, 1}, {2, -1}, {-2, -1}}
+        for i, points in {plan, back} do
+            show(moulding("out" .. i, points, {closed = true, w = 0.1, h = 0.2, offset = 0.12, at = {0, 2, 0}}))
+            show(moulding("in" .. i, points, {closed = true, side = "inside", w = 0.1, offset = 0.12, profile = "skirting"}))
+        end
+        local open = moulding("open", {{0, 0}, {3, 0}}, {profile = "round"})
+        show(open)
+        print(open:faces("end"):count(), wall("side", {{0, 0}, {3, 0}}):faces("outside"):normal())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{-1.25, 0, -0.25} {1.25, 3.25, 0.25} true 1",
+            "{3.75, 0, -0.26875} {6.25, 3.2875, 0.26875} true 2",
+            "{-0.2, 0, -1.3} {0.2, 3.31624, 1.3} true 3",
+            "{-0.28, 0, -0.28} {0.28, 3, 0.28} true 4",
+            "{1.8, 1, -0.2} {2.2, 4, 0.2} true 5",
+            "{-0.28, 0, -0.28} {0.28, 3, 0.28} true 6",
+            "{0.4, 2.667, 0.4} 3.2875",
+            "{-2.22, 2, -1.22} {2.22, 2.2, 1.22} true 7",
+            "{-1.88, 0, -0.88} {1.88, 0.1, 0.88} true 8",
+            "{-2.22, 2, -1.22} {2.22, 2.2, 1.22} true 9",
+            "{-1.88, 0, -0.88} {1.88, 0.1, 0.88} true 10",
+            "{0, 0, 0} {3, 0.1, 0.08} true 11",
+            "2 {0, 0, 1}",
+        ]
+    );
+}
+
+#[test]
+fn terrain_is_repeatable_and_can_be_level() {
+    let printed = output(
+        r#"
+        local function heights(object)
+            local result = {}
+            for _, x in {-15, -5, 5, 15} do
+                table.insert(result, object:raycast({x, 50, 3}, {0, -1, 0}).point.y)
+            end
+            return result
+        end
+        local land = terrain("land", {40, 30}, {h = 5, seed = 3, base = 2})
+        local top = land:faces("top")
+        print(#top, top:bounds().size, land:bounds().size.y, land:stats().closed)
+        local middle = land:raycast({0, 50, 0}, {0, -1, 0}).point
+        print(math.abs(middle.y) < 1e-5)
+        local same, other = heights(terrain("same", {40, 30}, {h = 5, seed = 3})), heights(terrain("other", {40, 30}, {h = 5, seed = 4}))
+        for i, y in heights(land) do print(y == same[i], y == other[i]) end
+
+        -- Everything below the house is level, and the ground farther away stays as it was
+        local before = heights(land)
+        local site = land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 1.5, blend = 3})
+        print(site:bounds().min.y, site:bounds().max.y, #site, site:normal())
+        local house = box("house", {8, 2, 6}):place_on(land)
+        print(house:bounds().min)
+        local after = heights(land)
+        print(before[1] == after[1], before[2] == after[2], before[4] == after[4], land:stats().closed)
+
+        -- A road is as high as the ground at its points
+        local slope = terrain("slope", 20, {form = function(x, z) return 0.1 * z + 0.3 * math.sin(3 * x) end, base = 0})
+        print(slope:bounds().size.y, slope:stats().closed)
+        local road = slope:level({{0, -8}, {0, 8}}, {w = 2, blend = 1})
+        local hit = slope:raycast({0.9, 50, 4}, {0, -1, 0})
+        print(road:bounds().min, road:bounds().max, hit.point, #road)
+        terrain("flat", 10, {h = 0})
+        terrain("alps", 10, {kind = "mountains", h = 3, seg = 20})
+        print(get("flat"):faces("top"):bounds().size, get("alps"):faces("top"):bounds().size)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "3072 {40, 5, 30} 7 true",
+            "true",
+            "true false",
+            "true false",
+            "true false",
+            "true false",
+            "1.5 1.5 120 {0, 1, 0}",
+            "{-4, 1.5, -3}",
+            "true false true true",
+            "2.59981 false",
+            "{-0.9375, -0.8, -9.0625} {0.9375, 0.8, 9.0625} {0.9, 0.4, 4} 340",
+            "{10, 0, 10} {10, 3, 10}",
+        ]
+    );
+}
+
+#[test]
+fn things_are_spread_without_overlaps() {
+    let source = r#"
+        local land = terrain("land", 30, {h = 3})
+        local house = box("house", {6, 3, 5}):place_on(land)
+        local road = land:level({{-10, 10}, {10, 10}}, {w = 2})
+        local tree = cylinder("tree1", {r = 0.2, h = 1, anchor = "bottom"})
+        sphere("crown", {r = 1, at = {0, 1.5, 0}, parent = tree})
+        local forest = scatter("forest", tree, land, {count = 40, scale = {0.5, 1}, avoid = {house, road}, linked = true})
+        local trees = forest:children()
+        print(#trees, trees[1]:name(), trees[40]:name())
+        local overlaps, blocked, floating, smallest, largest = 0, 0, 0, 9, 0
+        for i, a in trees do
+            local p, size = a:position(), a:bounds().size.y / 2.5
+            smallest, largest = math.min(smallest, size), math.max(largest, size)
+            for k = i + 1, #trees do
+                local q = trees[k]:position()
+                local apart = math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2)
+                if apart < size + trees[k]:bounds().size.y / 2.5 - 1e-4 then overlaps += 1 end
+            end
+            if math.max(math.abs(p.x) - 3, 0) ^ 2 + math.max(math.abs(p.z) - 2.5, 0) ^ 2 < (size - 1e-4) ^ 2 then blocked += 1 end
+            -- The edge of the road follows the faces
+            if math.abs(p.z - 10) < 0.75 + size and math.abs(p.x) < 10 then blocked += 1 end
+            local hit = land:raycast(p + vec(0, 50, 0), {0, -1, 0})
+            if p.y > hit.point.y + 1e-4 or p.y < hit.point.y - 0.3 then floating += 1 end
+        end
+        print(overlaps, blocked, floating, smallest >= 0.5, largest <= 1, largest - smallest > 0.3)
+        print(trees[7]:position(), trees[7]:rotation())
+        "#;
+    let printed = output(source);
+    assert_eq!(printed, output(source));
+    assert_eq!(printed[..2], ["40 tree1 tree40", "0 0 0 true true true"]);
+
+    let printed = output(
+        r#"
+        -- Only on the faces that are not too steep, and with the slope if it is wanted
+        local ramp = terrain("ramp", 10, {form = function(x, z) return if x > 0 then x else 0 end, seg = 10})
+        local stone = box("stone", {0.4, 0.2, 0.3, at = {0, 9, 0}})
+        local flat = scatter("flat", stone, ramp, {distance = 1, slope = 30, keep = true})
+        local steep = scatter("steep", stone, ramp:faces({x = {0, 5}}), {count = 10, tilt = 1, turn = 0, slope = 50, keep = true})
+        print(flat:bounds().max.x <= 0.3, #flat:children() > 20, flat:bounds().max.y, get("stone"):position().y)
+        print(steep:bounds().min.x > -0.3, #steep:children(), steep:children()[2]:rotation())
+        -- The same thing twice comes more often
+        local mixed = scatter("mixed", {stone, stone, box("other", 0.1)}, ramp, {count = 60, distance = 0.2, slope = 1, keep = true})
+        local others = 0
+        for _, child in mixed:children() do
+            if child:name():find("other") then others += 1 end
+        end
+        print(others > 8, others < 32)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        ["true true 0.2 9", "true 10 {0, 0, 45}", "true true"]
+    );
+    let source = "box('a', 1) plane('p', 4) scatter('s', 'a', 'p', {count = 50})";
+    let report = try_run(&mut Scene::new(), source).unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].starts_with("scatter: only "));
+    assert!(report.warnings[0].ends_with(" of 50 found a place"));
+}
+
+#[test]
+fn rocks_have_the_wanted_size() {
+    let printed = output(
+        r#"
+        for seed = 1, 5 do
+            local a = rock("a" .. seed, {1.6, 1.1, 1.3}, {seed = seed, detail = seed, rough = seed / 5})
+            print(a:bounds().min, a:bounds().max, a:stats().faces, a:stats().closed, a:stats().volume > 0.7, #a:faces("bottom") > 0)
+        end
+        "#,
+    );
+    let faces = [80, 320, 1280, 5120, 20480];
+    let expected =
+        faces.map(|faces| format!("{{-0.8, 0, -0.65}} {{0.8, 1.1, 0.65}} {faces} true true true"));
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn impossible_landscapes_are_explained() {
+    for (source, expected) in [
+        (
+            r#"terrain("t", 10, {seg = 1000})"#,
+            "terrain: 'seg' must be from 1 to 512",
+        ),
+        (
+            r#"terrain("t", 10, {form = function(x, z) return "a" end})"#,
+            "terrain: 'form' must return a number, got a for -5, -5",
+        ),
+        (
+            r#"terrain("t", 10):level({{0, 0}, {1, 0}})"#,
+            "level: an area needs at least three points, a line needs its width 'w'",
+        ),
+        (
+            r#"terrain("t", 10):level({{0, 0}, {20, 0}}, {w = 1})"#,
+            "level: point 2 is not above or below 't'",
+        ),
+        (
+            r#"terrain("t", 10):level({{20, 0}, {21, 0}, {21, 1}})"#,
+            "level: no face of 't' has its centre there: either the place is beside it, or its faces are too large",
+        ),
+        (
+            r#"scatter("s", box("a", 1), terrain("t", 10))"#,
+            "scatter: give 'count', 'distance' or both",
+        ),
+        (
+            r#"local t = terrain("t", 10) scatter("s", t, t, {count = 2})"#,
+            "scatter: 't' is a part of the ground itself",
+        ),
+        (
+            r#"scatter("s", box("a", 1), box("b", 5):faces("front"), {count = 2})"#,
+            "scatter: no part of the ground looks up and is less steep than 40 degrees",
+        ),
+        (
+            r#"scatter("s", box("a", 5), plane("b", 1), {count = 2})"#,
+            "scatter: there is no free place on the ground",
+        ),
+        (
+            r#"scatter("s", box("a", 5), plane("b", 1), {count = 2, scale = 2})"#,
+            "scatter: 'scale' must be {from, to}, got 2",
+        ),
+        (
+            r#"rock("r", 1, {detail = 9})"#,
+            "rock: 'detail' must be from 1 to 5",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
+fn impossible_buildings_are_explained() {
+    for (source, expected) in [
+        (
+            r#"wall("w", {{0, 0}, {1, 0}, {0, 0.01}})"#,
+            "wall: the wall turns back on itself at point 2",
+        ),
+        (
+            r#"wall("w", {{0, 0}, {1, 0}, {1, 0}, {2, 0}})"#,
+            "wall: points 2 and 3 are the same",
+        ),
+        (
+            r#"wall("w", {{0, 0, 0}, {1, 1, 0}})"#,
+            "wall: all points must have the same height",
+        ),
+        (
+            r#"wall("w", {{0, 0}, {1}})"#,
+            "wall: 'points': entry 2 must be {x, z}, got a list with 1 entries",
+        ),
+        (
+            r#"wall("w", {{0, 0}, {5, 0}}):opening(1, {at = {4.8, 1, 0}})"#,
+            "opening: the opening reaches beyond the wall or into another opening at {5.298, 1.002, 0.12}",
+        ),
+        (
+            r#"local w = wall("w", {{0, 0}, {5, 0}}) for i = 1, 2 do window("a" .. i, 1, {wall = w, at = {2, 1, 0}}) end"#,
+            "window: opening: the opening reaches beyond the wall or into another opening at {2.498, 1.002, 0.12}",
+        ),
+        (
+            r#"window("a", {1, 1}, {frame = 0.6})"#,
+            "window: 'frame' is too wide for this size",
+        ),
+        (
+            r#"door("a", {1, 2}, {leaves = 3})"#,
+            "door: 'leaves' must be 1 or 2",
+        ),
+        (
+            r#"archway({2, 2}, {rise = 1.5})"#,
+            "archway: 'rise' must be larger than 0 and at most half the width, higher arches are pointed",
+        ),
+        (
+            r#"stairs("s", {h = 3, turn = 45})"#,
+            "stairs: 'turn' must be 0, 90, 180, -90 or -180",
+        ),
+        (
+            r#"railing("r", {{0, 0, 0}, {0, 2, 0}})"#,
+            "railing: points 1 and 2 are too close together",
+        ),
+        (
+            r#"roof("r", {4, 3}, {kind = "gambrel", pitch = 70})"#,
+            "roof: 'steep' must be larger than 'pitch' and at most 89",
+        ),
+        (
+            r#"roof("r", {4, 0.4})"#,
+            "roof: 'gable' is too thick for this size",
+        ),
+        (
+            r#"arch("a", {2, 1}, {ring = 0})"#,
+            "arch: the size, 'ring' and 'depth' must be larger than zero",
+        ),
+        (
+            r#"column("c", {h = 1, r = 0.5})"#,
+            "column: 'r' is too large for this height",
+        ),
+        (
+            r#"column("c", {h = 3, r = 0.2, flutes = 3})"#,
+            "column: 'flutes' must be 0 or from 6 to 64",
+        ),
+        (
+            r#"box("a", 1):join("a")"#,
+            "join: an object cannot be joined with itself",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
+}
+
+#[test]
 fn surfaces_get_slots_and_grooves() {
     let mut scene = Scene::new();
     let report = try_run(
@@ -1637,6 +2332,14 @@ fn impossible_copies_are_explained() {
         (
             r#"group("a"):mirror("x")"#,
             "mirror: 'a' is a group without a mesh",
+        ),
+        (
+            r#"box("a", 1):array(2, {1, 0, 0}, {join = true, linked = true})"#,
+            "array: use either 'join' or 'linked'",
+        ),
+        (
+            r#"box("a", 1):mirror("x", {linked = true})"#,
+            "mirror: 'linked' needs a 'name' for the other object",
         ),
         (
             r#"box("a", 1):mirror("x", {name = "a"})"#,
