@@ -368,7 +368,7 @@ impl<'a> Plan<'a> {
         self.corners[after.index()].push(left);
         for &at in chosen {
             // An arc through the old corner has a point at the vertex
-            for i in 0..=self.segments {
+            for i in 1..self.segments {
                 let point = self.arcs[ring[at].index()][i];
                 if self.offset(point).length() < 1e-9 {
                     self.arcs[ring[at].index()][i] = v.0;
