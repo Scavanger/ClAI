@@ -22,7 +22,22 @@ macro_rules! sources {
 }
 
 sources![
-    "bolt", "gear", "thread", "handle", "cable", "vent", "groove"
+    "bolt",
+    "gear",
+    "thread",
+    "handle",
+    "cable",
+    "vent",
+    "groove",
+    "wall",
+    "opening",
+    "archway",
+    "window",
+    "door",
+    "floor",
+    "stairs",
+    "spiral_stairs",
+    "railing",
 ];
 
 /// The script behind a function, if it is not written in Rust.
@@ -33,7 +48,8 @@ pub fn source(name: &str) -> Option<&'static str> {
         .map(|(_, text)| *text)
 }
 
-fn generate(call: &mut Call, name: &str) -> Result<Ret, Fail> {
+/// Lets a script of the program answer the call.
+pub fn generate(call: &mut Call, name: &str) -> Result<Ret, Fail> {
     Ok(Ret::Generated {
         source: source(name).ok_or_else(|| Fail::new("internal error: no script"))?,
         this: call.this.clone(),

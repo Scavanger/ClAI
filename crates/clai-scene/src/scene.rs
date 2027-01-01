@@ -514,6 +514,27 @@ impl Scene {
         Ok(())
     }
 
+    /// Moves the origin of a node to a point in the scene, while its mesh and the nodes below it stay
+    /// where they are. An instance becomes independent of the others.
+    pub fn move_origin(&mut self, id: NodeId, to: DVec3) -> Result<(), SceneError> {
+        let offset = self.world(id)?.inverse().transform_point3(to);
+        let mut transform = self.node(id)?.transform;
+        transform.translation = transform.to_affine().transform_point3(offset);
+        if offset == DVec3::ZERO {
+            return Ok(());
+        }
+        self.set_transform(id, transform)?;
+        for child in self.children(Some(id)) {
+            self.node_mut(child)?.transform.translation -= offset;
+        }
+        if self.node(id)?.mesh.is_some() {
+            self.unlink(id)?;
+            let back = DAffine3::from_translation(-offset);
+            self.mesh_mut(id)?.transform(&back);
+        }
+        Ok(())
+    }
+
     /// Box around the meshes of some nodes in scene coordinates. `None` if they have none.
     pub fn bounds(
         &self,

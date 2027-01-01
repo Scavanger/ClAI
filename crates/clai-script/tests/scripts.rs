@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, bend, twist, taper, wrap, mirror, array, array_around, array_along, instance, unlink, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1723,6 +1723,182 @@ fn impossible_places_are_explained() {
         report.unwrap().warnings,
         ["distribute: the objects overlap by 0.5, there is too little space"]
     );
+}
+
+#[test]
+fn walls_get_doors_and_windows() {
+    let printed = output(
+        r#"
+        -- The outside does not depend on the direction of the line
+        local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+        local back = {{-4, 3}, {4, 3}, {4, -3}, {-4, -3}}
+        for i, points in {plan, back} do
+            local w = wall("w" .. i, points, {closed = true})
+            print(w:bounds().size, w:faces("outside"):bounds().size, w:faces("inside"):bounds().size, w:stats().volume)
+        end
+        local open = wall("open", {{0, 0}, {5, 0}, {5, -4}}, {depth = 0.2, line = "outside", h = 3})
+        print(open:bounds().min, open:bounds().max, open:faces("end"):count(), open:stats().closed)
+        print(open:faces("outside", {normal = {0, 0, 1}}):center(), open:faces("outside", {normal = {1, 0, 0}}):center())
+
+        -- The place only has to be near the wall
+        local faces, place = open:opening({1, 2}, {at = {2, 0, -1}})
+        print(place.at, place.rot, place.depth, faces:count(), open:stats().closed, open:bounds().size.y)
+        local hole, side = open:opening(0.8, {at = {4, 1, -2}, form = "circle"})
+        print(side.at, side.rot, hole:bounds().size)
+        -- A wall without tags has its outside at the closest side, and in the middle at the front
+        for i, z in {10, 9.9} do
+            local plain = box("plain" .. i, {4, 3, 0.3, at = {0, 1.5, 10}})
+            local _, found = plain:opening({0.5, 1}, {at = {z - 10, 1, z}})
+            print(found.at, found.rot.y)
+        end
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{8.24, 2.7, 6.24} {8.24, 2.7, 6.24} {7.76, 2.7, 5.76} 18.144",
+            "{8.24, 2.7, 6.24} {8.24, 2.7, 6.24} {7.76, 2.7, 5.76} 18.144",
+            "{0, 0, -4} {5, 3, 0} 2 true",
+            "{2.5, 1.5, 0} {5, 1.5, -2}",
+            "{2, 0, 0} {0, 0, 0} 0.2 3 true 3",
+            "{5, 1, -2} {0, 90, 0} {0.2, 0.8, 0.8}",
+            "{0, 1, 10.15} 0",
+            "{-0.1, 1, 9.85} 180",
+        ]
+    );
+    let printed = output(
+        r#"
+        local w = wall("w", {{-4, 0}, {4, 0}})
+        local a = window("a", {1, 1.2}, {wall = w, at = {-3, 0.9, 1}, panes = {2, 3}, trim = 0.1})
+        print(a:position(), a:parent(), a:bounds().min, a:bounds().max)
+        print(a:faces("glass"):bounds().size, a:faces("frame"):bounds().size, a:stats().closed)
+        local b = window("b", {1, 1.5}, {wall = w, at = {-1, 0.5, 0}, form = "pointed", sill = 0, glass = false, inset = 0.02})
+        print(b:bounds().min, b:bounds().max, b:tags().faces.glass)
+
+        local c = door("c", {1, 2.1}, {wall = w, at = {1, 0, 0}, open = 90})
+        local leaf = c:children()[1]
+        print(c:bounds().size.y, leaf, leaf:position(), leaf:faces("leaf"):bounds().min, leaf:faces("leaf"):bounds().max)
+        leaf:rotation({0, 0, 0})
+        print(leaf:faces("leaf"):bounds().min, leaf:faces("leaf"):bounds().max)
+        local d = door("d", {1.6, 2.2}, {wall = w, at = {3, 0, 0}, form = "arch", style = "planks", leaves = 2, handle = "none"})
+        for _, leaf in d:children() do print(leaf:name(), leaf:bounds().min, leaf:bounds().max) end
+
+        -- Without a wall they stand on their own
+        local free = window("free", 1, {at = {0, 1, 5}, rot = {0, 90, 0}, sill = 0})
+        print(free:bounds().min, free:bounds().max)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{-3, 0.9, 0.12} w (16v 12f) {-3.6, 0.8, -0.14} {-2.4, 2.2, 0.17}",
+            "{0.94, 1.14, 0.01} {1, 1.2, 0.07} true",
+            "{-1.5, 0.5, 0.03} {-0.5, 2, 0.1} nil",
+            "2.1 c_leaf (400v 312f) {-0.447, 0, -0.24} {0.553, 0.006, -1.014} {0.593, 2.047, -0.12}",
+            "{0.553, 0.006, -0.12} {1.447, 2.047, -0.08}",
+            "d_leaf1 {2.253, 0.006, -0.145} {2.9985, 2.14685, -0.08}",
+            "d_leaf2 {3.0015, 0.006, -0.145} {3.747, 2.14685, -0.08}",
+            "{-0.07, 1, 4.5} {0, 2, 5.5}",
+        ]
+    );
+}
+
+#[test]
+fn floors_and_stairs_connect_levels() {
+    let printed = output(
+        r#"
+        local plan = {{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}
+        local upper = floor("upper", plan, {h = 0.3, at = {0, 3, 0}, holes = {{1, -2}, {3, -2}, {3, 1}, {1, 1}}})
+        print(upper:bounds().min, upper:bounds().max, upper:faces("top"):normal(), upper:stats().volume)
+        print(upper:faces("hole"):bounds().min, upper:faces("hole"):bounds().max)
+
+        for _, kind in {"solid", "slab", "open"} do
+            local s = stairs(kind, {h = 3, steps = 15, kind = kind, going = 0.3})
+            print(kind, s:faces("tread"):bounds().min, s:faces("tread"):bounds().max, s:stats().closed)
+        end
+        local left = stairs("left", {h = 3, steps = 15, turn = 90, going = 0.3, at = {0, 1, 0}})
+        print(left:bounds().min, left:bounds().max, left:faces("landing"):center())
+        local right = stairs("right", {h = 3, steps = 15, turn = -180, going = 0.3, railing = "both"})
+        print(right:bounds().min, right:bounds().max, right:position())
+        local spiral = spiral_stairs("spiral", {h = 3, steps = 16, turn = 270, railing = false})
+        print(spiral:faces("tread"):bounds().max.y, spiral:faces("tread", {near = {0, 0.2, 1}}):center())
+
+        local rail = railing("rail", {{0, 0, 0}, {3, 1, 0}, {3, 1, 3}}, {h = 1, every = 1.5, at = {0, 2, 0}})
+        print(rail:bounds().min, rail:bounds().max, rail:position())
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "{-4, 2.7, -3} {4, 3, 3} {0, 1, 0} 12.6",
+            "{1, 2.7, -2} {3, 3, 1}",
+            "solid {-0.5, 0.2, -4.2} {0.5, 2.8, 0} true",
+            "slab {-0.5, 0.2, -4.2} {0.5, 2.8, 0} true",
+            "open {-0.46, 0.2, -4.2} {0.46, 2.8, 0.02} true",
+            "{-2.6, 1, -2.8} {0.5, 3.8, 0} {0, 2.4, -2.3}",
+            "{-0.5, 0, -2.8} {1.6, 3.70496, 0.3} {0, 0, 0}",
+            "2.8125 {0.107138, 0.1875, 0.586633}",
+            "{-0.02, 2, -0.0337882} {3.03168, 4.00262, 3.02} {0, 2, 0}",
+        ]
+    );
+}
+
+#[test]
+fn impossible_buildings_are_explained() {
+    for (source, expected) in [
+        (
+            r#"wall("w", {{0, 0}, {1, 0}, {0, 0.01}})"#,
+            "wall: the wall turns back on itself at point 2",
+        ),
+        (
+            r#"wall("w", {{0, 0}, {1, 0}, {1, 0}, {2, 0}})"#,
+            "wall: points 2 and 3 are the same",
+        ),
+        (
+            r#"wall("w", {{0, 0, 0}, {1, 1, 0}})"#,
+            "wall: all points must have the same height",
+        ),
+        (
+            r#"wall("w", {{0, 0}, {1}})"#,
+            "wall: 'points': entry 2 must be {x, z}, got a list with 1 entries",
+        ),
+        (
+            r#"wall("w", {{0, 0}, {5, 0}}):opening(1, {at = {4.8, 1, 0}})"#,
+            "opening: the opening reaches beyond the wall or into another opening at {5.298, 1.002, 0.12}",
+        ),
+        (
+            r#"local w = wall("w", {{0, 0}, {5, 0}}) for i = 1, 2 do window("a" .. i, 1, {wall = w, at = {2, 1, 0}}) end"#,
+            "window: opening: the opening reaches beyond the wall or into another opening at {2.498, 1.002, 0.12}",
+        ),
+        (
+            r#"window("a", {1, 1}, {frame = 0.6})"#,
+            "window: 'frame' is too wide for this size",
+        ),
+        (
+            r#"door("a", {1, 2}, {leaves = 3})"#,
+            "door: 'leaves' must be 1 or 2",
+        ),
+        (
+            r#"archway({2, 2}, {rise = 1.5})"#,
+            "archway: 'rise' must be larger than 0 and at most half the width, higher arches are pointed",
+        ),
+        (
+            r#"stairs("s", {h = 3, turn = 45})"#,
+            "stairs: 'turn' must be 0, 90, 180, -90 or -180",
+        ),
+        (
+            r#"railing("r", {{0, 0, 0}, {0, 2, 0}})"#,
+            "railing: points 1 and 2 are too close together",
+        ),
+        (
+            r#"box("a", 1):join("a")"#,
+            "join: an object cannot be joined with itself",
+        ),
+    ] {
+        let message = failure(source);
+        let message = message.lines().next().unwrap();
+        assert_eq!(message, format!("test.luau:1: {expected}"), "{source}");
+    }
 }
 
 #[test]

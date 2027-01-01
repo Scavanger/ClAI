@@ -3,14 +3,14 @@
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::{DAffine3, DQuat, DVec3};
-use clai_mesh::{Curve, Follow};
+use clai_mesh::{Curve, Follow, Mesh, Selection};
 use clai_scene::{NodeId, Scene, Transform};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 pub const TOPIC: Topic = Topic {
     name: "modify",
-    doc: "Mirror, repeat, link or thicken whole objects. Positions and axes are relative to the parent, \
+    doc: "Mirror, repeat, link, join or thicken whole objects. Positions and axes are relative to the parent, \
           as in object:move.",
     is_special: true,
     funcs: FUNCS,
@@ -239,6 +239,43 @@ sphere("bulb1", {r = 0.03}):array_along(frame, {count = 16, closed = true})"#,
     },
     Func {
         on: On::Object,
+        name: "pivot",
+        params: &[Param::required(
+            "point",
+            Kind::Vec3,
+            "new position of the object in scene coordinates",
+        )],
+        options: Options::NONE,
+        returns: "object",
+        doc: "Moves the point around which the object turns and scales, without moving the object \
+              or anything below it, for example to a hinge.",
+        example: r#"local lid = box("lid", {0.4, 0.02, 0.3, at = {0, 0.3, 0}})
+lid:pivot({0, 0.29, -0.15}):rotate({-60, 0, 0})"#,
+        run: |call| {
+            let id = call.object()?;
+            call.state.scene.move_origin(id, call.args.get("point")?)?;
+            Ok(Ret::Object(id))
+        },
+    },
+    Func {
+        on: On::Object,
+        name: "join",
+        params: &[Param::required(
+            "others",
+            Kind::Objects,
+            "one or several objects, which are deleted",
+        )],
+        options: Options::NONE,
+        returns: "selection",
+        doc: "Puts the meshes of other objects into this one without cutting anything, so that many \
+              loose parts become one object. All faces keep their tags. It is fast, but use union \
+              for a body without hidden faces. Returns the faces of the others.",
+        example: r#"local stool = cylinder("stool", {r = 0.2, h = 0.04, at = {0, 0.45, 0}})
+stool:join(cylinder("leg1", {r = 0.02, h = 0.45, at = {0.14, 0.22, 0}}):array_around(3))"#,
+        run: join,
+    },
+    Func {
+        on: On::Object,
         name: "instance",
         params: &[Param::required(
             "name",
@@ -343,6 +380,36 @@ fn mirror(call: &mut Call) -> Result<Ret, Fail> {
         mesh.mirror(axis * at, normal, weld)
     })?;
     Ok(Ret::Object(object))
+}
+
+fn join(call: &mut Call) -> Result<Ret, Fail> {
+    let object = call.object()?;
+    let others: Vec<NodeId> = call.args.get("others")?;
+    if others.contains(&object) {
+        return Err(Fail::new("an object cannot be joined with itself"));
+    }
+    let scene = &mut call.state.scene;
+    let inverse = scene.world(object)?.inverse();
+    let mut mesh = Mesh::clone(scene.mesh(object)?);
+    let mut selection = Selection::of_faces(&mesh, []);
+    for other in others {
+        let mut part = Mesh::clone(scene.mesh(other)?);
+        part.transform(&(inverse * scene.world(other)?));
+        selection = selection.union(&mesh.join(&part)?)?;
+        remove_alone(scene, other)?;
+    }
+    *scene.mesh_mut(object)? = mesh;
+    Ok(Ret::Selection(Selected { object, selection }))
+}
+
+/// Deletes an object, but not what is below it.
+pub fn remove_alone(scene: &mut Scene, object: NodeId) -> Result<(), Fail> {
+    let parent = scene.node(object)?.parent();
+    for child in scene.children(Some(object)) {
+        scene.set_parent(child, parent)?;
+    }
+    scene.remove(object)?;
+    Ok(())
 }
 
 fn array_along(call: &mut Call) -> Result<Ret, Fail> {

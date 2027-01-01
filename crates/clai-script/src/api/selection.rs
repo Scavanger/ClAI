@@ -94,16 +94,24 @@ const FUNCS: &[Func] = &[
     Func {
         on: On::Selection,
         name: "untag",
-        params: TAG,
+        params: &[Param::optional("tag", Kind::Text, "all tags if missing")],
         options: Options::NONE,
         returns: "selection",
         doc: "Removes a tag.",
         example: r#"box("crate", 1):faces("top"):untag("top")"#,
         run: |call| {
-            let tag: String = call.args.get("tag")?;
+            let tag: Option<String> = call.args.opt("tag")?;
             let selected = call.selected()?.clone();
             let mut mesh = call.state.scene.mesh_mut(selected.object)?;
-            mesh.remove_tag(&selected.selection, &tag)?;
+            let element = selected.selection.element();
+            let all = || {
+                let counts = mesh.tag_counts(element).into_iter();
+                counts.map(|(tag, _)| tag.to_owned()).collect()
+            };
+            let tags: Vec<String> = tag.map_or_else(all, |tag| vec![tag]);
+            for tag in tags {
+                mesh.remove_tag(&selected.selection, &tag)?;
+            }
             Ok(Ret::Selection(selected))
         },
     },

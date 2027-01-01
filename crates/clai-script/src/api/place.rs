@@ -1,7 +1,7 @@
 //! Functions that put objects into their place.
 
 use super::modify::LINKED;
-use super::object::change;
+use super::object::{change, hit_fields};
 use super::shapes::{NAME, PLACE, add};
 use crate::call::{Call, Fail, Module, Part, Ret, Selected, Target};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
@@ -176,6 +176,31 @@ box("lid", {0.8, 0.03, 0.5}):align(cabinet, {x = "center", y = "after", z = "cen
         example: r#"local part = box("part", 1):move({1.9, 0, 0.3}):rotate({0, 85, 0}):snap(0.5, {turn = 90})
 print(part:position(), part:rotation())"#,
         run: snap,
+    },
+    Func {
+        on: On::Selection,
+        name: "closest",
+        params: &[Param::required(
+            "point",
+            Kind::Vec3,
+            "any point in scene coordinates",
+        )],
+        options: Options::NONE,
+        returns: "{face, point, normal, distance}",
+        doc: "Finds the place on the selected faces that is closest to a point. The face is a \
+              selection.",
+        example: r#"local ball = sphere("ball", {r = 1})
+local hit = ball:faces():closest({3, 2, 0})
+print(hit.point, hit.normal)"#,
+        run: |call| {
+            let selected = call.selected()?;
+            let object = selected.object;
+            let mesh = call.state.scene.mesh(object)?;
+            let world = call.state.scene.world(object)?;
+            let hit = mesh.closest(&selected.selection, call.args.get("point")?, &world)?;
+            let hit = hit.ok_or_else(|| Fail::new("the selection is empty"))?;
+            Ok(hit_fields(object, mesh, hit))
+        },
     },
     Func {
         on: On::Global,

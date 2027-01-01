@@ -1,5 +1,6 @@
 //! Functions that combine solid objects.
 
+use super::modify::remove_alone;
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::{Boolean, Mesh, Selection};
@@ -130,11 +131,7 @@ fn combine(call: &mut Call, operation: Boolean) -> Result<Ret, Fail> {
     }
     if !keep {
         for other in others {
-            let parent = scene.node(other)?.parent();
-            for child in scene.children(Some(other)) {
-                scene.set_parent(child, parent)?;
-            }
-            scene.remove(other)?;
+            remove_alone(scene, other)?;
         }
     }
     *scene.mesh_mut(object)? = mesh;

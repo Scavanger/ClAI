@@ -170,6 +170,28 @@ fn applying_a_transform_moves_nothing() {
 }
 
 #[test]
+fn origins_can_be_moved() {
+    let (mut scene, nodes) = car();
+    let turned = Transform {
+        translation: dvec3(0.0, 1.0, 0.0),
+        rotation: DQuat::from_rotation_z(FRAC_PI_2),
+        scale: dvec3(-2.0, 1.0, 3.0),
+    };
+    scene.set_transform(nodes[0], turned).unwrap();
+    let centers = |scene: &Scene| nodes.map(|id| center(scene, id));
+    let before = centers(&scene);
+    for id in [nodes[0], nodes[1]] {
+        let hinge = dvec3(0.5, -3.0, 0.25);
+        scene.move_origin(id, hinge).unwrap();
+        let origin = scene.world(id).unwrap().translation;
+        assert!(origin.distance(hinge) < 1e-12);
+        for (now, before) in centers(&scene).into_iter().zip(before) {
+            assert!(now.distance(before) < 1e-12);
+        }
+    }
+}
+
+#[test]
 fn copies_share_their_mesh_until_one_is_edited() {
     let (mut scene, [car, front, _]) = car();
     let copy = scene.duplicate(car, "van").unwrap();

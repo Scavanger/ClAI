@@ -1,7 +1,9 @@
 //! Putting several meshes into one.
 
-use crate::id::{MAX_SLOTS, REMOVED};
+use crate::edit::{EditError, refuse};
+use crate::id::{FaceId, MAX_SLOTS, REMOVED};
 use crate::mesh::{Half, Mesh};
+use crate::select::Selection;
 
 /// Where the elements of an added mesh are. An element has its old index plus this number.
 #[derive(Clone, Copy, Debug)]
@@ -11,6 +13,16 @@ pub(crate) struct Offsets {
 }
 
 impl Mesh {
+    /// Adds another mesh without connecting it with this one or cutting anything. Returns its faces.
+    pub fn join(&mut self, other: &Mesh) -> Result<Selection, EditError> {
+        let Some(offsets) = self.append(other) else {
+            return refuse("the mesh would become too large");
+        };
+        let faces = self.faces().filter(|f| f.index() >= offsets.faces);
+        let faces: Vec<FaceId> = faces.collect();
+        Ok(Selection::of_faces(self, faces))
+    }
+
     /// Adds the elements of another mesh with their tags, attributes and surfaces. Nothing is
     /// connected. `None` if the mesh would become too large.
     pub(crate) fn append(&mut self, other: &Mesh) -> Option<Offsets> {

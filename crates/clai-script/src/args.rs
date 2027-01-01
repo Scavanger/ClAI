@@ -1,6 +1,6 @@
 //! Turns Luau values into checked arguments.
 
-use crate::call::{Arg, Args, Fail, Module, Part, Placed, Target};
+use crate::call::{Arg, Args, Fail, Module, Part, Placed, Plan, Target};
 use crate::host::{ObjectHandle, SelectionHandle};
 use crate::registry::{Default, Func, Kind, Param, hint, suggest};
 use clai_mesh::glam::{DVec2, DVec3};
@@ -278,6 +278,19 @@ fn convert(kind: Kind, value: &Value, scene: &Scene) -> Result<Arg, Problem> {
                 .map(Arg::Nums),
             None => finite(value).map(|n| Arg::Nums(vec![n])),
         },
+        Kind::Plan => return plan(value, scene).map(Arg::Plan),
+        Kind::Plans => {
+            let table = value.as_table().ok_or(Problem::Type)?;
+            let first: Value = table.raw_get(1).unwrap_or(Value::Nil);
+            if on_ground(&first).is_some() {
+                return plan(value, scene).map(|plan| Arg::Plans(vec![plan]));
+            }
+            let plans = items(table).enumerate().map(|(i, item)| {
+                plan(&item, scene)
+                    .map_err(|problem| in_item(i, problem, "a list of {x, z}", &item, scene))
+            });
+            return plans.collect::<Result<_, _>>().map(Arg::Plans);
+        }
         Kind::Target => match handle::<SelectionHandle>(value) {
             Some(SelectionHandle(selected)) => Some(Arg::Target(Target::Faces(selected))),
             None => {
@@ -372,6 +385,22 @@ fn outline(value: &Value, scene: &Scene) -> Result<Vec<DVec2>, Problem> {
         flat(&item).ok_or_else(|| wrong_item(i, "{x, y}", &item, scene))
     };
     items(table).enumerate().map(point).collect()
+}
+
+/// The points of a line on the ground.
+fn plan(value: &Value, scene: &Scene) -> Result<Plan, Problem> {
+    let table = value.as_table().ok_or(Problem::Type)?;
+    let point = |(i, item): (usize, Value)| {
+        on_ground(&item).ok_or_else(|| wrong_item(i, "{x, z}", &item, scene))
+    };
+    let points = items(table).enumerate().map(point);
+    points.collect::<Result<_, _>>().map(Plan)
+}
+
+/// `{x, z}`, or a point with its height.
+fn on_ground(value: &Value) -> Option<DVec3> {
+    let point = list(value, finite).map(|[x, z]| DVec3::new(x, 0.0, z));
+    point.or_else(|| vector(value))
 }
 
 /// `{outline, at = {x, y, z}, rot = {x, y, z}}`.
