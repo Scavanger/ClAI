@@ -9,17 +9,18 @@ use clai_mesh::glam::{DVec3, Vec3};
 use clai_scene::{NodeId, Scene};
 use std::sync::Arc;
 
-/// The format has no unit, but programs for 3D printing expect millimetres and Z up.
-pub const SPACE: Space = Space::z_up(0.001);
-
-/// Must not start with "solid", because text files do.
-const HEADER: &[u8] = b"ClAI, millimetres, Z up";
 const HEADER_SIZE: usize = 80;
 const TRIANGLE_SIZE: usize = 50;
 
-pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<OutputFile>, IoError> {
+pub fn export(
+    scene: &Scene,
+    objects: &[NodeId],
+    name: &str,
+    space: Space,
+) -> Result<Vec<OutputFile>, IoError> {
     let mut count: u32 = 0;
-    let mut bytes = HEADER.to_vec();
+    // Must not start with "solid", because text files do
+    let mut bytes = format!("ClAI, {}", space.describe()).into_bytes();
     bytes.resize(HEADER_SIZE + 4, 0);
     for id in with_faces(scene, objects)? {
         let mesh = placed(scene, id)?;

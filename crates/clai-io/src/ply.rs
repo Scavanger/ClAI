@@ -12,10 +12,12 @@ use clai_scene::{NodeId, Scene};
 use std::fmt::Write;
 use std::sync::Arc;
 
-/// The format has neither. Most programs expect Z up.
-pub const SPACE: Space = Space::z_up(1.0);
-
-pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<OutputFile>, IoError> {
+pub fn export(
+    scene: &Scene,
+    objects: &[NodeId],
+    name: &str,
+    space: Space,
+) -> Result<Vec<OutputFile>, IoError> {
     let mut vertices = Vertices::default();
     let mut faces: Vec<Vec<u32>> = Vec::new();
     let (mut has_uvs, mut has_colors) = (false, false);
@@ -31,8 +33,10 @@ pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<Outpu
     }
 
     let is_large = faces.iter().any(|face| face.len() > usize::from(u8::MAX));
-    let mut header =
-        String::from("ply\nformat binary_little_endian 1.0\ncomment ClAI, metres, Z up\n");
+    let mut header = format!(
+        "ply\nformat binary_little_endian 1.0\ncomment ClAI, {}\n",
+        space.describe()
+    );
     let count = vertices.positions.len();
     let mut lines = |text: std::fmt::Arguments| {
         header.write_fmt(text).map_err(IoError::new)?;

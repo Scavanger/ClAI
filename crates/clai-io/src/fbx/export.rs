@@ -296,18 +296,21 @@ impl Writer {
             .record(time)
             .field("Creator", creator);
 
-        let axes = AXES.into_iter().zip(space.axes()).flat_map(|(name, axis)| {
-            let [x, y, _] = axis.abs().to_array();
-            let number = if x > 0.5 {
-                0
-            } else if y > 0.5 {
-                1
-            } else {
-                2
-            };
-            let sign = axis.element_sum().signum() as i32;
-            [int(name, number), int(&format!("{name}Sign"), sign)]
-        });
+        let axes = AXES
+            .into_iter()
+            .zip(space.with_usual_front().axes())
+            .flat_map(|(name, axis)| {
+                let [x, y, _] = axis.abs().to_array();
+                let number = if x > 0.5 {
+                    0
+                } else if y > 0.5 {
+                    1
+                } else {
+                    2
+                };
+                let sign = axis.element_sum().signum() as i32;
+                [int(name, number), int(&format!("{name}Sign"), sign)]
+            });
         // The format counts in centimetres
         let unit = Value::from(space.unit() * 100.0);
         let unit = property("UnitScaleFactor", "double", "Number", "", [unit]);

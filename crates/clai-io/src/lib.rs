@@ -7,6 +7,7 @@ mod dae;
 mod fbx;
 mod gltf;
 mod hierarchy;
+mod layout;
 mod materials;
 mod obj;
 mod ply;
@@ -22,10 +23,10 @@ mod vertices;
 mod xml;
 
 pub use access::{AccessError, FileAccess};
+pub use layout::{App, Layout, Up};
 
 use clai_mesh::Mesh;
 use clai_scene::{NodeId, Scene, SceneError};
-use space::Space;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -114,24 +115,17 @@ pub fn export(
     scene: &Scene,
     objects: &[NodeId],
     format: Format,
+    layout: Layout,
     name: &str,
 ) -> Result<Vec<OutputFile>, IoError> {
-    let space = match format {
-        Format::Obj | Format::Gltf | Format::Glb => Space::CLAI,
-        Format::Dae => dae::SPACE,
-        Format::Usd | Format::Usda | Format::Usdc | Format::Usdz => Space::CLAI,
-        Format::Stl => stl::SPACE,
-        Format::Ply => ply::SPACE,
-        Format::ThreeMf => threemf::SPACE,
-        Format::Fbx => fbx::SPACE,
-    };
+    let space = layout.of_new(format)?;
     let scene = &space.enter(scene, &with_children(scene, objects)?)?;
     match format {
-        Format::Obj => obj::export(scene, objects, name),
+        Format::Obj => obj::export(scene, objects, name, space, layout.app.is_none()),
         Format::Gltf => gltf::export(scene, objects, name, false),
         Format::Glb => gltf::export(scene, objects, name, true),
-        Format::Stl => stl::export(scene, objects, name),
-        Format::Ply => ply::export(scene, objects, name),
+        Format::Stl => stl::export(scene, objects, name, space),
+        Format::Ply => ply::export(scene, objects, name, space),
         Format::ThreeMf => threemf::export(scene, objects, name),
         Format::Fbx => fbx::export(scene, objects, name, space),
         Format::Dae => dae::export(scene, objects, name, space),
@@ -152,20 +146,22 @@ pub struct Imported {
 
 /// Adds the content of a file to the scene.
 ///
-/// `name` is used for objects that have none. `read` loads other files the first one refers
+/// `name` is used for objects that have none. What `layout` tells counts more than the file. `read` loads other files the first one refers
 /// to, with paths relative to it.
 pub fn import(
     scene: &mut Scene,
     format: Format,
+    layout: Layout,
     name: &str,
     bytes: &[u8],
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, IoError>,
 ) -> Result<Imported, IoError> {
+    let usual = format.space();
     let (imported, space) = match format {
-        Format::Obj => (obj::import(scene, name, bytes)?, Space::CLAI),
-        Format::Gltf | Format::Glb => (gltf::import(scene, name, bytes, read)?, Space::CLAI),
-        Format::Stl => (stl::import(scene, name, bytes)?, stl::SPACE),
-        Format::Ply => (ply::import(scene, name, bytes)?, ply::SPACE),
+        Format::Obj => (obj::import(scene, name, bytes)?, usual),
+        Format::Gltf | Format::Glb => (gltf::import(scene, name, bytes, read)?, usual),
+        Format::Stl => (stl::import(scene, name, bytes)?, usual),
+        Format::Ply => (ply::import(scene, name, bytes)?, usual),
         Format::ThreeMf => threemf::import(scene, name, bytes)?,
         Format::Fbx => fbx::import(scene, name, bytes)?,
         Format::Dae => dae::import(scene, name, bytes)?,
@@ -173,6 +169,7 @@ pub fn import(
             usd::import(scene, name, bytes, read)?
         }
     };
+    let space = layout.of_file(format, space);
     space.leave(scene, &imported.roots)?;
     Ok(imported)
 }

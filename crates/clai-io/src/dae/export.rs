@@ -246,11 +246,7 @@ impl Writer {
                 writeln!(libraries, "<library_{name}>\n{content}</library_{name}>")?;
             }
         }
-        let up = if space.axes()[1].y > 0.5 {
-            "Y_UP"
-        } else {
-            "Z_UP"
-        };
+        let up = if space.is_z_up() { "Z_UP" } else { "Y_UP" };
         let unit = Num(space.unit());
         let unit_name = match space.unit() {
             1.0 => "meter",

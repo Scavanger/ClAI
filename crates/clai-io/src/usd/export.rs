@@ -124,7 +124,7 @@ impl Writer {
         let root = whole.or(paths.into_iter().next());
         let root = root.as_ref().and_then(Path::name).unwrap_or_default();
         let root = token(root);
-        let up = if space.axes()[1].y > 0.5 { "Y" } else { "Z" };
+        let up = if space.is_z_up() { "Z" } else { "Y" };
         let layer = self
             .data
             .create_spec(Path::abs_root(), SpecType::PseudoRoot);

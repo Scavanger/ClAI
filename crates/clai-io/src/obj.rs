@@ -1,5 +1,7 @@
-//! Wavefront OBJ. Groups are the tags of faces.
+//! Wavefront OBJ. Groups are the tags of faces, or the objects for programs that make an object
+//! of each group.
 
+use crate::space::Space;
 use crate::surface::Surface;
 use crate::text::{Num, numbers};
 use crate::{Imported, IoError, OutputFile, materials, placed, with_faces};
@@ -13,9 +15,16 @@ use std::sync::Arc;
 /// Name of the group for faces without tags.
 const NO_GROUP: &str = "default";
 
-pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<OutputFile>, IoError> {
+pub fn export(
+    scene: &Scene,
+    objects: &[NodeId],
+    name: &str,
+    space: Space,
+    with_tags: bool,
+) -> Result<Vec<OutputFile>, IoError> {
     let mut writer = Writer {
-        text: "# ClAI, metres, Y up\n".to_owned(),
+        text: format!("# ClAI, {}\n", space.describe()),
+        with_tags,
         points: 0,
         uvs: 0,
         normals: 0,
@@ -31,6 +40,7 @@ pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<Outpu
 
 struct Writer {
     text: String,
+    with_tags: bool,
     /// Number of lines of each kind so far. Indices count through the whole file.
     points: usize,
     uvs: usize,
@@ -70,8 +80,12 @@ impl Writer {
         }
 
         let mut group = String::new();
+        if !self.with_tags {
+            writeln!(self.text, "g {}", group_name(name))?;
+        }
         for f in mesh.faces() {
-            let tags: Vec<&str> = mesh.face_tags(f).collect();
+            let tags = mesh.face_tags(f).filter(|_| self.with_tags);
+            let tags: Vec<&str> = tags.collect();
             let new_group = if tags.is_empty() {
                 NO_GROUP.to_owned()
             } else {
@@ -98,6 +112,11 @@ impl Writer {
         }
         Ok(())
     }
+}
+
+/// Words of a group are separate groups.
+fn group_name(object: &str) -> String {
+    object.split_whitespace().collect::<Vec<_>>().join("_")
 }
 
 fn key2(v: DVec2) -> [u64; 2] {
@@ -178,7 +197,11 @@ pub fn import(scene: &mut Scene, name: &str, bytes: &[u8]) -> Result<Imported, I
             }),
             "g" | "usemtl" => {
                 if keyword == "g" {
-                    let names = words.filter(|&name| name != NO_GROUP && name != "off");
+                    let object = objects.last().and_then(|object| object.name.as_deref());
+                    let object = object.map(group_name);
+                    let names = words.filter(|&name| {
+                        name != NO_GROUP && name != "off" && Some(name) != object.as_deref()
+                    });
                     group_tags = names.map(str::to_owned).collect();
                 } else {
                     material = Some(rest()).filter(|name| !name.is_empty());

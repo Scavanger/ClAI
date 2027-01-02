@@ -47,6 +47,34 @@ impl Space {
         self.unit
     }
 
+    pub fn with_unit(self, unit: f64) -> Self {
+        Self { unit, ..self }
+    }
+
+    /// For comments in files that cannot tell it otherwise.
+    pub fn describe(&self) -> String {
+        let up = if self.is_z_up() { 'Z' } else { 'Y' };
+        match self.unit {
+            1.0 => format!("metres, {up} up"),
+            0.01 => format!("centimetres, {up} up"),
+            0.001 => format!("millimetres, {up} up"),
+            unit => format!("units of {unit} m, {up} up"),
+        }
+    }
+
+    pub fn is_z_up(&self) -> bool {
+        self.axes.y_axis == DVec3::Z
+    }
+
+    /// The same with the front where programs usually expect it. They turn models from files
+    /// that name another direction.
+    pub fn with_usual_front(self) -> Self {
+        match self.is_z_up() {
+            true => Self::z_up(self.unit),
+            false => Self::y_up(self.unit),
+        }
+    }
+
     /// Z up and the front towards -Y, as in Blender and in programs for 3D printing.
     pub const fn z_up(unit: f64) -> Self {
         Self {

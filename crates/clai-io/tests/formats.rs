@@ -1,7 +1,7 @@
 //! Tests of the file formats through the public interface.
 
-use clai_io::{Format, Imported, IoError, OutputFile, export, import};
-use clai_mesh::glam::{DQuat, DVec2, DVec3, DVec4, dvec2, dvec3};
+use clai_io::{App, Format, Imported, IoError, Layout, OutputFile, Up, export, import};
+use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, DVec4, dvec2, dvec3};
 use clai_mesh::{Domain, Element, Mesh, Selection, attr, primitives};
 use clai_scene::{NodeId, Scene, Transform};
 use proptest::prelude::*;
@@ -40,18 +40,33 @@ fn sample() -> Scene {
 }
 
 fn write(scene: &Scene, name: &str) -> Vec<OutputFile> {
+    write_for(Layout::default(), scene, name)
+}
+
+fn write_for(layout: Layout, scene: &Scene, name: &str) -> Vec<OutputFile> {
     let format = Format::of(Path::new(name)).unwrap();
-    export(scene, &scene.children(None), format, name).unwrap()
+    export(scene, &scene.children(None), format, layout, name).unwrap()
 }
 
 fn read(files: &[OutputFile]) -> Result<(Scene, Imported), IoError> {
+    read_from(Layout::default(), files)
+}
+
+fn read_from(layout: Layout, files: &[OutputFile]) -> Result<(Scene, Imported), IoError> {
     let mut scene = Scene::new();
     let format = Format::of(Path::new(&files[0].name)).unwrap();
     let mut others = |name: &str| {
         let file = files.iter().find(|file| file.name == name);
         Ok(file.expect("unknown file").bytes.clone())
     };
-    let imported = import(&mut scene, format, "file", &files[0].bytes, &mut others)?;
+    let imported = import(
+        &mut scene,
+        format,
+        layout,
+        "file",
+        &files[0].bytes,
+        &mut others,
+    )?;
     for (id, _) in scene.iter() {
         if let Ok(mesh) = scene.mesh(id) {
             mesh.validate().unwrap();
@@ -297,7 +312,14 @@ fn custom_normals_and_colors_survive() {
 fn parts_of_a_scene_keep_their_place() {
     let scene = sample();
     let post = scene.find("post").unwrap();
-    let files = export(&scene, &[post, post], Format::Glb, "post.glb").unwrap();
+    let files = export(
+        &scene,
+        &[post, post],
+        Format::Glb,
+        Layout::default(),
+        "post.glb",
+    )
+    .unwrap();
     let (copy, _) = read(&files).unwrap();
     assert_eq!(names(&copy), ["post"]);
     let center = |scene: &Scene| {
@@ -307,8 +329,9 @@ fn parts_of_a_scene_keep_their_place() {
     assert!(center(&scene).distance(center(&copy)) < 1e-6);
 
     let empty = Scene::new();
-    assert!(export(&empty, &[], Format::Glb, "a.glb").is_err());
-    assert!(export(&empty, &[], Format::Obj, "a.obj").is_err());
+    for (format, name) in [(Format::Glb, "a.glb"), (Format::Obj, "a.obj")] {
+        assert!(export(&empty, &[], format, Layout::default(), name).is_err());
+    }
 }
 
 #[test]
@@ -994,7 +1017,15 @@ def Xform "axle" {
             let missing = || IoError::new(format!("there is no file '{name}'"));
             file.map(|file| file.bytes.clone()).ok_or_else(missing)
         };
-        let imported = import(&mut scene, Format::Usda, "x", &files[0].bytes, &mut read).unwrap();
+        let imported = import(
+            &mut scene,
+            Format::Usda,
+            Layout::default(),
+            "x",
+            &files[0].bytes,
+            &mut read,
+        )
+        .unwrap();
         (scene, imported.warnings)
     };
     let (scene, warnings) = open(&files("parts"));
@@ -1128,6 +1159,79 @@ fn broken_dae_files_are_refused() {
     }
 }
 
+const APPS: [App; 5] = [App::Blender, App::Maya, App::Unity, App::Godot, App::Unreal];
+
+fn for_app(app: App) -> Layout {
+    Layout {
+        app: Some(app),
+        ..Layout::default()
+    }
+}
+
+#[test]
+fn files_for_a_program_can_be_read_again() {
+    let scene = rich_sample();
+    let names = [
+        "a.obj", "a.fbx", "a.usda", "a.usdc", "a.dae", "a.stl", "a.ply", "a.glb", "a.3mf",
+    ];
+    for name in names {
+        for app in APPS {
+            let layout = for_app(app);
+            let files = write_for(layout, &scene, name);
+            let (copy, _) = read_from(layout, &files).unwrap();
+            assert_same_whole(&scene, &copy, 1e-4);
+        }
+    }
+}
+
+#[test]
+fn obj_has_one_group_per_object_for_programs() {
+    let mut scene = sample();
+    let post = scene.find("post").unwrap();
+    scene.rename(post, "my post").unwrap();
+    let files = write_for(for_app(App::Unreal), &scene, "a.obj");
+    let text = String::from_utf8(files[0].bytes.clone()).unwrap();
+    assert!(text.starts_with("# ClAI, centimetres, Z up\n"), "{text}");
+    let groups: Vec<&str> = text.lines().filter(|line| line.starts_with("g ")).collect();
+    assert_eq!(groups, ["g crate", "g my_post", "g post2"]);
+    // They are not read as tags
+    let (copy, _) = read_from(for_app(App::Unreal), &files).unwrap();
+    assert!(mesh(&copy, "my post").tag_counts(Element::Face).is_empty());
+}
+
+#[test]
+fn programs_get_their_axes_and_units() {
+    // Half a metre to the right, two up and three to the front
+    let mut scene = Scene::new();
+    let mut point = primitives::cuboid(DVec3::splat(0.1), [1; 3]).unwrap();
+    point.transform(&DAffine3::from_translation(dvec3(0.5, 2.0, 3.0)));
+    scene.add("point", Some(Arc::new(point))).unwrap();
+    // Read as if the file had the coordinates of ClAI
+    let plain = Layout {
+        up: Some(Up::Y),
+        unit: Some(1.0),
+        ..Layout::default()
+    };
+    for (app, name, expected) in [
+        (App::Blender, "a.obj", dvec3(0.5, 2.0, 3.0)),
+        (App::Blender, "a.stl", dvec3(0.5, -3.0, 2.0)),
+        (App::Blender, "a.fbx", dvec3(0.5, -3.0, 2.0)),
+        (App::Maya, "a.obj", dvec3(50.0, 200.0, 300.0)),
+        (App::Maya, "a.usda", dvec3(50.0, 200.0, 300.0)),
+        (App::Unity, "a.fbx", dvec3(0.5, 2.0, 3.0)),
+        (App::Godot, "a.dae", dvec3(0.5, 2.0, 3.0)),
+        (App::Unreal, "a.obj", dvec3(300.0, 50.0, 200.0)),
+        (App::Unreal, "a.fbx", dvec3(300.0, 50.0, 200.0)),
+        (App::Unreal, "a.usda", dvec3(300.0, 50.0, 200.0)),
+    ] {
+        let files = write_for(for_app(app), &scene, name);
+        let (copy, _) = read_from(plain, &files).unwrap();
+        let center = joined(&copy).bounds().unwrap();
+        let center = (center.min + center.max) * 0.5;
+        assert!(center.distance(expected) < 1e-4, "{app:?} {name}: {center}");
+    }
+}
+
 #[test]
 fn formats_are_known_by_extension() {
     assert_eq!(Format::of(Path::new("a/b.GLB")), Ok(Format::Glb));
@@ -1175,7 +1279,7 @@ proptest! {
         let format = Format::of(Path::new(name)).unwrap();
         let data = files.get(1).map(|file| file.bytes.clone());
         let mut others = |_: &str| Ok(data.clone().unwrap_or_default());
-        if import(&mut scene, format, "x", &files[0].bytes, &mut others).is_ok() {
+        if import(&mut scene, format, Layout::default(), "x", &files[0].bytes, &mut others).is_ok() {
             for (id, node) in scene.iter() {
                 if node.mesh().is_some() {
                     prop_assert_eq!(scene.mesh(id).unwrap().validate(), Ok(()));

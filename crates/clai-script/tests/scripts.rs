@@ -935,7 +935,34 @@ fn files_are_written_only_after_success() {
         ["odd.obj: 1 points, lines or curved surfaces skipped"]
     );
 
+    // A file for a program has other axes and another unit
+    let source = r#"
+        local sign = box("sign", {1, 2, 0.5, at = {0, 1, 3}})
+        export("sign.obj", sign, {app = "unreal"})
+        local function show(object)
+            local bounds = object:bounds()
+            print(bounds.center, bounds.size)
+        end
+        show(import("sign.obj", {app = "unreal"}))
+        show(import("sign.obj", {up = "z", unit = 1}))
+        export("sign.stl", "sign", {up = "y", unit = 0.0254})
+        show(import("sign.stl", {up = "y", unit = 0.0254}))
+    "#;
+    let same = "{0, 1, 3} {1, 2, 0.5}";
+    assert_eq!(
+        run(source).unwrap().log,
+        [same, "{300, 100, 0} {50, 200, 100}", same]
+    );
+
     for (source, expected) in [
+        (
+            r#"export("a.glb", {}, {up = "z"})"#,
+            "export: the format itself defines the axes and the unit, leave 'up' and 'unit' out",
+        ),
+        (
+            r#"export("a.fbx", {}, {unit = 0})"#,
+            "export: 'unit' must be from 0.000001 to 1000000",
+        ),
         (
             r#"export("../a.glb")"#,
             "export: '../a.glb' is outside the allowed directories, start clai with --allow to add one",
@@ -1015,7 +1042,7 @@ fn docs_find_topics_and_functions() {
     assert_eq!(two.matches("  r: number").count(), 1);
     // Words that are no names are searched in the descriptions
     let found = docs::lookup("write objects file").unwrap();
-    assert!(found.starts_with("export(path, [objects]) - "), "{found}");
+    assert!(found.starts_with("export(path, [objects], {"), "{found}");
     assert!(docs::lookup("hyperspace").is_err());
 }
 
@@ -2662,6 +2689,8 @@ fn games_get_levels_and_hulls() {
         print(export_game("a.glb"))
         export_game("b.glb", {"post"}, {lods = 100, hulls = 1, engine = "godot"})
         export_game("c.glb", {"post", "knob"}, {lods = {}, engine = "unreal"})
+        export_game("d.obj", "crate", {lods = {}, hulls = 0, engine = "unreal"})
+        print(import("d.obj", {unit = 1}):bounds().center)
     "#;
     let report = run(source).unwrap();
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
@@ -2673,8 +2702,10 @@ fn games_get_levels_and_hulls() {
         "{}",
         lines[0]
     );
-    // Nothing of this stays in the scene
-    assert_eq!(report.changes.len(), 5);
+    // In centimetres with the front along X and Z up
+    assert_eq!(report.log[1], "{0, 300, 50}");
+    // Nothing of this stays in the scene, apart from what was imported
+    assert_eq!(report.changes.len(), 6);
 
     let names = r#"
         local function names(object, before)

@@ -55,7 +55,7 @@ clai docs box           # explains one of them, or a topic such as deform
 
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
-- Files can be imported and exported as glTF (`.glb`, `.gltf`), OBJ, FBX, USD, DAE, STL, PLY and 3MF.
+- Files can be imported and exported as glTF (`.glb`, `.gltf`), OBJ, FBX, USD, DAE, STL, PLY and 3MF, with the axes and the unit that Blender, Maya, Unity, Godot or Unreal expect.
 - Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a house in a landscape](examples/house.luau) (below), [a modular wall kit](examples/wall_kit.luau), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a kettle](examples/kettle.luau), [a hydrant with levels of detail and collision hulls](examples/hydrant.luau) (below), [a motor with gears](examples/gearmotor.luau) (below), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
 
 ![A small house with a porch, a picket fence and stepping stones on hilly ground between firs, rendered by ClAI](Doc/images/house.png)
@@ -83,6 +83,7 @@ cargo run --release -p clai -- doctor
 - [Requirements](Doc/requirements.md)
 - [Architecture](Doc/architecture.md)
 - [Script reference](Doc/api.md)
+- [File formats](Doc/formats.md)
 
 **Coding agents:** read [Doc/Agents/AGENTS.md](Doc/Agents/AGENTS.md) before you change anything in this repository.
 
