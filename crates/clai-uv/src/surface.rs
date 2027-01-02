@@ -1,9 +1,11 @@
 //! The part of a mesh that is unwrapped, divided into charts.
 
+use crate::grid::DOME;
 use clai_mesh::glam::{DMat3, DVec3};
 use clai_mesh::{
-    EdgeId, FaceId, HalfId, Look, Mesh, SMOOTH_ANGLE, Seam, Selection, SelectionError,
+    EdgeId, FaceId, HalfId, Look, Mesh, SMOOTH_ANGLE, Seam, Selection, SelectionError, VertId,
 };
+use std::collections::{HashMap, HashSet};
 
 /// Faces that are not unwrapped belong to this group.
 pub(crate) const NONE: u32 = u32::MAX;
@@ -11,20 +13,29 @@ pub(crate) const NONE: u32 = u32::MAX;
 /// Edges that bend less than this in degrees are never hard, unless they were made so.
 const CLEAR: f64 = SMOOTH_ANGLE + 6.0;
 
+/// The same as [`DOME`] for rough ground.
+const GROUND: f64 = 0.02;
+
+/// Only with this many faces, rough ground would leave too many pieces.
+const MANY: usize = 400;
+
 /// Divides faces into groups, and says where a texture is cut within a group.
 pub(crate) struct Surface<'a> {
     pub mesh: &'a Mesh,
     /// The group of each face by index.
     pub groups: Vec<u32>,
     pub is_cut: Vec<bool>,
+    /// Where the light changes, so that nobody notices a cut.
+    is_hard: Vec<bool>,
+    /// For each face of rough ground by index, the direction it is seen from as a whole.
+    ground: Vec<DVec3>,
     /// Unit normal of each face by index.
     pub normals: Vec<DVec3>,
-    /// Edges sharper than this look hard, in degrees. Without it their own look counts.
-    pub angle: Option<f64>,
 }
 
 impl<'a> Surface<'a> {
-    /// All selected faces in one group, cut only at the seams that are given.
+    /// All selected faces in one group, cut only at the seams that are given. Edges sharper than
+    /// the angle in degrees are hard, without it those that look hard.
     pub fn new(
         mesh: &'a Mesh,
         faces: &Selection,
@@ -36,8 +47,9 @@ impl<'a> Surface<'a> {
             mesh,
             groups: vec![NONE; count],
             is_cut: vec![false; edges],
+            is_hard: vec![false; edges],
+            ground: vec![DVec3::ZERO; count],
             normals: vec![DVec3::ZERO; count],
-            angle,
         };
         for f in mesh.faces_of(faces)? {
             surface.groups[f.index()] = 0;
@@ -47,8 +59,197 @@ impl<'a> Surface<'a> {
         }
         for e in mesh.edges() {
             surface.is_cut[e.index()] = mesh.seam(e) == Seam::Cut;
+            surface.is_hard[e.index()] = mesh.seam(e) != Seam::Whole
+                && match angle {
+                    Some(angle) => mesh.is_sharp(e, angle),
+                    // Of a round part with few segments, some edges may look hard and others not
+                    None => {
+                        mesh.looks_hard(e)
+                            && (mesh.look(e) == Look::Hard || mesh.is_sharp(e, CLEAR))
+                    }
+                };
+        }
+        if angle.is_none() {
+            surface.soften();
         }
         Ok(surface)
+    }
+
+    /// Rough surfaces have hard edges everywhere, which start and end at random. To divide them
+    /// there would leave thousands of pieces.
+    fn soften(&mut self) {
+        let faces: Vec<FaceId> = self.faces().collect();
+        for shell in self.parts(&faces, |_| true) {
+            for up in self.views(&shell) {
+                let is_above = |f: FaceId| self.normal(f).dot(up) >= GROUND;
+                let is_open = |f: FaceId| self.ground[f.index()] == DVec3::ZERO && is_above(f);
+                let parts = self.parts(&shell, is_open).into_iter();
+                let rough: Vec<Vec<FaceId>> = parts.filter(|part| self.is_rough(part)).collect();
+                for part in rough {
+                    part.iter().for_each(|f| self.ground[f.index()] = up);
+                    self.keep_hard(&part, 180.0);
+                }
+            }
+            let is_rest = |f: &FaceId| self.ground[f.index()] == DVec3::ZERO;
+            let rest: Vec<FaceId> = shell.into_iter().filter(is_rest).collect();
+            for limit in [50.0, 65.0, 80.0] {
+                if !self.has_loose_ends(&rest) {
+                    break;
+                }
+                self.keep_hard(&rest, limit);
+            }
+        }
+    }
+
+    /// Connected parts of those faces that are wanted.
+    fn parts(&self, faces: &[FaceId], is_wanted: impl Fn(FaceId) -> bool) -> Vec<Vec<FaceId>> {
+        let mut done = vec![false; self.groups.len()];
+        let mut parts = Vec::new();
+        for &first in faces.iter().filter(|f| is_wanted(**f)) {
+            if std::mem::replace(&mut done[first.index()], true) {
+                continue;
+            }
+            let mut part = vec![first];
+            let mut i = 0;
+            while let Some(&f) = part.get(i) {
+                i += 1;
+                for h in self.mesh.face_halves(f) {
+                    let next = self.across(h).filter(|f| is_wanted(*f));
+                    part.extend(next.filter(|f| !std::mem::replace(&mut done[f.index()], true)));
+                }
+            }
+            parts.push(part);
+        }
+        parts
+    }
+
+    /// Directions from which faces could be ground.
+    fn views(&self, faces: &[FaceId]) -> Vec<DVec3> {
+        if faces.len() < MANY {
+            return Vec::new();
+        }
+        let area = |f: &FaceId| self.mesh.face_area(*f);
+        let largest = faces.iter().max_by(|a, b| area(a).total_cmp(&area(b)));
+        let sum: DVec3 = faces.iter().map(|&f| self.mesh.face_area_vector(f)).sum();
+        let mut views = vec![
+            DVec3::Y,
+            DVec3::Z,
+            DVec3::X,
+            -DVec3::X,
+            -DVec3::Z,
+            -DVec3::Y,
+        ];
+        // Ground that is turned has a large bottom, or it is open
+        views.extend(largest.map(|&f| -self.normal(f)));
+        views.push(sum.normalize_or_zero());
+        views.retain(|view| *view != DVec3::ZERO);
+        views
+    }
+
+    /// Whether faces that are all seen from one side are rough ground: it ends at sharp edges,
+    /// unlike one side of a rock, and many hard edges within it do not divide anything or divide
+    /// nearly all faces from each other.
+    fn is_rough(&self, faces: &[FaceId]) -> bool {
+        if faces.len() < MANY {
+            return false;
+        }
+        let mut is_part = vec![false; self.groups.len()];
+        faces.iter().for_each(|f| is_part[f.index()] = true);
+        let (regions, count) = self.regions(faces, |e| self.is_hard(e));
+        let (mut border, mut sharp, mut hard, mut useless) = (0, 0, 0, 0);
+        for h in faces.iter().flat_map(|&f| self.mesh.face_halves(f)) {
+            let Some(f) = self.mesh.face(h) else { continue };
+            match self.across(h).filter(|other| is_part[other.index()]) {
+                // Each edge counts twice, once for each side
+                Some(other) if self.is_hard(h.edge()) => {
+                    hard += 1;
+                    useless += usize::from(regions[f.index()] == regions[other.index()]);
+                }
+                Some(_) => {}
+                None => {
+                    border += 1;
+                    let is_end = self.across(h).is_none() || self.mesh.is_sharp(h.edge(), 50.0);
+                    sharp += usize::from(is_end);
+                }
+            }
+        }
+        let is_shattered = 2 * count > faces.len();
+        let is_useless = 4 * useless > hard && 10 * useless > faces.len();
+        2 * sharp > border && (is_shattered || is_useless)
+    }
+
+    /// Whether many hard edges end without meeting another one.
+    fn has_loose_ends(&self, faces: &[FaceId]) -> bool {
+        let halves = faces.iter().flat_map(|&f| self.mesh.face_halves(f));
+        let edges: HashSet<EdgeId> = halves.map(|h| h.edge()).collect();
+        let mut hard_at: HashMap<VertId, usize> = HashMap::new();
+        let mut hard = 0;
+        for &e in edges.iter().filter(|e| self.is_hard(**e)) {
+            hard += 1;
+            for v in self.mesh.edge_verts(e) {
+                *hard_at.entry(v).or_default() += 1;
+            }
+        }
+        let ends = hard_at.values().filter(|&&count| count == 1).count();
+        ends > 100 && 4 * ends > hard && 20 * ends > faces.len()
+    }
+
+    /// Edges within faces stay hard only if they are sharper than an angle, or were made hard.
+    /// The border of rough ground stays as it is.
+    fn keep_hard(&mut self, faces: &[FaceId], angle: f64) {
+        for &f in faces {
+            for h in self.mesh.face_halves(f) {
+                let is_ground = |f: FaceId| self.ground[f.index()] != DVec3::ZERO;
+                let other = self.across(h);
+                if other.is_some_and(|other| is_ground(other) == is_ground(f)) {
+                    let e = h.edge();
+                    self.is_hard[e.index()] &=
+                        self.mesh.look(e) == Look::Hard || self.mesh.is_sharp(e, angle);
+                }
+            }
+        }
+    }
+
+    /// The parts between edges that divide the surface, by index of the face, and their number.
+    fn regions(&self, faces: &[FaceId], divides: impl Fn(EdgeId) -> bool) -> (Vec<u32>, usize) {
+        let mut regions = vec![NONE; self.groups.len()];
+        let mut count = 0;
+        for &first in faces {
+            if regions[first.index()] != NONE {
+                continue;
+            }
+            regions[first.index()] = count;
+            let mut open = vec![first];
+            while let Some(f) = open.pop() {
+                for h in self.mesh.face_halves(f).filter(|h| !divides(h.edge())) {
+                    if let Some(next) = self.across(h)
+                        && regions[next.index()] == NONE
+                    {
+                        regions[next.index()] = count;
+                        open.push(next);
+                    }
+                }
+            }
+            count += 1;
+        }
+        (regions, count as usize)
+    }
+
+    /// If there is rough ground among faces, the direction from which it is seen as a whole. It
+    /// has to lie flat like a map, even if it is steep in some places.
+    pub fn ground<'f>(&self, faces: impl IntoIterator<Item = &'f FaceId>) -> Option<DVec3> {
+        let mut views = faces.into_iter().map(|f| self.ground[f.index()]);
+        views.find(|view| *view != DVec3::ZERO)
+    }
+
+    /// Whether all faces look about in this direction, so that the surface does not cover itself
+    /// as seen from there.
+    pub fn is_dome<'f>(&self, faces: impl IntoIterator<Item = &'f FaceId>, up: DVec3) -> bool {
+        faces.into_iter().all(|&f| {
+            let normal = self.normal(f);
+            let is_ground = self.ground[f.index()] != DVec3::ZERO;
+            normal == DVec3::ZERO || normal.dot(up) >= if is_ground { GROUND } else { DOME }
+        })
     }
 
     pub fn faces(&self) -> impl Iterator<Item = FaceId> + '_ {
@@ -75,15 +276,7 @@ impl<'a> Surface<'a> {
     }
 
     pub fn is_hard(&self, e: EdgeId) -> bool {
-        match (self.mesh.seam(e), self.angle) {
-            (Seam::Whole, _) => false,
-            (_, Some(angle)) => self.mesh.is_sharp(e, angle),
-            // Of a round part with few segments, some edges may look hard and others not
-            (_, None) => {
-                let is_clear = self.mesh.look(e) == Look::Hard || self.mesh.is_sharp(e, CLEAR);
-                is_clear && self.mesh.looks_hard(e)
-            }
-        }
+        self.is_hard[e.index()]
     }
 
     pub fn way(&self, h: HalfId) -> DVec3 {

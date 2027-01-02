@@ -4,7 +4,7 @@
 //! anyway, and on the back of round bodies. Faces in one plane and round surfaces stay whole.
 //! Narrow faces such as bevels join their neighbours, so that there are few islands.
 
-use crate::grid::{CONE, DOME, Grid};
+use crate::grid::{CONE, Grid};
 use crate::surface::{NONE, Normals, Surface};
 use clai_mesh::glam::DVec3;
 use clai_mesh::{FaceId, HalfId, Seam, SurfaceKind};
@@ -240,11 +240,9 @@ impl<'a> Groups<'a> {
     fn join_smooth(&mut self, region: &[FaceId]) -> bool {
         let surface = self.surface;
         let normals = region.iter().map(|&f| surface.mesh.face_area_vector(f));
-        let up = normals.sum::<DVec3>().normalize_or_zero();
-        let is_dome = region.iter().all(|f| {
-            let normal = surface.normal(*f);
-            normal == DVec3::ZERO || normal.dot(up) >= DOME
-        });
+        let sum: DVec3 = normals.sum();
+        let up = surface.ground(region).unwrap_or(sum.normalize_or_zero());
+        let is_dome = surface.is_dome(region, up);
         let is_strip = || {
             let next = |h| surface.across(h).filter(|_| self.is_soft(h));
             let (grid, quads) = Grid::around(surface, region[0], next);
@@ -433,14 +431,12 @@ impl<'a> Charts<'a> {
         // Checking all faces of the large one each time would take too long
         let sample = large.faces.len().div_ceil(64);
         let faces = small.faces.iter().chain(large.faces.iter().step_by(sample));
-        let mut directions = faces.map(|&f| self.surface.normal(f));
-        let up = normals.sum.normalize_or_zero();
-        let fit = if directions
-            .clone()
-            .all(|d| d == DVec3::ZERO || d.dot(up) >= DOME)
-        {
+        let ground = self.surface.ground(faces.clone());
+        let up = ground.unwrap_or(normals.sum.normalize_or_zero());
+        let fit = if self.surface.is_dome(faces.clone(), up) {
             1.0
         } else {
+            let mut directions = faces.map(|&f| self.surface.normal(f));
             let (axis, cos, spread) = normals.axis();
             let is_cone = spread <= CONE
                 && cos.abs() < 0.5

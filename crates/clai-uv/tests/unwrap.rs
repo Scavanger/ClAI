@@ -190,6 +190,22 @@ fn soft_bodies_are_relaxed() {
 }
 
 #[test]
+fn rough_ground_stays_whole() {
+    let mut ground = grid(dvec2(10.0, 10.0), [48, 48]).unwrap();
+    let mut random = 1u32;
+    for v in ground.verts().collect::<Vec<_>>() {
+        random = random.wrapping_mul(48_271) % 0x7fff_ffff;
+        let point = ground.point(v);
+        ground.set_point(
+            v,
+            point + DVec3::Y * (f64::from(random % 1000) / 1000.0) * 0.3,
+        );
+    }
+    let stats = unwrapped(&mut ground, &Options::default());
+    assert!(stats.islands <= 5, "{stats:?}");
+}
+
+#[test]
 fn results_are_always_the_same() {
     let uvs = || {
         let mut mesh = cuboid(DVec3::ONE, [3; 3]).unwrap();

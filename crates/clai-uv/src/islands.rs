@@ -269,8 +269,10 @@ fn by_atlas(
         match flatten(surface, &piece, options.straighten, USUAL) {
             Ok(places) => islands.push((piece, places)),
             Err(_) => {
-                let single = |f| (vec![f], atlas::single(surface.mesh, f));
-                islands.extend(piece.into_iter().map(single));
+                for (f, group) in piece.into_iter().zip(&mut *groups) {
+                    surface.groups[f.index()] = group;
+                    islands.push((vec![f], atlas::single(surface.mesh, f)));
+                }
             }
         }
     }

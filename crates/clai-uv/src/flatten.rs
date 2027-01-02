@@ -1,6 +1,6 @@
 //! Laying a chart flat.
 
-use crate::grid::{DOME, Grid};
+use crate::grid::Grid;
 use crate::relax::Triangles;
 use crate::surface::Surface;
 use clai_mesh::glam::{DVec2, DVec3, dvec2};
@@ -33,14 +33,20 @@ const TUBE: f64 = -PI;
 /// Largest distortion of a chart, on average and of nearly everything, as factor.
 pub(crate) const USUAL: [f64; 2] = [1.4, 2.0];
 
+/// The same for rough ground.
+const ROUGH: [f64; 2] = [2.0, 5.0];
+
 /// Lays a connected chart flat in its real size. Cuts it open first if that is necessary, and
 /// closes these cuts again if it fails.
 pub(crate) fn flatten(
     surface: &mut Surface,
     faces: &[FaceId],
     straighten: bool,
-    limits: [f64; 2],
+    mut limits: [f64; 2],
 ) -> Result<Places, Fault> {
+    if surface.ground(faces).is_some() {
+        limits = ROUGH;
+    }
     // A hole with a bevel around it only needs a cut if nearly everything is part of a cone
     let borders = borders(surface, faces);
     let is_unclear = |border: &Border| (HOLE..TUBE).contains(&border.turn);
@@ -90,11 +96,19 @@ fn lay_flat(
     if straighten && let Some(straight) = sheet.straight(surface, faces, limits) {
         return Ok(straight);
     }
-    if is_dome(surface, faces) {
+    let is_dome = is_dome(surface, faces);
+    if is_dome {
         sheet.project(surface, faces, &mut places);
     }
     sheet.triangles().relax(&mut places);
     let result = sheet.check(surface, faces, &places, limits);
+    if result.is_err() && is_dome && surface.ground(faces).is_some() {
+        // Steep places are stretched, but nothing overlaps
+        sheet.project(surface, faces, &mut places);
+        sheet.triangles().resize(&mut places);
+        sheet.check(surface, faces, &places, [f64::INFINITY; 2])?;
+        return Ok(sheet.corners_at(&places));
+    }
     if matches!(result, Err(Fault::Crossing(_)))
         && let Some((sheet, mut places)) = sheet.pinned(surface, &places)
     {
@@ -109,15 +123,12 @@ fn lay_flat(
 /// The mean direction of faces.
 fn up(surface: &Surface, faces: &[FaceId]) -> DVec3 {
     let normals = faces.iter().map(|&f| surface.mesh.face_area_vector(f));
-    normals.sum::<DVec3>().normalize_or_zero()
+    let sum: DVec3 = normals.sum();
+    surface.ground(faces).unwrap_or(sum.normalize_or_zero())
 }
 
 fn is_dome(surface: &Surface, faces: &[FaceId]) -> bool {
-    let up = up(surface, faces);
-    faces.iter().all(|&f| {
-        let normal = surface.normal(f);
-        normal == DVec3::ZERO || normal.dot(up) >= DOME
-    })
+    surface.is_dome(faces, up(surface, faces))
 }
 
 /// A border of a chart.
@@ -184,7 +195,10 @@ fn open_up(surface: &mut Surface, faces: &[FaceId], least_turn: f64) -> Option<V
     let outer = borders.next()?;
     let others = borders.filter(|border| !is_dome && border.turn > least_turn);
     let mut goals: Vec<Vec<VertId>> = others.map(|border| border.verts).collect();
-    goals.extend(tips(surface, faces).into_iter().map(|v| vec![v]));
+    // Rough ground has tips everywhere
+    if !is_dome || surface.ground(faces).is_none() {
+        goals.extend(tips(surface, faces).into_iter().map(|v| vec![v]));
+    }
     let mut reached: HashSet<VertId> = outer.verts.into_iter().collect();
     let mut cuts = Vec::new();
     while !goals.is_empty() {

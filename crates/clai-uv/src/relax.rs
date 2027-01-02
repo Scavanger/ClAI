@@ -67,7 +67,7 @@ impl Triangles<'_> {
     }
 
     /// Scales places so that the triangles have the same area as in space.
-    fn resize(&self, places: &mut [DVec2]) {
+    pub fn resize(&self, places: &mut [DVec2]) {
         let (mut space, mut plane) = (0.0, 0.0);
         for corners in self.corners {
             let [a, b, c] = corners.map(|i| self.points[i as usize]);
