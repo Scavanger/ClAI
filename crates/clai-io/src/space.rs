@@ -22,6 +22,31 @@ impl Space {
         unit: 1.0,
     };
 
+    /// Y up and +Z in front, as in ClAI, but with another unit.
+    pub const fn y_up(unit: f64) -> Self {
+        Self {
+            axes: DMat3::IDENTITY,
+            unit,
+        }
+    }
+
+    /// Where right, up and front are in the file.
+    pub const fn from_axes(right: DVec3, up: DVec3, front: DVec3, unit: f64) -> Self {
+        Self {
+            axes: DMat3::from_cols(right, up, front),
+            unit,
+        }
+    }
+
+    /// The directions of right, up and front in the file.
+    pub fn axes(&self) -> [DVec3; 3] {
+        [self.axes.x_axis, self.axes.y_axis, self.axes.z_axis]
+    }
+
+    pub fn unit(&self) -> f64 {
+        self.unit
+    }
+
     /// Z up and the front towards -Y, as in Blender and in programs for 3D printing.
     pub const fn z_up(unit: f64) -> Self {
         Self {
@@ -51,6 +76,20 @@ impl Space {
         let nodes = crate::with_children(scene, roots)?;
         turn(scene, &nodes, &nodes, self.axes.transpose(), self.unit)
     }
+}
+
+/// Moves a factor from the scale of objects into their meshes and everything below them. Nothing
+/// moves in the scene.
+pub fn absorb_scale(scene: &mut Scene, roots: &[NodeId], factor: f64) -> Result<(), IoError> {
+    let nodes = crate::with_children(scene, roots)?;
+    turn(scene, &nodes, &nodes, DMat3::IDENTITY, factor)?;
+    for &id in roots {
+        let mut transform = scene.node(id)?.transform();
+        transform.translation /= factor;
+        transform.scale /= factor;
+        scene.set_transform(id, transform)?;
+    }
+    Ok(())
 }
 
 /// Turns and scales the coordinates around the origin, without a node that would do so.
@@ -104,6 +143,36 @@ mod tests {
     use super::*;
     use clai_mesh::glam::dvec3;
     use clai_mesh::primitives;
+
+    #[test]
+    fn a_scale_is_moved_into_the_meshes() {
+        let mut scene = Scene::new();
+        let mesh = Arc::new(primitives::cuboid(dvec3(0.01, 0.02, 0.03), [1, 1, 1]).unwrap());
+        let a = scene.add("a", Some(mesh.clone())).unwrap();
+        let b = scene.add("b", Some(mesh)).unwrap();
+        let transform = Transform {
+            translation: dvec3(1.0, 2.0, 3.0),
+            rotation: DQuat::from_rotation_x(1.0),
+            scale: dvec3(100.0, 200.0, 100.0),
+        };
+        scene.attach(a, None, transform).unwrap();
+        let below = Transform {
+            translation: dvec3(0.05, 0.0, 0.0),
+            ..Transform::IDENTITY
+        };
+        scene.attach(b, Some(a), below).unwrap();
+        let before = scene.clone();
+        absorb_scale(&mut scene, &[a], 100.0).unwrap();
+        let after = scene.node(a).unwrap().transform();
+        assert_eq!(after.scale, dvec3(1.0, 2.0, 1.0));
+        assert!(after.translation.distance(transform.translation) < 1e-12);
+        let below = scene.node(b).unwrap().transform();
+        assert!(below.translation.distance(dvec3(5.0, 0.0, 0.0)) < 1e-12);
+        for id in [a, b] {
+            let [old, new] = [&before, &scene].map(|s| s.bounds([id]).unwrap().unwrap());
+            assert!(old.min.distance(new.min) < 1e-12 && old.max.distance(new.max) < 1e-12);
+        }
+    }
 
     #[test]
     fn nothing_moves_against_each_other() {

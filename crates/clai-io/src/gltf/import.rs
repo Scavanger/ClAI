@@ -88,12 +88,7 @@ fn left_out(document: &Document) -> Option<String> {
             "meshes with morph targets",
         ),
     ];
-    let present: Vec<String> = counts
-        .iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect();
-    (!present.is_empty()).then(|| format!("not imported: {}", present.join(", ")))
+    crate::left_out(&counts)
 }
 
 struct Importer<'a> {
@@ -218,7 +213,7 @@ impl Importer<'_> {
 
             let points = positions.iter().map(|&p| DVec3::from_array(p));
             let point_of: Vec<u32> = points.map(|p| surface.joined_point(p)).collect();
-            let tag = primitive.material().name().map(materials::tag);
+            let tag = primitive.material().name().and_then(materials::tag);
             for triangle in triangles(mode, &indices) {
                 let face = surface.polygons.face(triangle.map(|i| point_of[i]));
                 for i in triangle {

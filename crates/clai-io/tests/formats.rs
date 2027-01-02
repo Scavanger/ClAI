@@ -708,13 +708,145 @@ fn unusual_threemf_files_are_read() {
     );
 }
 
+/// The sample with two materials and colours.
+fn rich_sample() -> Scene {
+    let mut scene = sample();
+    let id = scene.find("post").unwrap();
+    let mut post = scene.mesh_mut(id).unwrap();
+    for (tag, count) in [("mat.oak", 18), ("mat.steel", 4)] {
+        let faces: Vec<_> = post.faces().take(count).collect();
+        let faces = Selection::of_faces(&post, faces);
+        post.remove_tag(&faces, "mat.oak").unwrap();
+        post.add_tag(&faces, tag).unwrap();
+    }
+    let colors = post.attrs_mut(Domain::Corner).ensure(attr::COLOR).unwrap();
+    colors.fill(DVec4::new(0.5, 0.25, 0.0, 1.0));
+    drop(post);
+    scene
+}
+
+fn parent(scene: &Scene, name: &str) -> Option<String> {
+    let node = scene.node(scene.find(name).unwrap()).unwrap();
+    let parent = node.parent();
+    parent.map(|id| scene.node(id).unwrap().name().to_owned())
+}
+
+/// What a format with a hierarchy and polygons has to keep.
+fn assert_keeps_everything(scene: &Scene, files: &[OutputFile]) {
+    let (copy, imported) = read(files).unwrap();
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    assert_eq!(imported.roots.len(), 1);
+    assert_same_shape(scene, &copy);
+    for name in ["crate", "post", "post2"] {
+        assert_eq!(parent(scene, name), parent(&copy, name));
+        let [a, b] = [scene, &copy].map(|scene| mesh(scene, name));
+        assert_eq!(a.vert_count(), b.vert_count());
+        assert_eq!(a.face_count(), b.face_count());
+        let [a, b] = [a, b].map(|mesh| {
+            let tags = mesh.tag_counts(Element::Face).into_iter();
+            let tags = tags.filter(|(tag, _)| tag.starts_with("mat."));
+            tags.map(|(tag, count)| (tag.to_owned(), count))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(a.len(), b.len(), "{a:?} {b:?}");
+        assert!(a.iter().all(|tag| b.contains(tag)), "{a:?} {b:?}");
+        // The calculated normals were not stored
+        let layers = mesh(&copy, name).attrs(Domain::Corner);
+        assert!(layers.get::<DVec3>(attr::NORMAL).is_none());
+    }
+    let color = |scene: &Scene| {
+        let mesh = mesh(scene, "post");
+        let h = mesh
+            .face_halves(mesh.faces().next().unwrap())
+            .next()
+            .unwrap();
+        mesh.attrs(Domain::Corner)
+            .get::<DVec4>(attr::COLOR)
+            .unwrap()[h.index()]
+    };
+    assert!(color(scene).distance(color(&copy)) < 1e-6);
+    // The texture coordinate of each corner stays at its point
+    let corners = |scene: &Scene| {
+        let mesh = mesh(scene, "crate");
+        let uvs = mesh.attrs(Domain::Corner).get::<DVec2>(attr::UV0).unwrap();
+        let halves = mesh.faces().flat_map(|f| mesh.face_halves(f));
+        let corners = halves.map(|h| (mesh.point(mesh.start(h)), uvs[h.index()]));
+        corners.collect::<Vec<_>>()
+    };
+    let copies = corners(&copy);
+    for (point, uv) in corners(scene) {
+        let mut same = copies
+            .iter()
+            .filter(|(other, _)| point.distance(*other) < 1e-6);
+        assert!(
+            same.any(|(_, other)| uv.distance(*other) < 1e-6),
+            "{point} {uv}"
+        );
+    }
+}
+
+#[test]
+fn fbx_keeps_everything() {
+    let scene = rich_sample();
+    let files = write(&scene, "a.fbx");
+    assert_keeps_everything(&scene, &files);
+    let (copy, _) = read(&files).unwrap();
+    // Also the parts of a transform with a mirrored scale
+    for name in ["crate", "post", "post2"] {
+        let [a, b] = [&scene, &copy].map(|scene| {
+            let node = scene.node(scene.find(name).unwrap()).unwrap();
+            node.transform()
+        });
+        assert!(a.translation.distance(b.translation) < 1e-9);
+        assert!(a.scale.distance(b.scale) < 1e-9, "{} {}", a.scale, b.scale);
+        assert!(a.rotation.angle_between(b.rotation) < 1e-6);
+    }
+    // The same file every time
+    assert_eq!(files, write(&scene, "a.fbx"));
+    let (copy, _) = read(&write(&sample(), "a.fbx")).unwrap();
+    assert!(Arc::ptr_eq(mesh(&copy, "post"), mesh(&copy, "post2")));
+}
+
+#[test]
+fn fbx_keeps_groups_and_custom_normals() {
+    let mut scene = Scene::new();
+    let group = scene.add("group", None).unwrap();
+    let mut plane = primitives::grid(DVec2::ONE, [1, 1]).unwrap();
+    let tilted = dvec3(0.0, 1.0, 1.0).normalize();
+    let normals = plane.attrs_mut(Domain::Corner).ensure(attr::NORMAL);
+    normals.unwrap().fill(tilted);
+    let plane = scene.add("plane", Some(Arc::new(plane))).unwrap();
+    scene.set_parent(plane, Some(group)).unwrap();
+    let (copy, _) = read(&write(&scene, "a.fbx")).unwrap();
+    assert_eq!(names(&copy), ["group", "plane"]);
+    assert_eq!(parent(&copy, "plane").as_deref(), Some("group"));
+    let plane = mesh(&copy, "plane");
+    let normals = plane
+        .attrs(Domain::Corner)
+        .get::<DVec3>(attr::NORMAL)
+        .unwrap();
+    let h = plane
+        .face_halves(plane.faces().next().unwrap())
+        .next()
+        .unwrap();
+    assert!(normals[h.index()].distance(tilted) < 1e-9);
+}
+
+#[test]
+fn broken_fbx_files_are_refused() {
+    for text in ["", "hello", "Kaydara FBX Binary  ", "v 0 0 0\nf 1 1 1"] {
+        let error = read_text("a.fbx", text).unwrap_err().to_string();
+        assert!(!error.is_empty());
+    }
+}
+
 #[test]
 fn formats_are_known_by_extension() {
     assert_eq!(Format::of(Path::new("a/b.GLB")), Ok(Format::Glb));
     let error = Format::of(Path::new("a.blend")).unwrap_err().to_string();
     assert_eq!(
         error,
-        "'a.blend' has no supported extension: .glb, .gltf, .obj, .stl, .ply, .3mf"
+        "'a.blend' has no supported extension: .glb, .gltf, .obj, .fbx, .stl, .ply, .3mf"
     );
 }
 
@@ -728,7 +860,7 @@ proptest! {
     /// Damaged files give an error or a valid scene, but never a crash.
     #[test]
     fn damaged_files_do_not_crash(
-        name in prop::sample::select(vec!["a.glb", "a.gltf", "a.obj", "a.stl", "a.ply", "a.3mf"]),
+        name in prop::sample::select(vec!["a.glb", "a.gltf", "a.obj", "a.stl", "a.ply", "a.3mf", "a.fbx"]),
         changes in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..6),
         digits in any::<bool>(),
         cut in prop::option::of(any::<prop::sample::Index>()),

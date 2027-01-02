@@ -1,7 +1,8 @@
 //! Writing glTF.
 
+use crate::hierarchy::entries;
 use crate::vertices::{Vertices, has_layer};
-use crate::{IoError, OutputFile, with_children};
+use crate::{IoError, OutputFile};
 use clai_mesh::glam::DVec3;
 use clai_mesh::{Mesh, attr};
 use clai_scene::{NodeId, Scene, Transform};
@@ -21,49 +22,32 @@ pub fn export(
     name: &str,
     binary: bool,
 ) -> Result<Vec<OutputFile>, IoError> {
-    let ids = with_children(scene, objects)?;
-    if ids.is_empty() {
-        return Err(IoError::new("there are no objects to export"));
-    }
-    let index: HashMap<NodeId, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
-    let mut file = Writer::default();
-    let mut nodes = Vec::with_capacity(ids.len());
+    let entries = entries(scene, objects)?;
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); entries.len()];
     let mut roots = Vec::new();
+    for (i, entry) in entries.iter().enumerate() {
+        match entry.parent {
+            Some(parent) => children[parent].push(i),
+            None => roots.push(i),
+        }
+    }
+    let mut file = Writer::default();
+    let mut nodes = Vec::with_capacity(entries.len());
     // Nodes that share a mesh also do so in the file
     let mut meshes: HashMap<*const Mesh, usize> = HashMap::new();
-    for (i, &id) in ids.iter().enumerate() {
-        let node = scene.node(id).map_err(IoError::new)?;
+    for (object, children) in entries.iter().zip(children) {
+        let name = object.node.name();
         let mut entry = Map::new();
-        entry.insert("name".to_owned(), node.name().into());
-        let is_root = node
-            .parent()
-            .is_none_or(|parent| !index.contains_key(&parent));
-        let transform = if is_root {
-            roots.push(i);
-            let world = scene.world(id).map_err(IoError::new)?;
-            Transform::from_affine(&world).ok_or_else(|| {
-                IoError(format!(
-                    "'{}' is skewed by its parent and cannot be exported alone",
-                    node.name()
-                ))
-            })?
-        } else {
-            node.transform()
-        };
-        write_transform(transform, &mut entry);
-        let children: Vec<usize> = scene
-            .children(Some(id))
-            .iter()
-            .filter_map(|child| index.get(child).copied())
-            .collect();
+        entry.insert("name".to_owned(), name.into());
+        write_transform(object.transform, &mut entry);
         if !children.is_empty() {
             entry.insert("children".to_owned(), children.into());
         }
-        if let Some(mesh) = node.mesh().filter(|mesh| mesh.face_count() > 0) {
+        if let Some(mesh) = object.mesh() {
             let mesh_index = match meshes.get(&Arc::as_ptr(mesh)) {
                 Some(&index) => index,
                 None => {
-                    let index = file.mesh(node.name(), mesh)?;
+                    let index = file.mesh(name, mesh)?;
                     meshes.insert(Arc::as_ptr(mesh), index);
                     index
                 }

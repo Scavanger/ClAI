@@ -16,6 +16,7 @@ base64.workspace = true
 clai-mesh.workspace = true
 clai-scene.workspace = true
 clai-texture.workspace = true
+flate2.workspace = true
 gltf.workspace = true
 quick-xml.workspace = true
 serde.workspace = true

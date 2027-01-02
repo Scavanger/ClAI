@@ -29,6 +29,8 @@ egui = { version = "0.38", default-features = false, features = ["default_fonts"
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
 embedded-graphics = { version = "0.8", default-features = false }
+# For compressed numbers in FBX files, the same implementation as in zip
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 gltf = { version = "1.4", default-features = false, features = ["names"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 manifold3d = { version = "0.5.1", default-features = false }

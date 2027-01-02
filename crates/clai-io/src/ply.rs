@@ -1,5 +1,6 @@
 //! PLY: one mesh with values per vertex. Files are text or binary in both byte orders.
 
+use crate::color::{from_srgb, to_srgb};
 use crate::space::Space;
 use crate::surface::Surface;
 use crate::text::numbers;
@@ -62,9 +63,8 @@ pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<Outpu
         let values = vertices.positions[i].iter().chain(&vertices.normals[i]);
         bytes.extend(values.chain(uv).flat_map(|n| n.to_le_bytes()));
         if has_colors {
-            let [r, g, b, a] = vertices.colors[i].map(f64::from);
-            let color = [to_srgb(r), to_srgb(g), to_srgb(b), a];
-            bytes.extend(color.map(|n| (n * 255.0).round() as u8));
+            let color = to_srgb(DVec4::from_array(vertices.colors[i].map(f64::from)));
+            bytes.extend(color.to_array().map(|n| (n * 255.0).round() as u8));
         }
     }
     for face in faces {
@@ -78,21 +78,6 @@ pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<Outpu
         name: name.to_owned(),
         bytes,
     }])
-}
-
-/// From the amount of light to the numbers in images and 8-bit colours.
-fn to_srgb(linear: f64) -> f64 {
-    match linear <= 0.003_130_8 {
-        true => linear * 12.92,
-        false => 1.055 * linear.powf(1.0 / 2.4) - 0.055,
-    }
-}
-
-fn from_srgb(value: f64) -> f64 {
-    match value <= 0.040_45 {
-        true => value / 12.92,
-        false => ((value + 0.055) / 1.055).powf(2.4),
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -328,8 +313,9 @@ impl Data {
             self.uvs.push(DVec2::new(u, v));
         }
         if let (Some(r), Some(g), Some(b)) = (r, g, b) {
-            let [r, g, b] = [r, g, b].map(|n| from_srgb(n.clamp(0.0, 1.0)));
-            self.colors.push(DVec4::new(r, g, b, a.unwrap_or(1.0)));
+            let color = DVec4::new(r, g, b, a.unwrap_or(1.0));
+            self.colors
+                .push(from_srgb(color.clamp(DVec4::ZERO, DVec4::ONE)));
         }
         Some(())
     }

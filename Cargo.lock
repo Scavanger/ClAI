@@ -396,6 +396,7 @@ dependencies = [
  "clai-mesh",
  "clai-scene",
  "clai-texture",
+ "flate2",
  "gltf",
  "proptest",
  "quick-xml 0.43.0",

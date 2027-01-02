@@ -183,7 +183,7 @@ pub fn import(scene: &mut Scene, name: &str, bytes: &[u8]) -> Result<Imported, I
                 } else {
                     material = Some(rest()).filter(|name| !name.is_empty());
                 }
-                let material = material.iter().map(|name| materials::tag(name));
+                let material = material.iter().filter_map(|name| materials::tag(name));
                 groups.push(group_tags.iter().cloned().chain(material).collect());
             }
             "l" | "p" | "curv" | "curv2" | "surf" => skipped += 1,

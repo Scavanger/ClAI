@@ -2,7 +2,7 @@
 
 use crate::{Imported, IoError};
 use clai_mesh::Mesh;
-use clai_mesh::glam::{DAffine3, DMat3};
+use clai_mesh::glam::DAffine3;
 use clai_scene::{NodeId, Scene, Transform};
 use std::sync::Arc;
 
@@ -43,7 +43,23 @@ impl<'a> Tree<'a> {
         self.scene.free_name(wanted.unwrap_or(self.name))
     }
 
-    /// Adds a node. The matrix is relative to the node above.
+    /// Adds a node with a transform relative to the node above.
+    pub fn add_at(
+        &mut self,
+        above: Option<Above>,
+        name: &str,
+        transform: Transform,
+        mesh: Option<Arc<Mesh>>,
+    ) -> Result<Above, IoError> {
+        // The parts of a matrix would be other ones, for example with a mirrored scale
+        let is_plain = above.is_none_or(|above| above.rest == DAffine3::IDENTITY);
+        if is_plain && transform.is_valid() {
+            return self.insert(above, name, transform, DAffine3::IDENTITY, mesh);
+        }
+        self.add(above, name, transform.to_affine(), mesh)
+    }
+
+    /// Like [`Tree::add_at`] with a matrix, which may also be skewed.
     pub fn add(
         &mut self,
         above: Option<Above>,
@@ -51,12 +67,6 @@ impl<'a> Tree<'a> {
         matrix: DAffine3,
         mesh: Option<Arc<Mesh>>,
     ) -> Result<Above, IoError> {
-        self.nodes += 1;
-        if self.nodes > MAX_NODES {
-            return Err(IoError(format!(
-                "the file has more than {MAX_NODES} objects"
-            )));
-        }
         let matrix = above.map_or(matrix, |above| above.rest * matrix);
         let (transform, rest) = match Transform::from_affine(&matrix) {
             Some(transform) => (transform, DAffine3::IDENTITY),
@@ -73,7 +83,24 @@ impl<'a> Tree<'a> {
                 (Transform::IDENTITY, DAffine3::IDENTITY)
             }
         };
-        let mesh = match rest.matrix3 == DMat3::IDENTITY {
+        self.insert(above, name, transform, rest, mesh)
+    }
+
+    fn insert(
+        &mut self,
+        above: Option<Above>,
+        name: &str,
+        transform: Transform,
+        rest: DAffine3,
+        mesh: Option<Arc<Mesh>>,
+    ) -> Result<Above, IoError> {
+        self.nodes += 1;
+        if self.nodes > MAX_NODES {
+            return Err(IoError(format!(
+                "the file has more than {MAX_NODES} objects"
+            )));
+        }
+        let mesh = match rest == DAffine3::IDENTITY {
             true => mesh,
             false => mesh.map(|mesh| {
                 let mut mesh = Mesh::clone(&mesh);

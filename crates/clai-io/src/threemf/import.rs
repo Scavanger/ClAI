@@ -338,8 +338,8 @@ impl Package<'_> {
                 let names = model.materials.get(&list)?;
                 names.get(index as usize)
             });
-            if let Some(name) = name {
-                surface.tag(&materials::tag(name), face);
+            if let Some(tag) = name.and_then(|name| materials::tag(name)) {
+                surface.tag(&tag, face);
             }
         }
         let mesh = surface.into_mesh(name, &mut self.tree.imported.warnings)?;

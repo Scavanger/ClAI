@@ -152,6 +152,7 @@ Operations live in `src/edit/` and follow common rules:
 - Each format converts from its usual coordinates: STL and 3MF use millimetres, because programs for 3D printing expect them, and Z is up there as in PLY.
 - A `Tree` adds the nodes of formats with a hierarchy. If a transform is skewed, which the three parts of ours cannot express, the meshes below it make up for the difference.
 - Formats that have materials get the tags that start with `mat.`, and importers turn names of materials into such tags.
+- FBX has no public description. `fbx/binary.rs` writes the container and `fbx/export.rs` the smallest content that Maya, Blender and ufbx accept, always with the same date, so that equal scenes give equal files. ufbx reads the format. Blender stores its metres as a scale of 100 in each object, which the importer moves into the meshes.
 - OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and stores a mesh that several objects share only once. Which of them are instances is known only to project files. Its importer joins points at the same place, because glTF stores a point once per normal.
 - Files can contain anything. Importers check every index, and a property test feeds them damaged files.
 

@@ -2,7 +2,10 @@
 
 mod access;
 mod archive;
+mod color;
+mod fbx;
 mod gltf;
+mod hierarchy;
 mod materials;
 mod obj;
 mod ply;
@@ -32,6 +35,7 @@ pub enum Format {
     Stl,
     Ply,
     ThreeMf,
+    Fbx,
 }
 
 /// Why a file could not be read or written, for the user.
@@ -58,10 +62,11 @@ impl From<std::fmt::Error> for IoError {
 }
 
 impl Format {
-    const ALL: [(&str, Format); 6] = [
+    const ALL: [(&str, Format); 7] = [
         ("glb", Format::Glb),
         ("gltf", Format::Gltf),
         ("obj", Format::Obj),
+        ("fbx", Format::Fbx),
         ("stl", Format::Stl),
         ("ply", Format::Ply),
         ("3mf", Format::ThreeMf),
@@ -103,6 +108,7 @@ pub fn export(
         Format::Stl => stl::SPACE,
         Format::Ply => ply::SPACE,
         Format::ThreeMf => threemf::SPACE,
+        Format::Fbx => fbx::SPACE,
     };
     let scene = &space.enter(scene, &with_children(scene, objects)?)?;
     match format {
@@ -112,6 +118,7 @@ pub fn export(
         Format::Stl => stl::export(scene, objects, name),
         Format::Ply => ply::export(scene, objects, name),
         Format::ThreeMf => threemf::export(scene, objects, name),
+        Format::Fbx => fbx::export(scene, objects, name, space),
     }
 }
 
@@ -141,6 +148,7 @@ pub fn import(
         Format::Stl => (stl::import(scene, name, bytes)?, stl::SPACE),
         Format::Ply => (ply::import(scene, name, bytes)?, ply::SPACE),
         Format::ThreeMf => threemf::import(scene, name, bytes)?,
+        Format::Fbx => fbx::import(scene, name, bytes)?,
     };
     space.leave(scene, &imported.roots)?;
     Ok(imported)
@@ -158,6 +166,15 @@ fn with_children(scene: &Scene, objects: &[NodeId]) -> Result<Vec<NodeId>, IoErr
         }
     }
     Ok(nodes)
+}
+
+/// Tells what a file has that ClAI does not read yet.
+fn left_out(counts: &[(usize, &str)]) -> Option<String> {
+    let present = counts.iter().filter(|(count, _)| *count > 0);
+    let present: Vec<String> = present
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+    (!present.is_empty()).then(|| format!("not imported: {}", present.join(", ")))
 }
 
 /// The objects with faces, for formats that have nothing else. An error if there are none.
