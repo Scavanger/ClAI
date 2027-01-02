@@ -436,6 +436,7 @@ dependencies = [
  "clai-mesh",
  "clai-scene",
  "clai-texture",
+ "clai-uv",
  "egui",
  "egui-wgpu",
  "egui-winit",

@@ -229,8 +229,8 @@ fn put_view(bytes: &mut Vec<u8>, eye: &Eye, mode: Mode) {
     put(camera.pixel(height));
     bytes.extend(u32::from(camera.has_perspective()).to_le_bytes());
     let mode: u32 = match mode {
-        Mode::Clay | Mode::Wire => 0,
-        Mode::Tags => 1,
+        Mode::Clay | Mode::Wire | Mode::Checker => 0,
+        Mode::Tags | Mode::Distortion | Mode::Uv => 1,
         Mode::Normals => 2,
     };
     bytes.extend(mode.to_le_bytes());
@@ -322,7 +322,9 @@ fn create_pipelines(
         wgpu::VertexBufferLayout {
             array_stride: VERTEX_SIZE as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4],
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32x2
+            ],
         },
         wgpu::PrimitiveTopology::TriangleList,
         true,

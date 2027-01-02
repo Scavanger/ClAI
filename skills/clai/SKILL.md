@@ -37,7 +37,7 @@ end
 ```
 
 - Calculate positions from variables. When one size changes, everything else follows.
-- Put parts that belong together below a `group`. Positions are then relative to the group, and the whole part can be moved, turned, duplicated or deleted.
+- Put parts that belong together below a `group`. Positions are then relative to it, and it can be moved, turned, duplicated or deleted as a whole.
 - Number equal parts (`leg1`, `leg2`). Replies then combine them in one line, and `find("leg*")` returns all.
 - To change a part, get it with `get("top")`. To rebuild one, delete its group and create it again. Do not run the whole script again, because the names are already taken.
 - Tag faces by their material, for example `:faces("front"):tag("mat.wood")`, which becomes a material in files.
@@ -90,18 +90,19 @@ The reference lists them at its end and only names their functions. Ask `docs` f
 - bolts, gears, handles, cables, vents and panel lines (`parts`), details on round bodies (`deform`)
 - symmetric halves, copies in rows and circles, walls with a thickness (`modify`), parts that stand on others (`place`)
 - houses (`building`), outdoor scenes (`landscape`), and files for game engines (`game`)
+- texture coordinates (`uv`): if the model will get textures, call `:unwrap()` on its finished objects or their group, as the last step before the export
 
 ## Checking
 
 - Look at least once from the front, the side and an angle. The default of `view` shows this in one image.
 - Floating parts are the most common mistake: use `place_on`, or let parts overlap by a few millimetres. `inspect` names parts that just miss another one.
-- `inspect` and `export` name faults of the meshes, such as holes, faces that look inwards, or faces that flicker because they are in the same place, and say what helps. No line means that there are none. `repair()` removes those with only one sensible solution.
-- Say at the end of a script what the model has to be like, for example `expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})`. It costs nothing if everything is right, and otherwise a warning names the difference. `connected` finds floating parts, `clean` faults.
-- If there is an image of the real object on a plain background, give its path to `view` as `reference`, with the direction it was taken from in `views`. Position and size do not matter. The reply says how well the outline matches, and the image shows what is missing or too much. First correct `width/height`, then the largest area that differs.
-- `before: 1` shows the scene of one step ago next to the current one, and the name of a checkpoint works as well. Use it to see whether a change is an improvement.
+- `inspect` and `export` name faults of the meshes, such as holes, faces that look inwards, or faces that flicker because they are in the same place, and say what helps. `repair()` removes those with only one sensible solution.
+- Say at the end of a script what the model has to be like, for example `expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})`. A warning names the difference. `connected` finds floating parts, `clean` faults.
+- If there is an image of the real object on a plain background, give its path to `view` as `reference`, with the direction it was taken from in `views`. Position and size do not matter. First correct `width/height`, then the largest area that differs.
+- `before: 1` shows the scene of one step ago next to the current one, and the name of a checkpoint works as well.
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
-- `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
+- `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions. After `unwrap`, the squares of `"checker"` should be even and seams (red lines) where nobody looks. `"uv"` shows the layout.
 - `section: "x"` cuts the model open in the middle, `"x=0.2"` at a position. Use it for hollow things, drilled holes, threads, and to see how deep parts reach into each other.
 
 The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it. `clai view model.glb` shows them an exported file without you.
@@ -110,7 +111,7 @@ An image costs about width x height / 750 tokens, by default about 850. For a qu
 
 ## Limits of this version
 
-There are no functions yet for UVs, and materials have only names. Use `mesh` with your own points and faces if nothing else can make a shape.
+Materials have only names. Use `mesh` with your own points and faces if nothing else can make a shape.
 
 ## Without MCP
 

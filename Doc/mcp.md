@@ -86,9 +86,9 @@ The window shows the model while the agent works on it. Ask the agent to open it
 | Double-click an object | Show it as large as possible |
 | Double-click the background | Show everything |
 | `F` | Show the selected object, or everything if none is selected |
-| `1`, `2`, `3`, `4` | Clay, wireframe, tags, normals |
+| `1` to `7` | Clay, wireframe, tags, normals, checker, distortion, UV |
 
-The bar at the top has buttons for the same modes and for the directions to look from. The list on the left hides and shows objects. This only affects the window, not the model, the images of the agent or exported files.
+The bar at the top has buttons for the same modes and for the directions to look from. Three modes are for texture coordinates: checker shows squares that should be even, distortion where a texture is stretched or squeezed, and UV the flat layout of each object, where you can also move, zoom and select. The list on the left hides and shows objects. This only affects the window, not the model, the images of the agent or exported files.
 
 While the agent works, the camera keeps the whole model in view until you move or zoom. Showing everything turns that on again.
 

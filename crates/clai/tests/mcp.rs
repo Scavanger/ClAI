@@ -244,6 +244,18 @@ fn an_agent_can_build_look_and_export() {
         reply.image_size();
     }
 
+    let error = client.error("view", json!({"mode": "uv"}));
+    assert!(
+        error.contains("no object has texture coordinates"),
+        "{error}"
+    );
+    client.run("get('crate'):unwrap()");
+    for mode in ["checker", "distortion", "uv"] {
+        let reply = client.call("view", json!({"mode": mode, "size": 300}));
+        assert!(!reply.is_error(), "{mode}");
+        reply.image_size();
+    }
+
     let text = client.text("inspect", json!({}));
     assert!(
         text.contains("\n  bolt1 .. bolt8 (7x) 64v 34f, closed"),

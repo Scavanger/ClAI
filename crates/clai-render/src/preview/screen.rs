@@ -508,6 +508,9 @@ mod tests {
             (Key::Num2, Mode::Wire, false),
             (Key::Num3, Mode::Tags, false),
             (Key::Num4, Mode::Normals, false),
+            (Key::Num5, Mode::Checker, false),
+            (Key::Num6, Mode::Distortion, false),
+            (Key::Num7, Mode::Uv, false),
             (Key::Num1, Mode::Clay, true),
         ] {
             let image = display.press(key);
@@ -516,6 +519,40 @@ mod tests {
             let color = image.pixel(middle.x as u32, middle.y as u32);
             assert_eq!(is_clay(color), has_clay, "{mode:?}: {color:?}");
         }
+    }
+
+    #[test]
+    fn textures_have_their_own_camera() {
+        let mut scene = scene();
+        for name in ["block", "ball"] {
+            let id = scene.find(name).unwrap();
+            let mut mesh = scene.mesh_mut(id).unwrap();
+            let faces = mesh.select_all(clai_mesh::Element::Face);
+            clai_uv::unwrap(&mut mesh, &faces, &clai_uv::Options::default()).unwrap();
+        }
+        let mut display = Display::new(scene);
+        let model = display.draw(Vec::new());
+        display.press(Key::Num7);
+        let sheets = display.draw(Vec::new());
+        let area = display.viewer.area;
+        let quarter = Vec2::new(area.width() / 4.0, 0.0);
+        for (at, name) in [
+            (area.center() - quarter, Some("block")),
+            (area.center() + quarter, Some("ball")),
+            (area.center_bottom() - Vec2::new(0.0, 5.0), None),
+        ] {
+            display.click(at);
+            assert_eq!(display.viewer.selected.as_deref(), name);
+        }
+        let to = area.center() + Vec2::new(40.0, 0.0);
+        let image = display.drag(PointerButton::Primary, area.center(), to);
+        assert_ne!(image, sheets);
+        // Everything fits again
+        display.press(Key::F);
+        display.draw(vec![Event::PointerGone]);
+        assert_eq!(display.draw(Vec::new()), sheets);
+        display.press(Key::Num1);
+        assert_eq!(display.draw(Vec::new()), model);
     }
 
     #[test]
@@ -541,11 +578,15 @@ mod tests {
         let mut x = 4.0;
         while x < 760.0 {
             display.click_unseen(pos2(x, area.top() / 2.0));
-            modes.push(display.viewer.mode());
+            let mode = display.viewer.mode();
+            if !modes.contains(&mode) {
+                modes.push(mode);
+            }
             views.push(display.viewer.view());
+            // Textures cannot be seen from other directions
+            display.viewer.set_mode(Mode::Clay);
             x += 8.0;
         }
-        modes.dedup();
         views.dedup();
         assert_eq!(modes, Mode::ALL.map(|(_, mode)| mode));
         assert_eq!(views, NAMED.map(|(_, view)| view));

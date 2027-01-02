@@ -1,5 +1,6 @@
 //! The objects of the scene as the window lists them, and their numbers.
 
+use crate::sheets::numbers;
 use clai_mesh::glam::DVec3;
 use clai_mesh::{Bounds, Element, Mesh};
 use clai_scene::{NodeId, Scene, SceneError};
@@ -122,6 +123,9 @@ impl Details {
                 let kind = if mesh.is_closed() { "closed" } else { "open" };
                 lines.push(format!("{kind} surface"));
                 lines.extend(tags(mesh));
+                if let Some(stats) = clai_uv::Stats::of(mesh) {
+                    lines.push(format!("texture: {}", numbers(&stats)));
+                }
                 if counts.objects > 1 {
                     lines.push(format!("with {} objects below it", below.len() - 1));
                 }

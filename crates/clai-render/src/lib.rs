@@ -10,6 +10,7 @@ pub mod preview;
 mod reference;
 mod renderer;
 mod section;
+mod sheets;
 mod theme;
 
 pub use camera::{UnknownView, View};
@@ -36,6 +37,12 @@ pub enum Mode {
     Tags,
     /// Directions as colours: red for +X, green for +Y and blue for +Z.
     Normals,
+    /// A texture with squares in the colour of each island. Seams are red lines.
+    Checker,
+    /// Where a texture is larger or smaller than on average.
+    Distortion,
+    /// The texture itself with its islands, one for each object instead of the views.
+    Uv,
 }
 
 /// Something that should fill the image.
@@ -63,11 +70,14 @@ pub struct Shot {
 }
 
 impl Mode {
-    pub(crate) const ALL: [(&str, Mode); 4] = [
+    pub(crate) const ALL: [(&str, Mode); 7] = [
         ("Clay", Mode::Clay),
         ("Wire", Mode::Wire),
         ("Tags", Mode::Tags),
         ("Normals", Mode::Normals),
+        ("Checker", Mode::Checker),
+        ("Distortion", Mode::Distortion),
+        ("UV", Mode::Uv),
     ];
 }
 
@@ -101,6 +111,10 @@ pub enum RenderError {
     Views(usize),
     #[error("a reference image can only be compared with one view and without a section")]
     Comparison,
+    #[error("the mode uv shows only the current state, use the mode checker to compare")]
+    Layout,
+    #[error("no object has texture coordinates, make them with unwrap or project")]
+    NoUvs,
     #[error("{0}")]
     Section(String),
     #[error(transparent)]

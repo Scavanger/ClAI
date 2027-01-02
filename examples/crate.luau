@@ -60,5 +60,10 @@ for i, x in {-1, 1} do
   rope:faces():tag("rope")
 end
 
+-- Texture coordinates come last, when the shape is done
+for _, object in {crate, iron, get("rope1"), get("rope2")} do
+  object:unwrap()
+end
+
 print(crate:stats(), "size", crate:bounds().size)
 export("crate.glb")

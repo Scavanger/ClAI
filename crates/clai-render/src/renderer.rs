@@ -8,9 +8,9 @@ use crate::overlay::{self, Area};
 use crate::painter::{Drawing, Eye, Painter};
 use crate::reference::{Mask, Match, OUTLINE_SIZE, Reference};
 use crate::theme::LIGHT;
-use crate::{Mode, RenderError, Shot};
+use crate::{Mode, RenderError, Shot, sheets};
 use clai_mesh::glam::{DVec2, DVec3, dvec2};
-use clai_scene::Scene;
+use clai_scene::{NodeId, Scene};
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -78,7 +78,8 @@ fn check(shot: &Shot, max_views: usize) -> Result<(), RenderError> {
     if !Shot::SIZES.contains(&shot.size) {
         return Err(RenderError::Size);
     }
-    if shot.views.is_empty() || shot.views.len() > max_views {
+    // Textures have no directions
+    if shot.mode != Mode::Uv && !(1..=max_views).contains(&shot.views.len()) {
         return Err(RenderError::Views(max_views));
     }
     Ok(())
@@ -121,11 +122,64 @@ impl Renderer {
 
     pub fn render(&self, scene: &Scene, shot: &Shot) -> Result<Image, RenderError> {
         check(shot, Shot::MAX_VIEWS)?;
+        if shot.mode == Mode::Uv {
+            return self.render_sheets(scene, shot);
+        }
         let model = Model::new(scene, shot, &LIGHT)?;
         let layout = Layout::new(shot.views.len(), shot.size, content(shot, &model.focus));
         let mut image = self.sheet(&model, shot, &layout, "")?;
         if layout.has_labels() {
             overlay::legend(&mut image, &model.legend, LIGHT.background);
+        }
+        Ok(image)
+    }
+
+    /// Draws the textures of objects side by side, with their names and numbers.
+    fn render_sheets(&self, scene: &Scene, shot: &Shot) -> Result<Image, RenderError> {
+        let objects: Vec<NodeId> = match (&shot.objects, shot.focus.is_empty()) {
+            (_, false) => {
+                let below = shot.focus.iter().map(|target| scene.subtree(target.object));
+                below.collect::<Result<Vec<_>, _>>()?.concat()
+            }
+            (Some(objects), true) => objects.clone(),
+            (None, true) => scene.iter().map(|(id, _)| id).collect(),
+        };
+        let mut sheets = sheets::sheets(scene, &objects);
+        if sheets.is_empty() {
+            return Err(RenderError::NoUvs);
+        }
+        let hidden = sheets.len().saturating_sub(Shot::MAX_VIEWS);
+        sheets.truncate(Shot::MAX_VIEWS);
+        let model = sheets::model(scene, &sheets, &LIGHT);
+        let layout = Layout::new(sheets.len(), shot.size, DVec2::ONE);
+        let tiles: Vec<Tile> = (0..sheets.len() as u32)
+            .zip(&sheets)
+            .map(|(i, sheet)| Tile {
+                view: View::Front,
+                camera: Camera::framing(View::Front, &sheet.corners(), 1.0)
+                    .with_depth_of(model.points.iter().copied()),
+                x: i % layout.columns * layout.width,
+                y: i / layout.columns * layout.height,
+            })
+            .collect();
+        let pixels = self.draw(&model, None, &tiles, &layout, shot.mode)?;
+        let mut image = Image {
+            width: layout.columns * layout.width,
+            height: layout.rows * layout.height,
+            pixels,
+        };
+        let areas = tiles.iter().map(|tile| layout.area([tile.x, tile.y]));
+        overlay::borders(&mut image, areas.clone());
+        for (area, sheet) in areas.zip(&sheets).filter(|(area, _)| area.has_labels()) {
+            overlay::name(
+                &mut image,
+                area,
+                &format!("{}: {}", sheet.name, sheet.numbers),
+            );
+        }
+        if hidden > 0 && layout.has_labels() {
+            let text = format!("+{hidden} more objects, choose some with focus");
+            overlay::note(&mut image, &text, LIGHT.background);
         }
         Ok(image)
     }
@@ -138,6 +192,9 @@ impl Renderer {
         after: (&Scene, &Shot),
     ) -> Result<Image, RenderError> {
         check(after.1, Shot::MAX_PAIRS)?;
+        if after.1.mode == Mode::Uv {
+            return Err(RenderError::Layout);
+        }
         // The newer one decides about colours and the position of a section
         let mut new = existing(Model::new(after.0, after.1, &LIGHT))?;
         let (colors, section) = match &new {
@@ -203,6 +260,9 @@ impl Renderer {
         reference: &Reference,
     ) -> Result<(Image, Match), RenderError> {
         check(shot, Shot::MAX_VIEWS)?;
+        if shot.mode == Mode::Uv {
+            return Err(RenderError::Layout);
+        }
         let (&[view], None) = (&shot.views[..], shot.section) else {
             return Err(RenderError::Comparison);
         };

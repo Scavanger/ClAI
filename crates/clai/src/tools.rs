@@ -73,6 +73,9 @@ pub enum Mode {
     Wire,
     Tags,
     Normals,
+    Checker,
+    Distortion,
+    Uv,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,8 +130,9 @@ fn view_properties() -> Value {
                 degrees. Default: persp, front, right, top"
         },
         "mode": {
-            "enum": ["clay", "wire", "tags", "normals"],
-            "description": "tags: one colour per tag"
+            "enum": ["clay", "wire", "tags", "normals", "checker", "distortion", "uv"],
+            "description": "tags: one colour per tag. checker: squares that should be even, \
+                one colour per UV island. uv: the flat layout of each object"
         },
         "focus": {
             "type": "string",

@@ -131,6 +131,8 @@ They are a corner layer (`uv0`) that exists only after something was unwrapped o
 - The camera moves as close as the content allows, and the shape of the image follows the shape of the content. Empty space in an image costs tokens but shows nothing.
 - Back sides of faces have red stripes in every mode, which makes flipped faces visible.
 - In the tag mode, a face has the colour of its rarest tag, because that one says most about it. Edges with tags are drawn as thick lines.
+- The squares of the checker mode have almost the same size on all objects, because they are measured in the scene, and the colour of their island. What has no texture coordinates is pink.
+- The mode `uv` draws textures as flat sheets (`sheets.rs`), which is a model of its own in front of the same cameras. Objects that share a mesh have one sheet.
 - A section cuts a copy of each mesh with `plane_cut`, closes it and draws the half behind the plane. The half towards the camera of the first view that does not look along the plane is left out. Open surfaces stay open there, so a wall without thickness shows as a line.
 - `render_change` draws two states of a scene with the same cameras and colours. An object that exists in only one of them is no error.
 - `reference.rs` finds the object in a photo or drawing: everything that is not transparent, or not connected to the border through a colour that changes only slowly. Soft shadows then belong to the background. If that does not work, the agent gets an error, because a wrong outline would mislead it.
@@ -150,6 +152,7 @@ They are a corner layer (`uv0`) that exists only after something was unwrapped o
 - The camera keeps the whole model in view until the user pans or zooms. After that it stays where the user has put it, whatever the agent does.
 - An error of the window closes it and is written to the error output. Nothing else depends on the window.
 - `clai view` looks at the time and size of its files five times per second instead of asking the system for changes, which works the same everywhere, also on network drives. It loads them only after they have stayed the same for one interval, so it rarely meets a half-written file. If it does, the last model stays visible below the message.
+- Model and sheets have a camera each, so that the user finds both as they were. Sheets cannot be turned.
 - Hidden and selected objects are remembered by name, so they stay the same when the scene is replaced by a similar one. They belong to the window and never change the scene.
 - The window is dark, the images are light. `theme.rs` has the colours that differ. The colours of the model and its tags are the same in both.
 - `icon.png` is drawn from `icon.svg`. Windows shows it in the title bar and the taskbar, X11 in the way the desktop wants it. Wayland and macOS have no icons for single windows.
