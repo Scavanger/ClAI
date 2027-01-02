@@ -128,7 +128,7 @@ fn import(call: &mut Call) -> Result<Ret, Fail> {
 }
 
 /// Reads a file, or what the script has exported to it so far.
-fn read(state: &State, path: &str) -> Result<Vec<u8>, Fail> {
+pub fn read(state: &State, path: &str) -> Result<Vec<u8>, Fail> {
     let access = access(state)?;
     if let Ok(target) = access.new_file(path)
         && let Some(pending) = state.writes.iter().find(|file| file.target == target)

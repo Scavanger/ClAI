@@ -41,6 +41,30 @@ impl Image {
         self.height += rows;
     }
 
+    /// An image of one colour.
+    pub(crate) fn plain(width: u32, height: u32, [r, g, b]: [u8; 3]) -> Self {
+        Self {
+            width,
+            height,
+            pixels: [r, g, b, 255].repeat(width as usize * height as usize),
+        }
+    }
+
+    /// Puts an image with the same height to the right.
+    pub(crate) fn beside(&self, right: &Self) -> Self {
+        let rows = |image: &Self| 4 * image.width as usize;
+        let left_rows = self.pixels.chunks_exact(rows(self));
+        let pairs = left_rows.zip(right.pixels.chunks_exact(rows(right)));
+        Self {
+            width: self.width + right.width,
+            height: self.height,
+            pixels: pairs
+                .flat_map(|(a, b)| a.iter().chain(b))
+                .copied()
+                .collect(),
+        }
+    }
+
     /// Mixes a colour into one pixel. Positions outside of the image are ignored.
     fn blend(&mut self, x: i32, y: i32, color: [u8; 3], opacity: f32) {
         let is_inside = (0..self.width as i32).contains(&x) && (0..self.height as i32).contains(&y);

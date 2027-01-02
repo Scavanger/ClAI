@@ -124,7 +124,8 @@ const MARGIN: f64 = 0.1;
 enum Projection {
     /// Without perspective, with half the height of the visible area.
     Parallel(f64),
-    Perspective,
+    /// With the tangent of half the opening angle.
+    Perspective(f64),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -146,7 +147,7 @@ impl Camera {
             axes,
             position: target + axes.z_axis * distance,
             projection: if view.has_perspective() {
-                Projection::Perspective
+                Projection::Perspective(TANGENT)
             } else {
                 Projection::Parallel(TANGENT * distance)
             },
@@ -163,7 +164,7 @@ impl Camera {
         let depth = back.dot(self.position - center);
         let distance = match self.projection {
             Projection::Parallel(half_height) => half_height / TANGENT,
-            Projection::Perspective => depth,
+            Projection::Perspective(_) => depth,
         };
         (self.position - back * depth, distance)
     }
@@ -171,11 +172,12 @@ impl Camera {
     /// Start and direction of the line of sight through a point of the image. The image
     /// reaches from -1 to 1 in both directions.
     pub fn ray(&self, at: DVec2) -> (DVec3, DVec3) {
-        let half_height = self.half_height().unwrap_or(TANGENT);
+        let (Projection::Parallel(half_height) | Projection::Perspective(half_height)) =
+            self.projection;
         let offset = self.axes * DVec3::new(at.x * self.aspect, at.y, 0.0) * half_height;
         match self.projection {
             Projection::Parallel(_) => (self.position + offset, -self.axes.z_axis),
-            Projection::Perspective => (self.position, offset - self.axes.z_axis),
+            Projection::Perspective(_) => (self.position, offset - self.axes.z_axis),
         }
     }
 
@@ -217,7 +219,7 @@ impl Camera {
             let z = from_x.max(from_y);
             let nearest = 1e-3 * bounds.size().length().max(1e-6);
             let position = DVec3::new(x, y, z.max(bounds.max.z + nearest));
-            (Projection::Perspective, position)
+            (Projection::Perspective(TANGENT), position)
         } else {
             let half = bounds.size() / 2.0;
             let half_height = half.y.max(half.x / aspect) / visible;
@@ -235,14 +237,14 @@ impl Camera {
     }
 
     pub fn has_perspective(&self) -> bool {
-        matches!(self.projection, Projection::Perspective)
+        matches!(self.projection, Projection::Perspective(_))
     }
 
     /// Half the height of the visible area, `None` with perspective.
     pub fn half_height(&self) -> Option<f64> {
         match self.projection {
             Projection::Parallel(half_height) => Some(half_height),
-            Projection::Perspective => None,
+            Projection::Perspective(_) => None,
         }
     }
 
@@ -251,6 +253,13 @@ impl Camera {
         if let Projection::Parallel(own) = &mut self.projection {
             *own = half_height;
         }
+        self
+    }
+
+    /// Shows more around the middle of the image, from the same place.
+    pub fn widened(mut self, factor: f64) -> Self {
+        let (Projection::Parallel(half) | Projection::Perspective(half)) = &mut self.projection;
+        *half *= factor;
         self
     }
 
@@ -274,7 +283,7 @@ impl Camera {
                 self.near = 0.0;
                 self.far = max - min + 2.0 * space;
             }
-            Projection::Perspective => {
+            Projection::Perspective(_) => {
                 self.far = (own - min + space).max(1e-6);
                 self.near = (0.98 * (own - max)).max(2e-3 * self.far);
             }
@@ -294,10 +303,8 @@ impl Camera {
 
     /// Width of a pixel in the scene. With perspective, at a distance of 1.
     pub fn pixel(&self, height: u32) -> f64 {
-        let half_height = match self.projection {
-            Projection::Parallel(half_height) => half_height,
-            Projection::Perspective => TANGENT,
-        };
+        let (Projection::Parallel(half_height) | Projection::Perspective(half_height)) =
+            self.projection;
         2.0 * half_height / f64::from(height)
     }
 
@@ -322,9 +329,9 @@ impl Camera {
                 DVec4::Z / (near - far),
                 DVec4::new(0.0, 0.0, near / (near - far), 1.0),
             ),
-            Projection::Perspective => DMat4::from_cols(
-                DVec4::X / (TANGENT * self.aspect),
-                DVec4::Y / TANGENT,
+            Projection::Perspective(tangent) => DMat4::from_cols(
+                DVec4::X / (tangent * self.aspect),
+                DVec4::Y / tangent,
                 DVec4::new(0.0, 0.0, far / (near - far), -1.0),
                 DVec4::Z * (near * far / (near - far)),
             ),

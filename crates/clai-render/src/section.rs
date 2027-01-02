@@ -104,6 +104,14 @@ impl Plane {
         })
     }
 
+    /// A section at the same position for another model.
+    pub fn section(&self) -> Section {
+        Section {
+            axis: self.axis,
+            at: Some(self.at),
+        }
+    }
+
     pub fn cut(&self, mesh: &Mesh, world: &DAffine3) -> Result<Remains, RenderError> {
         let heights = mesh.verts().map(|v| {
             let height = world.transform_point3(mesh.point(v))[self.axis] - self.at;

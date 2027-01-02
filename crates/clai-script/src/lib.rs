@@ -58,6 +58,16 @@ mod tests {
     fn all_examples_run() {
         let directory = std::env::temp_dir().join(format!("clai-examples-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
+        // A dark box in front of a white wall
+        let mut photo = clai_render::Image {
+            width: 100,
+            height: 150,
+            pixels: vec![255; 4 * 100 * 150],
+        };
+        for (x, y) in (20..130).flat_map(|y| (30..70).map(move |x| (x, y))) {
+            photo.pixels[4 * (100 * y + x)..][..3].fill(60);
+        }
+        std::fs::write(directory.join("photo.png"), photo.to_png().unwrap()).unwrap();
         let settings = Settings {
             files: Some(clai_io::FileAccess::new(&directory, &[]).unwrap()),
             ..Settings::default()

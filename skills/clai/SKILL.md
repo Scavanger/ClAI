@@ -190,6 +190,20 @@ end
 expect({size = {0.4, 0.45, 0.4}, tris = 200, connected = true, clean = true})
 ```
 
+- If there is an image of the real object on a plain background, give its path to `view` as `reference`, with the direction it was taken from in `views`. Position and size do not matter. The reply says how well the outline matches, and the image shows what is missing or too much. First correct `width/height`, then the largest area that differs. Scripts get the same score from `compare`, and can search for a value with it:
+
+```lua
+local best = {score = 0}
+for r = 0.04, 0.08, 0.005 do
+  lathe("try", {{0, 0}, {r, 0}, {0.03, 0.15}, {0, 0.15}})
+  local score, text = compare("photo.png", "try", {view = "front"})
+  if score > best.score then best = {score = score, r = r, text = text} end
+  get("try"):delete()
+end
+print(best)
+```
+
+- `before: 1` shows the scene of one step ago next to the current one, and the name of a checkpoint works as well. Use it to see whether a change is an improvement.
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.

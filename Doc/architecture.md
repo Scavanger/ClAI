@@ -116,6 +116,9 @@ Operations live in `src/edit/` and follow common rules:
 - Back sides of faces have red stripes in every mode, which makes flipped faces visible.
 - In the tag mode, a face has the colour of its rarest tag, because that one says most about it. Edges with tags are drawn as thick lines.
 - A section cuts a copy of each mesh with `plane_cut`, closes it and draws the half behind the plane. The half towards the camera of the first view that does not look along the plane is left out. Open surfaces stay open there, so a wall without thickness shows as a line.
+- `render_change` draws two states of a scene with the same cameras and colours. An object that exists in only one of them is no error.
+- `reference.rs` finds the object in a photo or drawing: everything that is not transparent, or not connected to the border through a colour that changes only slowly. Soft shadows then belong to the background. If that does not work, the agent gets an error, because a wrong outline would mislead it.
+- The outline of the model is calculated on the CPU, always in the same size, and then moved and scaled until it covers the reference best. The score is the common area divided by the whole area of both. It therefore needs no graphics adapter, and scripts can call `compare` many times.
 - Names of views, axes, scale and legend are drawn into the finished image on the CPU.
 - Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.

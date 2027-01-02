@@ -1,5 +1,6 @@
 //! Functions that find and remove faults.
 
+use crate::api::files;
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::faults;
 use crate::format::{names, number, share, vector, without_numbers};
@@ -7,12 +8,15 @@ use crate::inspect::triangles;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::DVec3;
 use clai_mesh::{Mesh, Overlap, Repaired, Volumes};
+use clai_render::{Reference, View};
 use clai_scene::{NodeId, Scene};
+use std::rc::Rc;
 
 pub const TOPIC: Topic = Topic {
     name: "check",
-    doc: "Find and repair faults, and check size, contact and number of triangles. Inspecting a \
-          scene and exporting it report faults and floating parts on their own.",
+    doc: "Find and repair faults, check size, contact and number of triangles, and compare the \
+          outline with an image. Inspecting a scene and exporting it report faults and floating \
+          parts on their own.",
     is_special: true,
     funcs: FUNCS,
 };
@@ -198,6 +202,37 @@ cylinder("leg", {r = 0.03, h = 0.415, seg = 16, anchor = "bottom"})
 expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})"#,
         run: expect,
     },
+    Func {
+        on: On::Global,
+        name: "compare",
+        params: &[
+            Param::required("path", Kind::Text, "PNG, JPEG or WebP file"),
+            OBJECTS,
+        ],
+        options: Options {
+            list: None,
+            groups: &[&[Param::with(
+                "view",
+                Kind::Text,
+                Default::Text("front"),
+                "direction of the image, a name or angles as in the view tool",
+            )]],
+        },
+        returns: "score, text",
+        doc: "Compares the outline of the model with an image of the real object, which needs a \
+              plain or transparent background. Position and size do not matter, only the form. \
+              The score is the common part of both areas, from 0 to 1, and the text says where \
+              they differ. A script can try several values and keep the best one.",
+        example: r#"local best = {score = 0}
+for width = 0.2, 1, 0.1 do
+  local body = box("body", {width, 1, 0.2})
+  local score, text = compare("photo.png", body, {view = "front"})
+  if score > best.score then best = {score = score, width = width, text = text} end
+  body:delete()
+end
+print(best)"#,
+        run: compare,
+    },
 ];
 
 /// The objects to check, which are all if none are given.
@@ -260,6 +295,27 @@ fn overlaps(scene: &Scene, objects: &[NodeId], depth: f64) -> Vec<([NodeId; 2], 
     found
         .map(|overlap| (overlap.bodies.map(|i| objects[i]), overlap))
         .collect()
+}
+
+fn compare(call: &mut Call) -> Result<Ret, Fail> {
+    let path: String = call.args.get("path")?;
+    let view: View = call.args.get::<String>("view")?.parse()?;
+    let objects = faults::with_meshes(&call.state.scene, &objects(call)?);
+    let reference = match call.state.references.get(&path) {
+        Some(reference) => Rc::clone(reference),
+        None => {
+            let bytes = files::read(call.state, &path)?;
+            let reference = Reference::read(&bytes);
+            let reference = reference.map_err(|error| Fail(format!("'{path}': {error}")))?;
+            let reference = Rc::new(reference);
+            let known = &mut call.state.references;
+            known.insert(path, Rc::clone(&reference));
+            reference
+        }
+    };
+    let found = clai_render::compare(&call.state.scene, Some(&objects), view, &reference)?;
+    let text = Ret::Text(found.to_string());
+    Ok(Ret::Several(vec![Ret::Num(found.score), text]))
 }
 
 /// Warnings of the same kind that one call may cause.

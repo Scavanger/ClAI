@@ -6,7 +6,7 @@
 
 use clai_mesh::glam::{DQuat, DVec2, DVec3, dvec3};
 use clai_mesh::{Element, Mesh, primitives};
-use clai_render::{Image, Mode, RenderError, Renderer, Shot, Target, View};
+use clai_render::{Image, Mode, Reference, RenderError, Renderer, Shot, Target, View};
 use clai_scene::{NodeId, Scene, Transform};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -132,6 +132,89 @@ fn sheet() {
     );
     shot.size = 560;
     check("sheet", &shapes(), &shot);
+}
+
+/// The block with the post on its right side, and no ball.
+fn photo() -> Reference {
+    let mut image = Image {
+        width: 300,
+        height: 300,
+        pixels: [245, 245, 240, 255].repeat(300 * 300),
+    };
+    for y in 0..300 {
+        for x in 0..300 {
+            let is_block = (50..250).contains(&x) && (150..270).contains(&y);
+            let is_post = (185..235).contains(&x) && (50..150).contains(&y);
+            if is_block || is_post {
+                let value = (60 + x / 4) as u8;
+                image.pixels[4 * (300 * y + x)..][..3].copy_from_slice(&[value, 90, 40]);
+            }
+        }
+    }
+    Reference::read(&image.to_png().unwrap()).unwrap()
+}
+
+#[test]
+fn comparison_with_a_reference() {
+    let shot = Shot {
+        size: 480,
+        ..shot(&[View::Front], Mode::Clay)
+    };
+    let (image, found) = RENDERER
+        .render_comparison(&shapes(), &shot, &photo())
+        .unwrap();
+    compare("comparison", &image);
+    assert!((0.6..0.8).contains(&found.score), "{found}");
+    assert_eq!(found.missing.1, "top right", "{found}");
+
+    // The image must not change the result
+    let small = Shot {
+        size: 64,
+        ..shot.clone()
+    };
+    let scene = shapes();
+    let (_, same) = RENDERER
+        .render_comparison(&scene, &small, &photo())
+        .unwrap();
+    assert!((same.score - found.score).abs() < 0.02, "{same}, {found}");
+    let without = clai_render::compare(&scene, None, View::Front, &photo()).unwrap();
+    assert!((without.score - found.score).abs() < 0.02, "{without}");
+
+    let shot = Shot {
+        section: Some("x".parse().unwrap()),
+        ..shot
+    };
+    let error = RENDERER.render_comparison(&scene, &shot, &photo());
+    assert!(matches!(error, Err(RenderError::Comparison)));
+}
+
+#[test]
+fn change() {
+    let before = shapes();
+    let mut after = shapes();
+    let ball = after.find("ball").unwrap();
+    after.remove(ball).unwrap();
+    let post = primitives::cylinder(0.05, 0.9, 24, 1, true).unwrap();
+    add(&mut after, "mast", post, dvec3(0.3, 1.05, 0.0));
+    let shot = Shot {
+        size: 480,
+        ..shot(&[View::PERSPECTIVE, View::Front], Mode::Clay)
+    };
+    let image = RENDERER.render_change((&before, &shot), (&after, &shot));
+    compare("change", &image.unwrap());
+
+    // An empty scene is no error as long as the other one shows something
+    let empty = Scene::new();
+    let image = RENDERER.render_change((&empty, &shot), (&after, &shot));
+    image.unwrap();
+    let error = RENDERER.render_change((&empty, &shot), (&empty, &shot));
+    assert!(matches!(error, Err(RenderError::Empty)));
+    let shot = Shot {
+        views: vec![View::Front; 5],
+        ..shot
+    };
+    let error = RENDERER.render_change((&before, &shot), (&after, &shot));
+    assert!(matches!(error, Err(RenderError::Views(4))));
 }
 
 #[test]
@@ -336,7 +419,7 @@ fn problems_are_reported() {
         "the section at x=7 misses the model, which reaches from x=-0.5 to x=0.95"
     );
     shot.views.clear();
-    assert!(matches!(render(&scene, &shot), RenderError::Views));
+    assert!(matches!(render(&scene, &shot), RenderError::Views(9)));
     let shot = Shot {
         objects: Some(Vec::new()),
         ..Shot::default()

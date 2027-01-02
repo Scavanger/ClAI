@@ -30,6 +30,7 @@ egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
 embedded-graphics = { version = "0.8", default-features = false }
 gltf = { version = "1.4", default-features = false, features = ["names"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 manifold3d = { version = "0.5.1", default-features = false }
 mlua = { version = "0.12", features = ["luau"] }
 png = "0.18"

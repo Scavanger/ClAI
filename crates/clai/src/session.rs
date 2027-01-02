@@ -1,9 +1,11 @@
 //! The state behind the MCP tools: one scene with its history.
 
-use crate::tools::{Action, DocsArgs, InspectArgs, Mode, RunArgs, SessionArgs, ViewArgs, Views};
+use crate::tools::{
+    Action, Before, DocsArgs, InspectArgs, Mode, RunArgs, SessionArgs, ViewArgs, Views,
+};
 use clai_io::{FileAccess, project};
 use clai_render::preview::Preview;
-use clai_render::{RenderError, Renderer, Shot, Target};
+use clai_render::{Reference, RenderError, Renderer, Shot, Target};
 use clai_scene::{History, NodeId, Scene};
 use clai_script::{Settings, changes, docs, inspect};
 use serde::de::DeserializeOwned;
@@ -88,10 +90,16 @@ impl Session {
         if reply.text.is_empty() {
             reply.text.push_str("ok, nothing changed");
         }
-        if let Some(view) = &args.view {
+        if let Some(view_args) = &args.view {
             // The script has succeeded, so this must not look like a failure
-            match self.view(view) {
-                Ok(view) => reply.image = view.image,
+            match self.view(view_args) {
+                Ok(view) => {
+                    reply.image = view.image;
+                    // The changes since the last step are known already
+                    if view_args.reference.is_some() {
+                        reply.text.push_str(&format!("\n{}", view.text));
+                    }
+                }
                 Err(error) => reply.text.push_str(&format!("\nno image: {error}")),
             }
         }
@@ -99,43 +107,54 @@ impl Session {
     }
 
     fn view(&mut self, args: &ViewArgs) -> Result<Reply, String> {
-        let names = match &args.views {
-            Views::One(name) => std::slice::from_ref(name),
-            Views::Several(names) => names,
-        };
-        let views: Result<Vec<_>, _> = names.iter().map(|name| name.parse()).collect();
-        let section = args.section.as_deref().map(str::parse).transpose();
-        let section = section.map_err(|error: clai_render::UnknownSection| error.to_string())?;
         let scene = self.history.scene();
-        let focus = match args.focus.as_deref() {
-            Some(focus) => targets(scene, focus)?,
-            None if args.only => return Err("'only' needs 'focus'".to_owned()),
-            None => Vec::new(),
+        let shot = shot(scene, args)?;
+        let reference = match &args.reference {
+            Some(_) if args.before.is_some() => {
+                return Err("use either 'reference' or 'before'".to_owned());
+            }
+            Some(path) => {
+                let real = self.files()?.existing(path).map_err(|e| e.to_string())?;
+                let bytes = std::fs::read(real);
+                let bytes = bytes.map_err(|error| format!("cannot read '{path}': {error}"))?;
+                let reference = Reference::read(&bytes);
+                Some(reference.map_err(|error| format!("'{path}': {error}"))?)
+            }
+            None => None,
         };
-        let mut objects = None;
-        if args.only {
-            let below = focus.iter().map(|target| scene.subtree(target.object));
-            let below: Result<Vec<_>, _> = below.collect();
-            objects = Some(below.map_err(|error| error.to_string())?.concat());
-        }
-        let shot = Shot {
-            views: views.map_err(|error: clai_render::UnknownView| error.to_string())?,
-            mode: match args.mode {
-                Mode::Clay => clai_render::Mode::Clay,
-                Mode::Wire => clai_render::Mode::Wire,
-                Mode::Tags => clai_render::Mode::Tags,
-                Mode::Normals => clai_render::Mode::Normals,
-            },
-            objects,
-            focus,
-            section,
-            size: args.size,
-        };
+        let before = args
+            .before
+            .as_ref()
+            .map(|before| earlier(&self.history, before));
+        let before = before.transpose()?;
+        // What the focus names may not have existed yet
+        let old_shot = before.map(|before| {
+            self::shot(before, args).unwrap_or_else(|_| Shot {
+                objects: args.only.then(Vec::new),
+                focus: Vec::new(),
+                ..shot.clone()
+            })
+        });
+
         let renderer = match self.renderer.take() {
             Some(renderer) => renderer,
             None => Renderer::new().map_err(|error| error.to_string())?,
         };
-        let result = renderer.render(scene, &shot);
+        let mut text = String::new();
+        let result = match (&reference, before.zip(old_shot.as_ref())) {
+            (Some(reference), _) => {
+                let result = renderer.render_comparison(scene, &shot, reference);
+                result.map(|(image, found)| {
+                    text = found.to_string();
+                    image
+                })
+            }
+            (None, Some(before)) => {
+                text = changes(scene, before.0).join("\n");
+                renderer.render_change(before, (scene, &shot))
+            }
+            (None, None) => renderer.render(scene, &shot),
+        };
         // After an error of the adapter, the next image starts with a new one
         if !matches!(result, Err(RenderError::Gpu(_))) {
             self.renderer = Some(renderer);
@@ -143,7 +162,7 @@ impl Session {
         let image = result.map_err(|error| error.to_string())?;
         let png = image.to_png().map_err(|error| error.to_string())?;
         Ok(Reply {
-            text: String::new(),
+            text,
             image: Some(png),
         })
     }
@@ -199,12 +218,7 @@ impl Session {
             Action::Restore => {
                 let name = name()?;
                 if !self.history.restore(name) {
-                    let names: Vec<&str> = self.history.checkpoints().collect();
-                    let all = match names.is_empty() {
-                        true => "none was set".to_owned(),
-                        false => format!("there is: {}", names.join(", ")),
-                    };
-                    return Err(format!("there is no checkpoint '{name}', {all}"));
+                    return Err(no_checkpoint(&self.history, name));
                 }
                 format!("restored '{name}'")
             }
@@ -297,6 +311,75 @@ fn replace_file(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&temporary);
     }
     written
+}
+
+/// The scene some steps ago or at a checkpoint.
+fn earlier<'a>(history: &'a History, before: &Before) -> Result<&'a Scene, String> {
+    let steps = match before {
+        Before::Steps(steps) => *steps,
+        Before::Text(name) => match (history.checkpoint(name), name.parse()) {
+            (Some(scene), _) => return Ok(scene),
+            (None, Ok(steps)) => steps,
+            (None, Err(_)) => return Err(no_checkpoint(history, name)),
+        },
+    };
+    history
+        .earlier(steps)
+        .ok_or_else(|| match history.steps().0 {
+            0 => "there is no earlier state".to_owned(),
+            1 => "only 1 earlier state is known".to_owned(),
+            known => format!("only {known} earlier states are known"),
+        })
+}
+
+fn no_checkpoint(history: &History, name: &str) -> String {
+    let names: Vec<&str> = history.checkpoints().collect();
+    let all = match names.is_empty() {
+        true => "none was set".to_owned(),
+        false => format!("there is: {}", names.join(", ")),
+    };
+    format!("there is no checkpoint '{name}', {all}")
+}
+
+/// What to draw of a scene.
+fn shot(scene: &Scene, args: &ViewArgs) -> Result<Shot, String> {
+    let defaults: &[&str] = match (&args.reference, &args.before) {
+        (Some(_), _) => &["front"],
+        (None, Some(_)) => &["persp"],
+        (None, None) => &["persp", "front", "right", "top"],
+    };
+    let names: Vec<&str> = match &args.views {
+        None => defaults.to_vec(),
+        Some(Views::One(name)) => vec![name],
+        Some(Views::Several(names)) => names.iter().map(String::as_str).collect(),
+    };
+    let views: Result<Vec<_>, _> = names.into_iter().map(str::parse).collect();
+    let section = args.section.as_deref().map(str::parse).transpose();
+    let focus = match args.focus.as_deref() {
+        Some(focus) => targets(scene, focus)?,
+        None if args.only => return Err("'only' needs 'focus'".to_owned()),
+        None => Vec::new(),
+    };
+    let mut objects = None;
+    // Other objects would change the outline
+    if args.only || args.reference.is_some() && !focus.is_empty() {
+        let below = focus.iter().map(|target| scene.subtree(target.object));
+        let below: Result<Vec<_>, _> = below.collect();
+        objects = Some(below.map_err(|error| error.to_string())?.concat());
+    }
+    Ok(Shot {
+        views: views.map_err(|error: clai_render::UnknownView| error.to_string())?,
+        mode: match args.mode {
+            Mode::Clay => clai_render::Mode::Clay,
+            Mode::Wire => clai_render::Mode::Wire,
+            Mode::Tags => clai_render::Mode::Tags,
+            Mode::Normals => clai_render::Mode::Normals,
+        },
+        objects,
+        focus,
+        section: section.map_err(|error: clai_render::UnknownSection| error.to_string())?,
+        size: args.size,
+    })
 }
 
 /// Reads `crate`, `leg*` or `crate:top | front`.

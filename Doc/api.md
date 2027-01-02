@@ -2773,7 +2773,7 @@ box("crate", 1):scale({2, 1, 1}):apply()
 
 ## check
 
-Find and repair faults, and check size, contact and number of triangles. Inspecting a scene and exporting it report faults and floating parts on their own.
+Find and repair faults, check size, contact and number of triangles, and compare the outline with an image. Inspecting a scene and exporting it report faults and floating parts on their own.
 
 ### lint
 
@@ -2879,4 +2879,29 @@ Checks what the model shall be like, and returns whether it is. Everything that 
 box("seat", {0.4, 0.04, 0.4, at = {0, 0.43, 0}})
 cylinder("leg", {r = 0.03, h = 0.415, seg = 16, anchor = "bottom"})
 expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})
+```
+
+### compare
+
+```
+compare(path, [objects], {view="front"}) -> score, text
+```
+
+Compares the outline of the model with an image of the real object, which needs a plain or transparent background. Position and size do not matter, only the form. The score is the common part of both areas, from 0 to 1, and the text says where they differ. A script can try several values and keep the best one.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | PNG, JPEG or WebP file |
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `view` | text | `"front"` | direction of the image, a name or angles as in the view tool |
+
+```lua
+local best = {score = 0}
+for width = 0.2, 1, 0.1 do
+  local body = box("body", {width, 1, 0.2})
+  local score, text = compare("photo.png", body, {view = "front"})
+  if score > best.score then best = {score = score, width = width, text = text} end
+  body:delete()
+end
+print(best)
 ```

@@ -23,22 +23,27 @@ pub struct RunArgs {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ViewArgs {
-    pub views: Views,
+    /// The default depends on the other options.
+    pub views: Option<Views>,
     pub mode: Mode,
     pub focus: Option<String>,
     pub section: Option<String>,
     pub only: bool,
+    pub reference: Option<String>,
+    pub before: Option<Before>,
     pub size: u32,
 }
 
 impl Default for ViewArgs {
     fn default() -> Self {
         Self {
-            views: Views::default(),
+            views: None,
             mode: Mode::Clay,
             focus: None,
             section: None,
             only: false,
+            reference: None,
+            before: None,
             size: 800,
         }
     }
@@ -52,10 +57,13 @@ pub enum Views {
     Several(Vec<String>),
 }
 
-impl Default for Views {
-    fn default() -> Self {
-        Self::Several(["persp", "front", "right", "top"].map(str::to_owned).into())
-    }
+/// An earlier state of the scene.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Before {
+    Steps(usize),
+    /// The name of a checkpoint, or a number as text.
+    Text(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -133,6 +141,15 @@ fn view_properties() -> Value {
                 position such as \"x=0.2\". Cut surfaces are blue"
         },
         "only": {"type": "boolean", "description": "Hide everything but the focused objects"},
+        "reference": {
+            "type": "string",
+            "description": "Image file of the real object on a plain background. Shows how well \
+                the outline matches in one view"
+        },
+        "before": {
+            "type": "string",
+            "description": "Also show an earlier state: a number of steps or a checkpoint"
+        },
         "size": {"type": "integer", "description": "Pixels, 64 to 2048, default 800"}
     })
 }

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::Directory;
+use common::{Directory, write_photo};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -143,6 +143,7 @@ fn the_skill_can_be_installed_and_its_scripts_run() {
     let installed = directory.path().join("skills/clai/SKILL.md");
     assert_eq!(std::fs::read_to_string(installed).unwrap(), text);
 
+    write_photo(&directory.path().join("photo.png"));
     let blocks = text.split("```lua\n").skip(1);
     let scripts: Vec<&str> = blocks.filter_map(|b| b.split("```").next()).collect();
     assert!(!scripts.is_empty());
