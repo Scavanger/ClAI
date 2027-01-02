@@ -4,7 +4,7 @@
 //! tear thin parts open. So afterwards every new triangle finds back to its old face, flat areas
 //! become single faces again, and parts that did not stay whole are reduced less.
 
-use super::draft::{Draft, DraftCorner, DraftFace};
+use super::draft::{Draft, DraftCorner, DraftFace, Origin};
 use super::join::root;
 use super::{EditError, refuse};
 use crate::attr::NORMAL;
@@ -583,7 +583,7 @@ impl<'a> Soup<'a> {
             });
             draft.faces.push(DraftFace {
                 id: None,
-                is_part: false,
+                origin: Origin::Double,
                 like,
                 tags: mesh.face_tags[like.index()],
                 surface: NONE,

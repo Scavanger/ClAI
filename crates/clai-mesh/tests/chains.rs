@@ -2,11 +2,11 @@
 
 mod common;
 
-use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, EulerRot, dvec3};
+use clai_mesh::glam::{DAffine3, DQuat, DVec3, EulerRot, dvec3};
 use clai_mesh::primitives::{cylinder, torus};
 use clai_mesh::{
     Bevel, Boolean, Deform, Direction, Domain, EditError, Element, FaceId, Keep, Mesh, Motion,
-    Path, Selection, attr,
+    Path, Seam, Selection, attr,
 };
 use common::*;
 use proptest::prelude::*;
@@ -327,9 +327,9 @@ fn start(shape: u32) -> Mesh {
         _ => sheet(3),
     };
     // Every operation also has to keep the layers complete
-    mesh.attrs_mut(Domain::Corner)
-        .ensure::<DVec2>(attr::UV0)
-        .unwrap();
+    lay_flat(&mut mesh);
+    let sharp = sharp(&mesh);
+    mesh.set_seam(&sharp, Seam::Cut).unwrap();
     let normals = mesh.corner_normals();
     let layer = mesh.attrs_mut(Domain::Corner).ensure::<DVec3>(attr::NORMAL);
     layer.unwrap().copy_from_slice(&normals);
@@ -365,6 +365,8 @@ fn run(shape: u32, steps: &[Step]) {
         let result = mesh.edit_in(&world, |mesh| operation(mesh, &selection, step));
         assert_eq!(mesh.validate(), Ok(()), "{name}");
         assert!(mesh.verts().all(|v| mesh.point(v).is_finite()), "{name}");
+        let uvs = mesh.uvs().unwrap();
+        assert!(uvs.iter().all(|uv| uv.is_finite()), "{name}");
         let returned = match result {
             Ok(returned) => returned,
             Err(error) => {

@@ -4,7 +4,7 @@
 //! flat part of an old face. Afterwards the triangles of a section are joined again, so that
 //! faces have as few edges as possible, and everything finds back to its old face.
 
-use super::draft::{Draft, DraftCorner, DraftFace, Place};
+use super::draft::{Draft, DraftCorner, DraftFace, Origin, Place};
 use super::join::root;
 use super::{EditError, refuse};
 use crate::append::Offsets;
@@ -206,7 +206,7 @@ impl Solids {
             if operation == Boolean::Subtract {
                 other.flip();
             }
-            let Some(start) = whole.append(&other) else {
+            let Some(start) = whole.append_to_textured(&other) else {
                 return refuse("the objects have too many faces");
             };
             starts.push(start);
@@ -771,7 +771,7 @@ impl Pieces {
             }
             draft.faces.push(DraftFace {
                 id: (largest.get(&f).is_some_and(|best| best.1 == i)).then_some(f),
-                is_part: true,
+                origin: Origin::Part,
                 like: f,
                 tags: whole.face_tags[f.index()],
                 surface: whole.face_surfaces[f.index()],

@@ -26,6 +26,7 @@ pub mod sweep;
 mod tags;
 mod tree;
 mod triangulate;
+mod uv;
 mod validate;
 mod walk;
 
@@ -50,6 +51,7 @@ pub use parts::{Parts, PartsError};
 pub use select::{Element, Measurement, Selection, SelectionError};
 pub use surface::{CurvedSurface, Surface, SurfaceKind};
 pub use tags::{QueryError, TagError, TagQuery, matches_pattern, to_tag_name};
+pub use uv::{Seam, Slope};
 
 /// Vector types used in the public functions of this crate.
 pub use glam;

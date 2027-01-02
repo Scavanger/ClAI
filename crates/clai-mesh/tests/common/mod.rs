@@ -3,7 +3,7 @@
 
 use clai_mesh::glam::{DAffine3, DVec2, DVec3};
 use clai_mesh::primitives::{cuboid, grid};
-use clai_mesh::{Element, Filter, Mesh, Polygons, Selection};
+use clai_mesh::{Domain, Element, FaceId, Filter, HalfId, Mesh, Polygons, Selection, attr};
 use std::collections::HashMap;
 
 pub fn cube(segments: u32) -> Mesh {
@@ -101,4 +101,47 @@ pub fn close(a: f64, b: f64) {
 pub fn center(mesh: &Mesh, selection: &Selection) -> DVec3 {
     let measured = mesh.measure(selection, &DAffine3::IDENTITY).unwrap();
     measured.unwrap().center
+}
+
+/// Sets the texture coordinates of all corners.
+pub fn set_uvs(mesh: &mut Mesh, uv: impl Fn(&Mesh, FaceId, HalfId) -> DVec2) {
+    let corners: Vec<(FaceId, HalfId)> = mesh
+        .faces()
+        .flat_map(|f| mesh.face_halves(f).map(move |h| (f, h)))
+        .collect();
+    let uvs: Vec<DVec2> = corners.iter().map(|&(f, h)| uv(mesh, f, h)).collect();
+    let layer = mesh.attrs_mut(Domain::Corner).ensure::<DVec2>(attr::UV0);
+    let layer = layer.unwrap();
+    for ((_, h), uv) in corners.into_iter().zip(uvs) {
+        layer[h.index()] = uv;
+    }
+}
+
+/// Puts each face on its own into the texture, in its real size.
+pub fn lay_flat(mesh: &mut Mesh) {
+    set_uvs(mesh, |mesh, f, h| {
+        let along = mesh.face_halves(f).next().unwrap();
+        let along = mesh.point(mesh.end(along)) - mesh.point(mesh.start(along));
+        let along = along.normalize();
+        let across = mesh.face_normal(f).cross(along);
+        let p = mesh.point(mesh.start(h));
+        DVec2::new(p.dot(along) + 10.0 * f.index() as f64, p.dot(across))
+    });
+}
+
+/// The smallest and the largest scale of the texture on all flat faces that are not tiny.
+pub fn scales(mesh: &Mesh) -> [f64; 2] {
+    let uvs = mesh.uvs().unwrap();
+    assert!(uvs.iter().all(|uv| uv.is_finite()));
+    let mut range = [f64::INFINITY, 0.0f64];
+    for f in mesh.faces().filter(|&f| mesh.face_area(f) > 1e-6) {
+        let normal = mesh.face_normal(f);
+        let center = mesh.face_center(f);
+        let mut points = mesh.face_verts(f).map(|v| mesh.point(v) - center);
+        if points.all(|p| p.dot(normal).abs() < 1e-9) {
+            let [most, least] = mesh.slope(f, uvs).unwrap().stretch();
+            range = [range[0].min(least), range[1].max(most)];
+        }
+    }
+    range
 }

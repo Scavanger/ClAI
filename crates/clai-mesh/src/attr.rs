@@ -17,6 +17,9 @@ pub const SMOOTH: &str = "smooth";
 pub const LOOK: &str = "look";
 /// Edge layer with the resistance against a subdivision, from 0 for smooth to 1 for sharp.
 pub const CREASE: &str = "crease";
+/// Edge layer that says where a texture may be cut: 1 for a seam, -1 for an edge that stays whole
+/// and 0 if the unwrapping decides.
+pub const SEAM: &str = "seam";
 
 /// The elements a layer belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,6 +255,13 @@ impl Layers {
     pub fn get<T: AttrType>(&self, name: &str) -> Option<&[T]> {
         let (_, values) = self.layers.iter().find(|(n, _)| n == name)?;
         T::slice(values)
+    }
+
+    /// The names of all layers with texture coordinates.
+    pub(crate) fn uv_names(&self) -> Vec<String> {
+        let layers = self.layers.iter();
+        let layers = layers.filter(|(name, v)| name.starts_with("uv") && DVec2::slice(v).is_some());
+        layers.map(|(name, _)| name.clone()).collect()
     }
 
     /// Like [`Layers::get`], for changing the values.

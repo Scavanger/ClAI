@@ -1,6 +1,6 @@
 //! Operations that remove, join and connect elements.
 
-use super::draft::{Draft, DraftCorner, DraftFace};
+use super::draft::{Draft, DraftCorner, DraftFace, Origin};
 use super::{EditError, refuse};
 use crate::id::{EdgeId, FaceId, HalfId, NONE, VertId};
 use crate::mesh::Mesh;
@@ -133,6 +133,15 @@ impl Mesh {
         let mut outlines: HashMap<u32, HashMap<VertId, HalfId>> = HashMap::new();
         let mut tags: HashMap<u32, u32> = HashMap::new();
         let mut surfaces: HashMap<u32, u32> = HashMap::new();
+        // The largest face of those whose texture is not continuous
+        let mut largest: HashMap<u32, (f64, FaceId)> = HashMap::new();
+        for e in self.uv_gaps() {
+            for f in self.edge_faces(e).into_iter().flatten() {
+                if edges[e.index()] {
+                    largest.insert(root(&mut roots, f.0), (0.0, f));
+                }
+            }
+        }
         for face in &old_faces {
             let f = root(&mut roots, face.like.0);
             if sizes[f as usize] < 2 {
@@ -143,6 +152,12 @@ impl Mesh {
             let surface = surfaces.entry(f).or_insert(face.surface);
             if *surface != face.surface {
                 *surface = NONE;
+            }
+            if let Some(largest) = largest.get_mut(&f) {
+                let area = self.face_area(face.like);
+                if area > largest.0 {
+                    *largest = (area, face.like);
+                }
             }
             let outline = outlines.entry(f).or_default();
             for h in face.corners.iter().map(|corner| corner.like) {
@@ -176,6 +191,10 @@ impl Mesh {
                 face.tags = tags.get(&f).copied().unwrap_or(0);
                 face.surface = surfaces.get(&f).copied().unwrap_or(NONE);
                 joined.push(face.like);
+                if let Some((_, like)) = largest.get(&f) {
+                    face.origin = Origin::Joined;
+                    face.like = *like;
+                }
             }
             face.corners.retain(|c| !dropped[c.vert as usize]);
             draft.faces.push(face);

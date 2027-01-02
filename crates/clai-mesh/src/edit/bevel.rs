@@ -3,15 +3,18 @@
 //! All new points move away from an old vertex in proportion to the width. So the shape is
 //! planned for a width of one first, then the largest width that fits is known.
 
-use super::draft::{Draft, DraftCorner, DraftFace};
+use super::draft::{Draft, DraftCorner, DraftFace, Origin};
 use super::extrude::between;
 use super::{EditError, refuse};
-use crate::id::{EdgeId, HalfId, NONE, VertId};
+use crate::attr::{Domain, SEAM};
+use crate::id::{EdgeId, FaceId, HalfId, NONE, VertId};
 use crate::mesh::Mesh;
 use crate::primitives::MAX_FACES;
 use crate::select::{Element, Selection};
+use crate::uv::Seam;
 use glam::{DMat3, DVec3, DVec4};
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// Most faces across a bevel.
@@ -82,13 +85,69 @@ impl Mesh {
                 return refuse(format!("this would create more than {MAX_FACES} faces"));
             }
             let width = width.min(plan.limit() * LARGEST_PART);
+            let rims = plan.seams();
+            let origins: Vec<VertId> = plan.added.iter().map(|&(v, _)| v).collect();
             let drafted = plan.draft(width).build()?;
             *mesh = drafted.mesh;
+            mesh.cut_rims(before, rims, &origins);
             Ok(Bevelled {
                 faces: Selection::of_faces(mesh, drafted.added),
                 width,
             })
         })
+    }
+
+    /// Cuts the texture on one side of bevelled seams and connects these cuts where seams meet.
+    /// `origins` are the old vertices that new ones come from.
+    fn cut_rims(&mut self, before: &Mesh, rims: Vec<(EdgeId, [u32; 2])>, origins: &[VertId]) {
+        if rims.is_empty() {
+            return;
+        }
+        let old = before.points.len();
+        let origin = |v: VertId| match v.index().checked_sub(old) {
+            Some(i) => origins[i],
+            None => v,
+        };
+        let mut cuts = Vec::new();
+        let mut ends: BTreeMap<VertId, Vec<VertId>> = BTreeMap::new();
+        for &(_, rim) in &rims {
+            let rim = rim.map(VertId);
+            rim.iter()
+                .for_each(|&v| ends.entry(origin(v)).or_default().push(v));
+            cuts.extend(self.half_between(rim[0], rim[1]));
+        }
+        for e in before.edges().filter(|&e| before.seam(e) == Seam::Cut) {
+            if self.has_edge(e) && rims.iter().all(|(rim, _)| *rim != e) {
+                for v in self.edge_verts(e) {
+                    ends.entry(origin(v)).and_modify(|ends| ends.push(v));
+                }
+            }
+        }
+        for (v, ends) in ends {
+            // The ways from the first end, without leaving the place of the old vertex
+            let mut ways: HashMap<VertId, HalfId> = HashMap::new();
+            let mut open = vec![ends[0]];
+            let mut i = 0;
+            while let Some(&at) = open.get(i) {
+                i += 1;
+                for h in self.vert_halves(at) {
+                    let next = self.end(h);
+                    if next != ends[0] && origin(next) == v && !ways.contains_key(&next) {
+                        ways.insert(next, h);
+                        open.push(next);
+                    }
+                }
+            }
+            for mut at in ends {
+                while let Some(h) = ways.remove(&at) {
+                    cuts.push(h);
+                    at = self.start(h);
+                }
+            }
+        }
+        if let Some(seams) = self.edge_attrs.get_mut::<i32>(SEAM) {
+            cuts.iter().for_each(|h| seams[h.edge().index()] = 1);
+        }
     }
 
     /// The half-edges that start at a vertex, counterclockwise. At a border the last one has no
@@ -539,13 +598,39 @@ impl<'a> Plan<'a> {
         limit
     }
 
+    /// The bevelled edges where the texture is cut, each with the ends of the new edge that takes
+    /// its place. All edges around a face have it on the side of this face.
+    fn seams(&self) -> Vec<(EdgeId, [u32; 2])> {
+        let mesh = self.mesh;
+        let edges = self.edges.iter().copied();
+        let seams: Vec<EdgeId> = edges.filter(|&e| mesh.seam(e) == Seam::Cut).collect();
+        let mut counts: HashMap<u32, usize> = HashMap::new();
+        for f in seams.iter().flat_map(|&e| mesh.edge_faces(e)).flatten() {
+            *counts.entry(f.0).or_default() += 1;
+        }
+        let n = self.segments;
+        let rim = |e: EdgeId| {
+            let [near, far] = e.halves().map(|h| &self.arcs[h.index()]);
+            let sides = [[near[0], far[n]], [near[n], far[0]]];
+            let score = |f: Option<FaceId>| f.map(|f| (counts[&f.0], Reverse(f.0)));
+            let [left, right] = mesh.edge_faces(e).map(score);
+            (e, sides[usize::from(right > left)])
+        };
+        seams.into_iter().map(rim).collect()
+    }
+
     fn draft(self, width: f64) -> Draft<'a> {
         let mesh = self.mesh;
         let mut draft = Draft::new(mesh);
         for &(v, offset) in &self.added {
             draft.point(mesh.point(v) + offset * width, v);
         }
+        let has_layers = !mesh.attrs(Domain::Corner).has_no_layers();
         for face in &mut draft.faces {
+            let triangles = match has_layers {
+                true => mesh.triangulate(face.like),
+                false => Vec::new(),
+            };
             let mut corners = Vec::with_capacity(face.corners.len());
             for corner in &face.corners {
                 let new = &self.corners[corner.like.index()];
@@ -553,6 +638,10 @@ impl<'a> Plan<'a> {
                 let edge = corner.edge.filter(|_| !is_bevelled);
                 if new.is_empty() {
                     corners.push(*corner);
+                }
+                for &vert in new.iter().filter(|_| has_layers) {
+                    let place = mesh.place(&triangles, draft.points[vert as usize]);
+                    draft.places.insert((face.like, vert), place);
                 }
                 corners.extend(new.iter().enumerate().map(|(i, &vert)| DraftCorner {
                     vert,
@@ -596,7 +685,7 @@ impl<'a> Plan<'a> {
                 if let Some(like) = mesh.face(like) {
                     draft.faces.push(DraftFace {
                         id: None,
-                        is_part: false,
+                        origin: Origin::New,
                         like,
                         tags,
                         surface: NONE,

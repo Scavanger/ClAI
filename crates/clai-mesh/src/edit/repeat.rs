@@ -1,6 +1,6 @@
 //! Operations that add copies of a mesh to it: mirroring and repeating.
 
-use super::draft::{Draft, DraftCorner, DraftFace};
+use super::draft::{Draft, DraftCorner, DraftFace, Origin};
 use super::join::{Cells, cancel_opposite_faces};
 use super::{EditError, refuse};
 use crate::attr::{Domain, NORMAL};
@@ -122,7 +122,7 @@ impl Mesh {
                     }
                     draft.faces.push(DraftFace {
                         id: None,
-                        is_part: true,
+                        origin: Origin::Part,
                         like: f,
                         tags: before.face_tags[f.index()],
                         surface: NONE,

@@ -32,12 +32,24 @@ pub(crate) struct Place {
     pub parts: [f64; 3],
 }
 
+/// What a face of a draft has to do with the old one that it is like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A part of it or a copy.
+    Part,
+    /// It with others whose texture coordinates do not fit.
+    Joined,
+    /// Another surface with the same texture coordinates.
+    Double,
+    /// A new surface next to it.
+    New,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct DraftFace {
     /// The old face whose index it keeps, `None` if it gets a new one.
     pub id: Option<FaceId>,
-    /// Whether it is a part of the old face and not a new surface.
-    pub is_part: bool,
+    pub origin: Origin,
     /// The old face with the same attributes.
     pub like: FaceId,
     pub tags: u32,
@@ -60,7 +72,7 @@ impl<'a> Draft<'a> {
     pub fn new(old: &'a Mesh) -> Self {
         let face = |f: FaceId| DraftFace {
             id: Some(f),
-            is_part: true,
+            origin: Origin::Part,
             like: f,
             tags: old.face_tags[f.index()],
             surface: old.face_surfaces[f.index()],
@@ -85,10 +97,19 @@ impl<'a> Draft<'a> {
 
     /// Adds a face that did not exist before, with only one tag.
     pub fn face(&mut self, like: FaceId, tag: &str, corners: Vec<DraftCorner>) {
+        self.add(Origin::New, like, tag, corners);
+    }
+
+    /// Adds a second surface for an old face, with only one tag.
+    pub fn double(&mut self, like: FaceId, tag: &str, corners: Vec<DraftCorner>) {
+        self.add(Origin::Double, like, tag, corners);
+    }
+
+    fn add(&mut self, origin: Origin, like: FaceId, tag: &str, corners: Vec<DraftCorner>) {
         let tags = self.tag_sets.with(0, tag);
         self.faces.push(DraftFace {
             id: None,
-            is_part: false,
+            origin,
             like,
             tags,
             surface: NONE,
@@ -246,7 +267,7 @@ impl<'a> Draft<'a> {
                 }
             }
         }
-        let mut added = Vec::new();
+        let (mut added, mut corners) = (Vec::new(), Vec::new());
         for (face, built) in self.faces.iter().zip(&built.faces) {
             let Some(built) = built else { continue };
             let slot = faces.slots[built.index()];
@@ -256,12 +277,21 @@ impl<'a> Draft<'a> {
             let like = face.like.index();
             mesh.face_attrs
                 .copy_from(&old.face_attrs, like, slot as usize);
-            if !face.is_part {
-                added.push(FaceId(slot));
+            let f = FaceId(slot);
+            match face.origin {
+                Origin::Part => {}
+                Origin::Joined => mesh.extend_uvs(f, old, face.like),
+                Origin::Double | Origin::New => {
+                    corners.clear();
+                    corners.extend(mesh.face_halves(f));
+                    mesh.reset_normals(corners.iter().copied());
+                    if face.origin == Origin::New {
+                        mesh.unset_uvs(&corners);
+                    }
+                    added.push(f);
+                }
             }
         }
-        let corners: Vec<HalfId> = added.iter().flat_map(|&f| mesh.face_halves(f)).collect();
-        mesh.reset_normals(corners);
         let index = |built: &Option<FaceId>| Some(FaceId(faces.slots[built.as_ref()?.index()]));
         Ok(Drafted {
             mesh,
