@@ -15,8 +15,9 @@ for row = 1, rows do
 end
 local wall_h = rows * stone_h
 -- Mortar behind the joints, seen from inside and outside
-cylinder("mortar_in", {r = ring_r - 0.08, h = wall_h - 0.03, seg = 28, caps = false, anchor = "bottom", parent = wall}):flip()
-cylinder("mortar_out", {r = ring_r + 0.06, h = wall_h - 0.03, seg = 28, caps = false, anchor = "bottom", parent = wall})
+local mortar_h = wall_h - 0.03
+local inner, outer = ring_r - 0.08, ring_r + 0.06
+lathe("mortar", {{inner, 0}, {outer, 0}, {outer, mortar_h}, {inner, mortar_h}}, {seg = 28, closed = true, parent = wall})
 cylinder("water", {r = ring_r - 0.08, h = 0.35, seg = 28, anchor = "bottom", parent = wall}):faces("top"):tag("water")
 
 -- Two posts carry the roof

@@ -167,8 +167,11 @@ fn examples_run() {
         let errors = lines(&output.stderr);
         assert!(output.status.success(), "{}: {errors:?}", path.display());
         // Each of them exports its objects, which also looks for faults
+        let report = [lines(&output.stdout), errors].concat();
+        let is_written = |line: &String| line.starts_with("wrote ");
+        assert!(report.iter().any(is_written), "{}", path.display());
         let is_fault = |line: &&String| line.contains("export: ");
-        assert_eq!(errors.iter().find(is_fault), None, "{}", path.display());
+        assert_eq!(report.iter().find(is_fault), None, "{}", path.display());
         count += 1;
     }
     assert!(count > 0);
