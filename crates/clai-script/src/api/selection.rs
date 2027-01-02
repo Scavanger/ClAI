@@ -13,6 +13,7 @@ pub const TOPIC: Topic = Topic {
     doc: "Tag, measure and combine faces, edges and vertices. Positions are in scene \
           coordinates.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 
@@ -269,7 +270,7 @@ can:edges({near = {0, 0.05, 0.1}}):loop():tag("ring")"#,
         params: STEPS,
         options: Options::NONE,
         returns: "selection",
-        doc: "Removes the outermost elements, the opposite of grow.",
+        doc: "Removes the outermost elements. It is the opposite of grow.",
         example: r#"print(#sphere("ball", {r = 1}):faces("upper"):shrink(2))"#,
         run: |call| {
             let steps = call.args.get("steps")?;

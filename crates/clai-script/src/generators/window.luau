@@ -93,7 +93,8 @@ if has_sill then
   local from, to = -inset - 0.005, o.sill
   local thick = math.min(0.045, h / 10)
   local sill = box(o.name .. "~sill", {
-    w + 2 * math.max(o.trim, 0.04), thick, to - from,
+    -- Wider than the casing, so that their sides are not in the same plane
+    w + 2 * math.max(o.trim + 0.01, 0.04), thick, to - from,
     at = {0, 0.01 - thick / 2, (from + to) / 2},
   })
   sill:faces():untag()

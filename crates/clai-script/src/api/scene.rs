@@ -9,6 +9,7 @@ pub const TOPIC: Topic = Topic {
     name: "scene",
     doc: "Find existing objects.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

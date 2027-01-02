@@ -4,7 +4,7 @@ mod common;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use common::Directory;
+use common::{Directory, write_photo};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -199,6 +199,15 @@ fn tool_definitions_are_small() {
     let used = tokens(&list["tools"].to_string()) + tokens(&instructions);
     println!("all tools: {used} tokens");
     assert!(used <= 1500, "{used} tokens");
+}
+
+/// It is a part of every conversation. What only some models need belongs into the topics of
+/// `docs`.
+#[test]
+fn the_skill_is_small() {
+    let used = tokens(include_str!("../../../skills/clai/SKILL.md"));
+    println!("skill: {used} tokens");
+    assert!(used <= 3000, "{used} tokens");
 }
 
 #[test]
@@ -406,6 +415,76 @@ fn the_server_ends_with_the_connection() {
     let mut client = Client::start(directory.path());
     client.run(r#"box("a", 1)"#);
     client.end();
+}
+
+#[test]
+fn a_model_can_be_compared() {
+    let directory = Directory::new("mcp-compare");
+    write_photo(&directory.path().join("photo.png"));
+    std::fs::write(directory.path().join("text.png"), "nothing").unwrap();
+    let mut client = Client::start(directory.path());
+
+    // With an image of the real thing
+    let reference = json!({"reference": "photo.png", "size": 200});
+    let reply = client.call(
+        "run",
+        json!({"script": "box('a', {1, 1, 1})", "view": reference}),
+    );
+    let text = reply.text();
+    assert!(
+        text.starts_with("+ a 8v 6f, closed\nmatch 5")
+            && text.contains("width/height 1.00 instead of 0.50, missing"),
+        "{text}"
+    );
+    reply.image_size();
+    client.run("get('a'):scale({0.5, 1, 1}) box('far', {1, 1, 1, at = {3, 0, 0}})");
+    let text = client.text("view", json!({"reference": "photo.png", "focus": "a"}));
+    assert!(
+        text.starts_with("match 9") || text == "match 100 %",
+        "{text}"
+    );
+
+    // With an earlier state
+    client.session(json!({"action": "checkpoint", "name": "two"}));
+    client.run("get('far'):delete()");
+    for (before, expected) in [
+        (json!(1), "- far"),
+        (json!("1"), "- far"),
+        (json!("two"), "- far"),
+        (json!("3"), "+ a 8v 6f, closed"),
+    ] {
+        let reply = client.call("view", json!({"before": before, "size": 200}));
+        assert_eq!(reply.text(), expected);
+        let (width, height) = reply.image_size();
+        assert!(width > height / 2);
+    }
+    let focused = json!({"before": "two", "focus": "far", "only": true});
+    assert!(client.error("view", focused).contains("no object named"));
+    client.session(json!({"action": "undo"}));
+    client.run("box('new', 1)");
+    let focused = json!({"before": 1, "focus": "new", "only": true});
+    assert!(!client.call("view", focused).is_error());
+
+    for (arguments, expected) in [
+        (
+            json!({"reference": "text.png"}),
+            "'text.png': this is not a PNG",
+        ),
+        (json!({"reference": "../photo.png"}), "photo.png'"),
+        (
+            json!({"reference": "photo.png", "before": 1}),
+            "either 'reference' or 'before'",
+        ),
+        (
+            json!({"reference": "photo.png", "views": ["front", "top"]}),
+            "with one view",
+        ),
+        (json!({"before": 50}), "earlier states are known"),
+        (json!({"before": "three"}), "there is: two"),
+    ] {
+        let error = client.error("view", arguments);
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
 }
 
 /// Needs a display. On Linux, run the tests with `xvfb-run` if there is none.

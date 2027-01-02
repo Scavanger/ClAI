@@ -205,6 +205,17 @@ const OPERATIONS: &[(&str, Rule, Operation)] = &[
         mesh.repeat(&places, step.size * 0.01)?;
         Ok(Vec::new())
     }),
+    ("repair", Rule::Joins, |mesh, _, step| {
+        let was_closed = mesh.is_closed();
+        mesh.repair((step.count > 2).then_some(step.size * 0.1))?;
+        assert!(mesh.is_closed() || !was_closed);
+        Ok(Vec::new())
+    }),
+    ("reduce", Rule::Closed, |mesh, _, step| {
+        let triangles = mesh.triangle_count() * step.count as usize / 5;
+        mesh.reduce(triangles, step.size)?;
+        Ok(Vec::new())
+    }),
     ("solidify", Rule::Closed, |mesh, _, step| {
         let outward = f64::from(step.count % 3) / 2.0;
         let shell = mesh.solidify(step.size * 0.1, outward)?;

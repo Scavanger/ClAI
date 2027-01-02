@@ -9,6 +9,12 @@ pub const TOPIC: Topic = Topic {
     doc: "Ready-made details, groove makes panel lines. All of them are scripts: ask for bolt.luau \
           or another name to read it as a start for your own version.",
     is_special: true,
+    example: r#"local unit = box("unit", {0.5, 0.3, 0.3, at = {0, 0.15, 0}})
+unit:faces("right"):vent(7, {border = 0.05, depth = 0.01, slanted = true})
+unit:cut({-0.1, 0, 0}, {1, 0, 0}):groove(0.004, 0.004)
+unit:edges({sharp = 30}):bevel(0.0015)
+handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0.15}, rot = {90, 0, 0}, parent = unit})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})"#,
     funcs: FUNCS,
 };
 

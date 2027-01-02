@@ -3,13 +3,14 @@
 use crate::camera::{Camera, View};
 use crate::gpu::{Gpu, GpuError};
 use crate::image::Image;
-use crate::model::{Grid, Model};
+use crate::model::{Grid, Model, triangles_of};
 use crate::overlay::{self, Area};
 use crate::painter::{Drawing, Eye, Painter};
-use crate::section::Plane;
+use crate::reference::{Mask, Match, OUTLINE_SIZE, Reference};
 use crate::theme::LIGHT;
 use crate::{Mode, RenderError, Shot};
-use clai_mesh::glam::DVec2;
+use clai_mesh::glam::{DVec2, DVec3, dvec2};
+use clai_scene::Scene;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -20,6 +21,7 @@ pub struct Renderer {
 }
 
 /// A rectangle of the image with its own camera.
+#[derive(Clone, Copy)]
 struct Tile {
     view: View,
     camera: Camera,
@@ -57,15 +59,52 @@ impl Layout {
         }
     }
 
-    fn area(&self, tile: &Tile) -> Area {
+    /// The view with this corner.
+    fn area(&self, [x, y]: [u32; 2]) -> Area {
         Area {
-            x: tile.x as i32,
-            y: tile.y as i32,
+            x: x as i32,
+            y: y as i32,
             width: self.width as i32,
             height: self.height as i32,
         }
     }
+
+    fn has_labels(&self) -> bool {
+        self.area([0, 0]).has_labels()
+    }
 }
+
+fn check(shot: &Shot, max_views: usize) -> Result<(), RenderError> {
+    if !Shot::SIZES.contains(&shot.size) {
+        return Err(RenderError::Size);
+    }
+    if shot.views.is_empty() || shot.views.len() > max_views {
+        return Err(RenderError::Views(max_views));
+    }
+    Ok(())
+}
+
+/// Largest width and height of the points in all views.
+fn content(shot: &Shot, points: &[DVec3]) -> DVec2 {
+    let extents = shot.views.iter().map(|&view| Camera::extent(view, points));
+    extents.reduce(DVec2::max).unwrap_or(DVec2::ONE)
+}
+
+/// `None` if there is nothing to draw, which is no error if there is something to compare with.
+fn existing(model: Result<Model, RenderError>) -> Result<Option<Model>, RenderError> {
+    match model {
+        Ok(model) => Ok(Some(model)),
+        Err(RenderError::Empty) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Colours of a comparison with a reference.
+const OUTLINE: [u8; 3] = [225, 0, 130];
+const MISSING: [u8; 3] = [40, 110, 230];
+const EXTRA: [u8; 3] = [240, 120, 20];
+/// Part of the image that a reference may fill.
+const VISIBLE: f64 = 0.9;
 
 impl Renderer {
     /// Opens a graphics adapter, or a software renderer if there is none.
@@ -80,29 +119,193 @@ impl Renderer {
         self.gpu.description()
     }
 
-    pub fn render(&self, scene: &clai_scene::Scene, shot: &Shot) -> Result<Image, RenderError> {
-        if !Shot::SIZES.contains(&shot.size) {
-            return Err(RenderError::Size);
-        }
-        if shot.views.is_empty() || shot.views.len() > Shot::MAX_VIEWS {
-            return Err(RenderError::Views);
-        }
+    pub fn render(&self, scene: &Scene, shot: &Shot) -> Result<Image, RenderError> {
+        check(shot, Shot::MAX_VIEWS)?;
         let model = Model::new(scene, shot, &LIGHT)?;
-        let extents = shot.views.iter().map(|&v| Camera::extent(v, &model.focus));
-        let content = extents.reduce(DVec2::max).unwrap_or(DVec2::ONE);
-        let layout = Layout::new(shot.views.len(), shot.size, content);
+        let layout = Layout::new(shot.views.len(), shot.size, content(shot, &model.focus));
+        let mut image = self.sheet(&model, shot, &layout, "")?;
+        if layout.has_labels() {
+            overlay::legend(&mut image, &model.legend, LIGHT.background);
+        }
+        Ok(image)
+    }
+
+    /// Draws two states of a scene side by side, each view at the same scale. The shots may
+    /// name other objects, because some exist only in one of the states.
+    pub fn render_change(
+        &self,
+        before: (&Scene, &Shot),
+        after: (&Scene, &Shot),
+    ) -> Result<Image, RenderError> {
+        check(after.1, Shot::MAX_PAIRS)?;
+        // The newer one decides about colours and the position of a section
+        let mut new = existing(Model::new(after.0, after.1, &LIGHT))?;
+        let (colors, section) = match &new {
+            Some(new) => (new.legend.clone(), new.section.map(|plane| plane.section())),
+            None => (Vec::new(), after.1.section),
+        };
+        let shot = Shot {
+            section,
+            ..before.1.clone()
+        };
+        let mut old = existing(Model::with_colors(before.0, &shot, &LIGHT, colors.clone()))?;
+
+        let is_focused = [before.1, after.1].map(|shot| !shot.focus.is_empty());
+        let has_focus = is_focused.contains(&true);
+        let mut focus: Vec<DVec3> = Vec::new();
+        for (model, is_focused) in [&old, &new].into_iter().zip(is_focused) {
+            if let Some(model) = model.as_ref().filter(|_| is_focused == has_focus) {
+                focus.extend(model.focus.iter().map(|&p| p + model.origin));
+            }
+        }
+        if focus.is_empty() {
+            return Err(RenderError::Empty);
+        }
+        for model in [&mut old, &mut new].into_iter().flatten() {
+            model.focus = focus.iter().map(|&p| p - model.origin).collect();
+        }
+
+        let layout = Layout {
+            columns: 1,
+            rows: after.1.views.len() as u32,
+            ..Layout::new(2, after.1.size, content(after.1, &focus))
+        };
+        let side = |model: &Option<Model>, name: &str| match model {
+            Some(model) => self.sheet(model, after.1, &layout, name),
+            None => {
+                let (width, height) = (layout.width, layout.rows * layout.height);
+                let mut image = Image::plain(width, height, LIGHT.background);
+                if layout.has_labels() {
+                    overlay::name(&mut image, layout.area([0, 0]), &format!("{name}nothing"));
+                }
+                Ok(image)
+            }
+        };
+        let mut image = side(&old, "before: ")?.beside(&side(&new, "after: ")?);
+        let halves = [0, layout.width].map(|x| Area {
+            height: image.height as i32,
+            ..layout.area([x, 0])
+        });
+        overlay::borders(&mut image, halves.into_iter());
+        if layout.has_labels() {
+            let legend = old.map_or(colors, |old| old.legend);
+            overlay::legend(&mut image, &legend, LIGHT.background);
+        }
+        Ok(image)
+    }
+
+    /// Draws a reference with the outline of the model, and next to it the model with
+    /// everything that is missing or too much. Ignores the focus.
+    pub fn render_comparison(
+        &self,
+        scene: &Scene,
+        shot: &Shot,
+        reference: &Reference,
+    ) -> Result<(Image, Match), RenderError> {
+        check(shot, Shot::MAX_VIEWS)?;
+        let (&[view], None) = (&shot.views[..], shot.section) else {
+            return Err(RenderError::Comparison);
+        };
+        let model = Model::new(scene, shot, &LIGHT)?;
+        let triangles = triangles_of(scene, shot.objects.as_deref(), model.origin)?;
+        let own = Camera::extent(view, &model.points);
+        let other = reference.extent();
+        let content = own.max(other * (own.y / other.y));
+        let layout = Layout {
+            columns: 1,
+            rows: 1,
+            ..Layout::new(2, shot.size, content)
+        };
+        let size = dvec2(f64::from(layout.width), f64::from(layout.height));
+        let camera = Camera::framing(view, &model.points, size.x / size.y);
+        let camera = camera.with_depth_of(model.points.iter().copied());
+
+        // The score must not depend on the size of the image
+        let detail = OUTLINE_SIZE / size.max_element();
+        let fine = (size * detail).round();
+        let mask = Mask::of_triangles(&triangles, &camera, fine.to_array().map(|s| s as u32));
+        let (placement, found) = reference.fit(&mask).ok_or(RenderError::Empty)?;
+        let [min, max] = reference.bounds_on(placement).ok_or(RenderError::Empty)?;
+        let middle = fine / 2.0;
+        let reach = (min - middle).abs().max((max - middle).abs()) / middle;
+        let factor = (reach.max_element() / VISIBLE).max(1.0);
+        let camera = camera.widened(factor);
+        let placement = placement.widened(factor, middle).reduced(detail);
+
+        let tile = Tile {
+            view,
+            camera,
+            x: 0,
+            y: 0,
+        };
+        let pixels = self.draw(&model, None, &[tile], &layout, shot.mode)?;
+        let mut right = Image {
+            width: layout.width,
+            height: layout.height,
+            pixels,
+        };
+        let mut left = Image::plain(layout.width, layout.height, [255; 3]);
+        let mask = Mask::of_triangles(&triangles, &camera, [layout.width, layout.height]);
+        for (x, y) in (0..layout.height).flat_map(|y| (0..layout.width).map(move |x| (x, y))) {
+            let pixel = dvec2(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let there = placement.to_reference(pixel);
+            let at = [x as i32, y as i32];
+            left.fill(at, [1, 1], reference.color(there, placement.scale()), 1.0);
+            match (mask.has(pixel), reference.has(there)) {
+                (false, true) => right.fill(at, [1, 1], MISSING, 0.6),
+                (true, false) => right.fill(at, [1, 1], EXTRA, 0.6),
+                _ => {}
+            }
+        }
+        for at in mask.border() {
+            left.fill(at.map(|v| v as i32), [2, 2], OUTLINE, 1.0);
+        }
+        let area = layout.area([0, 0]);
+        if area.has_labels() {
+            overlay::name(&mut left, area, "reference");
+        }
+        annotate(&mut right, &[tile], &layout, None, |view| view.to_string());
+        let mut image = left.beside(&right);
+        let halves = [0, layout.width].map(|x| layout.area([x, 0]));
+        overlay::borders(&mut image, halves.into_iter());
+        if area.has_labels() {
+            let entries = [
+                ("model", OUTLINE),
+                ("missing", MISSING),
+                ("too much", EXTRA),
+            ];
+            let entries = entries.map(|(name, color)| (name.to_owned(), color));
+            overlay::legend(&mut image, &entries, LIGHT.background);
+        }
+        Ok((image, found))
+    }
+
+    /// Draws all views of a shot, with labels that start with a text.
+    fn sheet(
+        &self,
+        model: &Model,
+        shot: &Shot,
+        layout: &Layout,
+        prefix: &str,
+    ) -> Result<Image, RenderError> {
         let grid = model.grid();
-        let tiles = arrange(&shot.views, &model, grid.as_ref(), &layout);
-        let pixels = self.draw(&model, grid.as_ref(), &tiles, &layout, shot.mode)?;
+        let tiles = arrange(&shot.views, model, grid.as_ref(), layout);
+        let pixels = self.draw(model, grid.as_ref(), &tiles, layout, shot.mode)?;
         let mut image = Image {
             width: layout.columns * layout.width,
             height: layout.rows * layout.height,
             pixels,
         };
-        annotate(&mut image, &tiles, &layout, grid.as_ref(), model.section);
-        if layout.area(&tiles[0]).has_labels() {
-            overlay::legend(&mut image, &model.legend, LIGHT.background);
-        }
+        annotate(
+            &mut image,
+            &tiles,
+            layout,
+            grid.as_ref(),
+            |view| match model.section {
+                Some(plane) => format!("{prefix}{view} cut at {plane}"),
+                None => format!("{prefix}{view}"),
+            },
+        );
         Ok(image)
     }
 
@@ -162,19 +365,18 @@ fn annotate(
     tiles: &[Tile],
     layout: &Layout,
     grid: Option<&Grid>,
-    section: Option<Plane>,
+    name: impl Fn(View) -> String,
 ) {
-    overlay::borders(image, tiles.iter().map(|tile| layout.area(tile)));
+    overlay::borders(
+        image,
+        tiles.iter().map(|tile| layout.area([tile.x, tile.y])),
+    );
     for tile in tiles {
-        let area = layout.area(tile);
+        let area = layout.area([tile.x, tile.y]);
         if !area.has_labels() {
             continue;
         }
-        let name = match section {
-            Some(plane) => format!("{} cut at {plane}", tile.view),
-            None => tile.view.to_string(),
-        };
-        overlay::name(image, area, &name);
+        overlay::name(image, area, &name(tile.view));
         overlay::axes(image, area, tile.view.axes());
         if !tile.view.has_perspective() {
             overlay::scale(image, area, tile.camera.pixel(layout.height));

@@ -10,6 +10,12 @@ pub const TOPIC: Topic = Topic {
           above, relative to the position of the object. Windows and doors cut their opening into \
           a wall themselves. The source can be read like that of the parts.",
     is_special: true,
+    example: r#"local plan = {{-3, -2}, {3, -2}, {3, 2}, {-3, 2}}
+floor("ground", plan)
+local house = wall("house", plan, {closed = true})
+door("entry", {1, 2.1}, {wall = house, at = {-1, 0, 2}, trim = 0.08})
+window("window1", {1.2, 1.3}, {wall = house, at = {1.5, 0.9, 2}, panes = {2, 2}})
+roof("roof", {6.24, 4.24}, {at = {0, 2.7, 0}, courses = 0.3})"#,
     funcs: FUNCS,
 };
 

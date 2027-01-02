@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -30,7 +30,9 @@ egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
 embedded-graphics = { version = "0.8", default-features = false }
 gltf = { version = "1.4", default-features = false, features = ["names"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 manifold3d = { version = "0.5.1", default-features = false }
+meshopt = "0.7"
 mlua = { version = "0.12", features = ["luau"] }
 png = "0.18"
 pollster = "1"

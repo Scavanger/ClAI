@@ -19,7 +19,7 @@ The crates are filled step by step, so some are still stubs. The decisions below
 - **Tags instead of indices.** Agents cannot guess face numbers. Primitives name their faces, operations tag their results, and every operation must carry tags and attributes over to the new geometry.
 - **Scripts are transactions.** A script either succeeds or leaves the scene unchanged. Undo and checkpoints use the same copy-on-write snapshots.
 - **One API registry.** The Rust definition of a script function also produces its `docs` entry, `Doc/api.md`, parameter checks and error hints.
-- **Token budgets are tested.** All MCP tool definitions together stay within 1,500 tokens, a normal `run` reply within 100 and the reference from `docs` within 4,000. Replies list only what changed.
+- **Token budgets are tested.** All MCP tool definitions together stay within 1,500 tokens, a normal `run` reply within 100 the reference from `docs` within 4,000 and the skill within 3,000. Replies list only what changed.
 - **The main thread belongs to the preview window,** because macOS requires it. MCP runs on its own thread, and the window is created only on request so that machines without a display work.
 - **Sandbox.** Scripts have time and memory limits and reach files only through ClAI's own functions, inside allowed directories.
 - **Conventions:** right-handed, Y up, +Z front, metres, `f64` positions in the kernel. The origin of texture coordinates is at the bottom left. `clai-io` converts to and from other conventions.
@@ -60,7 +60,18 @@ Operations live in `src/edit/` and follow common rules:
 - `Ground` (`ground.rs`) has the triangles of any number of meshes as seen from above, sorted into a flat grid. It answers how high the surface is at a place and how far something has to fall until it touches it, which also finds the place where two edges cross. `Mesh::level` (`level.rs`) makes the ground flat below an area or along a road.
 - Normals are weighted by angle and area, so that large faces look flat next to a narrow bevel. All connected faces in the same plane count as one for this.
 - Whether an edge looks hard depends on the angle between its faces. Faces carry the limit and edges a fixed look, if a script has set them, so that both survive every operation and the project file. `Mesh::looks_hard` is the one place that decides, for exported normals and for the lines in images. `Mesh::is_sharp` only measures the angle.
+- `reduce.rs` lowers the number of triangles. meshoptimizer decides which vertices disappear, first those that nobody sees and then those that change the shape and its shading least. Everything else happens around it: borders of tags that were given on purpose and of texture coordinates stay, new triangles find back to the closest old face for their tags, flat areas become single faces again, and edges of round sides keep looking smooth. Connected parts that the library would tear open are reduced less. `Reducer` looks for one common error for several meshes, so that small ones lose more.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
+
+### Analysis
+
+- `Mesh::lint` (`lint.rs`) must not report anything about a sound mesh, because agents pay for every line. Each fault therefore has a limit below which nobody sees it, measured against the size of the mesh. What is only sometimes a fault, such as a round side with few faces, is only reported on request. A test runs all examples and expects no findings.
+- `shells.rs` decides which side of a surface is the outside. Borders that lie on each other connect parts to a group, in which all faces have to look to the same side. A group whose faces look to all sides is a body, and the sign of its volume says whether it is inside out. Open borders of a body are holes, those of a sheet are not. A closed group that looks inwards within another one is a cavity.
+- `Mesh::repair` (`edit/repair.rs`) uses the same functions, and only removes faults with one sensible solution. Holes stay, because they may be wanted.
+- `Tree` (`tree.rs`) finds triangles that are close to each other, within one mesh or between two.
+- `Bodies` (`contacts.rs`) connects all pieces that touch each other. What neither reaches the lowest point nor stands on a height of zero floats. Gaps that nobody sees count as contact. `Volumes` measures how deep meshes reach into each other with a boolean, but only for pairs whose surfaces cross or that contain each other.
+- `Hulls` (`hulls.rs`) surrounds shapes with convex hulls for collisions. Manifold cuts the piece with the most empty space in its hull with a plane, always the one of some candidates that removes most of it, and afterwards hulls are joined where this adds the least volume. Bolts and other details that hardly stand out get no hull.
+- `inspect` and `export` add faults and parts that just miss another one to their replies. Larger gaps are usually wanted, so only `floating` and `expect` name them. `expect` warns and does not fail, because otherwise the work of the whole script would be lost.
 
 ## Scene
 
@@ -78,7 +89,8 @@ Operations live in `src/edit/` and follow common rules:
 
 - Every function is one `Func` entry in `src/api/`: parameters with types and defaults, description, example and the Rust code. The registry checks arguments before the code runs, and `docs.rs` turns the same entries into help texts and `Doc/api.md`. Tests run every example.
 - `docs` without a query returns the reference: the basics and one line for each main function. It shows only the first sentence of a description, so that one has to say what matters most, such as the tags of a shape.
-- Agents carry the reference through the whole conversation, and a test limits it to 4,000 tokens. Functions that only some models need therefore belong to a topic with `is_special`. The reference has one line for such a topic, which names its functions, and `docs` with the name of the topic explains them. Names alone must be enough to find a function, and errors about a wrong call of a special function end with its signature, because agents may call it without having read more.
+- Agents carry the reference through the whole conversation, and a test limits it to 4,000 tokens. Functions that only some models need therefore belong to a topic with `is_special`. The reference has one line for such a topic, which names its functions, and `docs` with the name of the topic explains them. Where the examples of the functions do not show how they work together, the topic has an example of its own. Names alone must be enough to find a function, and errors about a wrong call of a special function end with its signature, because agents may call it without having read more.
+- Levels of detail and collision hulls (`src/api/game.rs`) exist only in the exported file. In the scene they would be outdated after the next edit, and every image, count and check would have to leave them out.
 - Functions return a `Ret` value and never touch Luau themselves.
 - Ready-made parts such as bolts and gears are Luau scripts in `src/generators/` that use the same functions as agents do. Their entries in `src/api/parts.rs` have parameters and documentation like all others, so the script gets a table of checked arguments. It builds the part at the origin, and the host puts the result in its place, unless the script did that itself and set `o.placed`, as windows in a wall do. Parts of buildings work in the same way, their entries are in `src/api/building.rs`, as do terrain and rocks in `src/api/landscape.rs`. A part that fails leaves nothing behind, and the error names the line of the agent's script. `docs` with `gear.luau` shows the source.
 - Everything random takes a seed and gives the same result on every computer, apart from rounding: Rust code uses `random.rs`, and generators use `math.noise` or count on from the seed themselves, never `math.random`.
@@ -94,7 +106,7 @@ Operations live in `src/edit/` and follow common rules:
 - Problems an agent can solve are tool results with `isError`, because clients hide protocol errors from the agent.
 - Replies name only what changed. Objects whose names differ only in their numbers share a line (`+ bolt1 .. bolt40 (40x) 32v 18f, closed`), as do objects in `inspect`.
 - Only calls that change the scene are undo steps. `save` refuses to replace a project that was not opened or saved in the same session, unless the agent asks for it.
-- `skills/clai/SKILL.md` tells agents how to proceed and is part of the program (`clai skill`). It explains no single functions, because `docs` does. Tests run the scripts in it.
+- `skills/clai/SKILL.md` tells agents how to proceed and is part of the program (`clai skill`). It explains no single functions, because `docs` does, and what only some models need belongs into the special topics, because the skill is a part of every conversation. Tests run the scripts in it.
 - The working directory limits which files an agent can reach. Some clients start servers in the root of the file system, so the server refuses to start there without `--dir`.
 - `crates/clai/tests/mcp.rs` starts the finished program like a client and checks replies, images, errors and token budgets.
 
@@ -107,6 +119,9 @@ Operations live in `src/edit/` and follow common rules:
 - Back sides of faces have red stripes in every mode, which makes flipped faces visible.
 - In the tag mode, a face has the colour of its rarest tag, because that one says most about it. Edges with tags are drawn as thick lines.
 - A section cuts a copy of each mesh with `plane_cut`, closes it and draws the half behind the plane. The half towards the camera of the first view that does not look along the plane is left out. Open surfaces stay open there, so a wall without thickness shows as a line.
+- `render_change` draws two states of a scene with the same cameras and colours. An object that exists in only one of them is no error.
+- `reference.rs` finds the object in a photo or drawing: everything that is not transparent, or not connected to the border through a colour that changes only slowly. Soft shadows then belong to the background. If that does not work, the agent gets an error, because a wrong outline would mislead it.
+- The outline of the model is calculated on the CPU, always in the same size, and then moved and scaled until it covers the reference best. The score is the common area divided by the whole area of both. It therefore needs no graphics adapter, and scripts can call `compare` many times.
 - Names of views, axes, scale and legend are drawn into the finished image on the CPU.
 - Coordinates are relative to the centre of the content before they become `f32`, so that models far away from the origin do not jitter.
 - Without a graphics card, wgpu uses a software adapter. Errors of the adapter come back as errors and never as a panic, because the MCP server has to survive them.

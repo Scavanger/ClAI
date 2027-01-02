@@ -1,9 +1,10 @@
 //! Functions that read and write files.
 
 use crate::call::{Call, Fail, PendingFile, Ret, State};
+use crate::faults;
 use crate::registry::{Func, Kind, On, Options, Param, Topic};
-use clai_io::{FileAccess, Format, IoError};
-use clai_scene::NodeId;
+use clai_io::{FileAccess, Format, IoError, OutputFile};
+use clai_scene::{NodeId, Scene};
 use std::path::Path;
 
 pub const TOPIC: Topic = Topic {
@@ -11,8 +12,12 @@ pub const TOPIC: Topic = Topic {
     doc: "Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths \
           are relative to the working directory.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
+
+/// More faults are only shown by an inspection.
+const MAX_FAULTS: usize = 3;
 
 const PATH: Param = Param::required("path", Kind::Text, "file name with extension");
 
@@ -61,26 +66,55 @@ fn access(state: &State) -> Result<&FileAccess, Fail> {
 
 fn export(call: &mut Call) -> Result<Ret, Fail> {
     let path: String = call.args.get("path")?;
-    let format = Format::of(Path::new(&path))?;
-    let target = access(call.state)?.new_file(&path)?;
     let scene = &call.state.scene;
     let objects: Option<Vec<NodeId>> = call.args.opt("objects")?;
     let objects = objects.unwrap_or_else(|| scene.children(None));
+    let files = convert(call.state, &path, scene, &objects)?;
+    write(call.state, &path, files)?;
+    warn_about_faults(call.state, &objects);
+    Ok(Ret::Nothing)
+}
+
+/// The files for some objects of a scene.
+pub fn convert(
+    state: &State,
+    path: &str,
+    scene: &Scene,
+    objects: &[NodeId],
+) -> Result<Vec<OutputFile>, Fail> {
+    let format = Format::of(Path::new(path))?;
+    let target = access(state)?.new_file(path)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let files = clai_io::export(scene, &objects, format, &name)?;
+    Ok(clai_io::export(scene, objects, format, &name)?)
+}
+
+/// Writes files once the script has succeeded.
+pub fn write(state: &mut State, path: &str, files: Vec<OutputFile>) -> Result<(), Fail> {
     for file in files {
-        let shown = Path::new(&path).with_file_name(&file.name);
+        let shown = Path::new(path).with_file_name(&file.name);
         let shown = shown.to_string_lossy().replace('\\', "/");
         // Checked again, because the name of a second file may lead somewhere else
-        let target = access(call.state)?.new_file(&shown)?;
-        call.state.writes.retain(|other| other.target != target);
-        call.state.writes.push(PendingFile {
+        let target = access(state)?.new_file(&shown)?;
+        state.writes.retain(|other| other.target != target);
+        state.writes.push(PendingFile {
             shown,
             target,
             bytes: file.bytes,
         });
     }
-    Ok(Ret::Nothing)
+    Ok(())
+}
+
+/// Tells about faults of objects that are written to a file.
+pub fn warn_about_faults(state: &mut State, objects: &[NodeId]) {
+    let faults = faults::lines(&state.scene, objects, MAX_FAULTS).into_iter();
+    let faults = faults.map(|line| format!("export: {}", line.trim_start_matches("! ")));
+    for fault in faults {
+        // Usually the same objects are written to several files
+        if !state.warnings.contains(&fault) {
+            state.warnings.push(fault);
+        }
+    }
 }
 
 fn import(call: &mut Call) -> Result<Ret, Fail> {
@@ -116,7 +150,7 @@ fn import(call: &mut Call) -> Result<Ret, Fail> {
 }
 
 /// Reads a file, or what the script has exported to it so far.
-fn read(state: &State, path: &str) -> Result<Vec<u8>, Fail> {
+pub fn read(state: &State, path: &str) -> Result<Vec<u8>, Fail> {
     let access = access(state)?;
     if let Ok(target) = access.new_file(path)
         && let Some(pending) = state.writes.iter().find(|file| file.target == target)

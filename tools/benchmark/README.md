@@ -42,19 +42,22 @@ Each file in `tasks/` has the text for the agent and what is expected.
 
 Means for each run with `claude-opus-5-6`, lowest and highest cost in brackets:
 
-| `scifi_box` | ClAI 0.4.0 | ClAI 0.4.1 | ClAI m5.1 | Blender MCP, with 0.4.1 | Blender MCP, with m5.1 |
-|---|---|---|---|---|---|
-| Runs | 3 | 3 | 3 | 6 | 3 |
-| Cost | $1.00 (0.94 to 1.12) | $0.71 (0.58 to 0.87) | $0.66 (0.57 to 0.74) | $0.83 (0.72 to 1.09) | $0.68 (0.60 to 0.73) |
-| Requests | 13.0 | 8.3 | 7.3 | 7.2 | 6.0 |
-| Failed calls | 3.7 | 1.0 | 0.7 | 0.3 | 0.0 |
-| Seconds in tools | 1.7 | 1.2 | 1.0 | 11.6 | 7.2 |
+| `scifi_box` | ClAI 0.4.0 | ClAI 0.4.1 | ClAI m5.1 | ClAI 0.7.0 | Blender MCP, with 0.4.1 | Blender MCP, with m5.1 |
+|---|---|---|---|---|---|---|
+| Runs | 3 | 3 | 3 | 3 | 6 | 3 |
+| Cost | $1.00 (0.94 to 1.12) | $0.71 (0.58 to 0.87) | $0.66 (0.57 to 0.74) | $0.64 (0.56 to 0.69) | $0.83 (0.72 to 1.09) | $0.68 (0.60 to 0.73) |
+| Requests | 13.0 | 8.3 | 7.3 | 6.0 | 7.2 | 6.0 |
+| Failed calls | 3.7 | 1.0 | 0.7 | 0.0 | 0.3 | 0.0 |
+| Seconds in tools | 1.7 | 1.2 | 1.0 | 1.2 | 11.6 | 7.2 |
 
-| Cost with m5.1, one run each | stairs | cup | flange | table |
+| Cost, one run each | stairs | cup | flange | table |
 |---|---|---|---|---|
-| ClAI | $0.17 | $0.13 | $0.20 | $0.14 |
-| Blender MCP | $0.15 | $0.15 | $0.17 | $0.15 |
+| ClAI m5.1 | $0.17 | $0.13 | $0.20 | $0.14 |
+| ClAI 0.7.0 | $0.18 | $0.16 | $0.18 | $0.17 |
+| Blender MCP, with m5.1 | $0.15 | $0.15 | $0.17 | $0.15 |
 
 `m5.1` is the state after task 5.1, with special topics in the reference and before booleans. All models were correct, and all boxes equally good.
 
 Single runs differ by up to 50 %. Blender MCP became cheaper between the two series although nothing about it had changed, apart from the empty settings. So with three runs, only large differences mean something: ClAI and Blender MCP cost about the same in m5.1, and its lead over 0.4.1 is not proven.
+
+Version 0.7.0 ran without Blender. It costs the same as m5.1, and no call failed in any of the seven runs. Agents need fewer requests and write less, but the start has become more expensive: the skill grew from 6 to 14 KB, which adds about 3,600 tokens, or $0.03, to every run. For small models this is more than they save. After these runs, the examples for special topics moved from the skill to `docs`, which leaves about 9 KB. The effect is not measured yet.

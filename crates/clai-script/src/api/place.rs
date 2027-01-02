@@ -13,6 +13,11 @@ pub const TOPIC: Topic = Topic {
     name: "place",
     doc: "Put objects onto, beside or against each other. Objects take everything below them along.",
     is_special: true,
+    example: r#"local cabinet = box("sideboard", {1.2, 0.8, 0.4, anchor = "bottom"})
+-- From above until it touches, and with its back against a side
+cylinder("vase", {r = 0.05, h = 0.25}):place_on(cabinet, {at = {0.4, 0, 0}})
+box("sign", {0.3, 0.1, 0.01}):place_on(cabinet:faces("front"), {side = "back"})
+box("plinth", {1.1, 0.05, 0.35}):align(cabinet, {x = "center", y = "before", z = "min"})"#,
     funcs: FUNCS,
 };
 

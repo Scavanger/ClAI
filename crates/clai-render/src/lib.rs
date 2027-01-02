@@ -7,6 +7,7 @@ mod model;
 mod overlay;
 mod painter;
 pub mod preview;
+mod reference;
 mod renderer;
 mod section;
 mod theme;
@@ -14,6 +15,7 @@ mod theme;
 pub use camera::{UnknownView, View};
 pub use gpu::{Gpu, GpuError};
 pub use image::Image;
+pub use reference::{Match, Reference, ReferenceError, compare};
 pub use renderer::Renderer;
 pub use section::{Section, UnknownSection};
 
@@ -72,6 +74,8 @@ impl Mode {
 impl Shot {
     pub const SIZES: RangeInclusive<u32> = 64..=2048;
     pub const MAX_VIEWS: usize = 9;
+    /// For images that show each view before and after a change.
+    pub const MAX_PAIRS: usize = 4;
 }
 
 impl Default for Shot {
@@ -93,8 +97,10 @@ pub enum RenderError {
     Empty,
     #[error("the size must be from {} to {}", Shot::SIZES.start(), Shot::SIZES.end())]
     Size,
-    #[error("an image can show 1 to {} views", Shot::MAX_VIEWS)]
-    Views,
+    #[error("this image can show 1 to {0} views")]
+    Views(usize),
+    #[error("a reference image can only be compared with one view and without a section")]
+    Comparison,
     #[error("{0}")]
     Section(String),
     #[error(transparent)]

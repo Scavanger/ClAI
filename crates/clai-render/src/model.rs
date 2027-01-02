@@ -58,7 +58,6 @@ impl Mode {
 }
 
 /// Gives each tag name a colour, in the order in which the names appear.
-#[derive(Default)]
 struct Palette {
     entries: Vec<(String, [u8; 3])>,
 }
@@ -166,6 +165,16 @@ impl Shape {
 
 impl Model {
     pub fn new(scene: &Scene, shot: &Shot, theme: &'static Theme) -> Result<Self, RenderError> {
+        Self::with_colors(scene, shot, theme, Vec::new())
+    }
+
+    /// Some names of tags have a colour already.
+    pub fn with_colors(
+        scene: &Scene,
+        shot: &Shot,
+        theme: &'static Theme,
+        colors: Vec<(String, [u8; 3])>,
+    ) -> Result<Self, RenderError> {
         let objects: Vec<NodeId> = match &shot.objects {
             Some(objects) => objects.clone(),
             None => scene.iter().map(|(id, _)| id).collect(),
@@ -206,7 +215,7 @@ impl Model {
             section,
             theme,
         };
-        let mut palette = Palette::default();
+        let mut palette = Palette { entries: colors };
         let mut shapes: HashMap<*const Mesh, Shape> = HashMap::new();
         for (_, mesh, world) in meshes {
             let remains = match &model.section {
@@ -323,6 +332,29 @@ pub fn points_of(scene: &Scene, target: &Target, origin: DVec3) -> Result<Vec<DV
         points.extend(placed.map(|p| p - origin));
     }
     Ok(points)
+}
+
+/// The triangles of these objects, or of all.
+pub fn triangles_of(
+    scene: &Scene,
+    objects: Option<&[NodeId]>,
+    origin: DVec3,
+) -> Result<Vec<[DVec3; 3]>, RenderError> {
+    let objects = match objects {
+        Some(objects) => objects.to_vec(),
+        None => scene.iter().map(|(id, _)| id).collect(),
+    };
+    let mut triangles = Vec::new();
+    for id in objects {
+        let Some(mesh) = scene.node(id)?.mesh() else {
+            continue;
+        };
+        let world = scene.world(id)?;
+        let place = |h: HalfId| world.transform_point3(mesh.point(mesh.start(h))) - origin;
+        let faces = mesh.faces().flat_map(|f| mesh.triangulate(f));
+        triangles.extend(faces.map(|corners| corners.map(place)));
+    }
+    Ok(triangles)
 }
 
 /// The edges of a box around an object and everything below it. The box is turned like the

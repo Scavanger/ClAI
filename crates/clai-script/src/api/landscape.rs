@@ -16,8 +16,14 @@ use std::time::Instant;
 pub const TOPIC: Topic = Topic {
     name: "landscape",
     doc: "Terrain, rocks, and things spread at random. The same seed always gives the same result. \
-          Put buildings on the ground with level and place_on.",
+          Make the ground level first, then build, put things on it with place_on, and spread \
+          plants and stones last.",
     is_special: true,
+    example: r#"local land = terrain("land", 30, {h = 3})
+land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 0})
+local hut = box("hut", {6, 3, 4, anchor = "bottom"})
+local path = land:level({{0, 3}, {2, 8}, {0, 15}}, {w = 1.5})
+scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut, path}, linked = true})"#,
     funcs: FUNCS,
 };
 

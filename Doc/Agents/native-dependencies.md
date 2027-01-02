@@ -6,6 +6,7 @@
 |---|---|---|
 | Luau | `mlua` | `clai-script` |
 | Manifold | `manifold3d`, without its `parallel` feature | `clai-mesh` |
+| meshoptimizer | `meshopt` | `clai-mesh` |
 | ufbx (read only) | `ufbx` | `clai-io` |
 | xatlas | vendored source in `crates/clai-xatlas/vendor` | `clai-uv` |
 

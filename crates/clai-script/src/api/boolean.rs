@@ -10,6 +10,7 @@ pub const TOPIC: Topic = Topic {
     name: "boolean",
     doc: "Combine closed objects. They return the faces that come from the others.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

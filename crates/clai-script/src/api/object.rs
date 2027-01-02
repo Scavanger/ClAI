@@ -13,6 +13,7 @@ pub const TOPIC: Topic = Topic {
     name: "object",
     doc: "Move, measure and organise objects, and select parts of them.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 
@@ -264,9 +265,10 @@ print(#car:children())"#,
         name: "stats",
         params: &[],
         options: Options::NONE,
-        returns: "{verts, edges, faces, tris, quads, ngons, closed, area, volume}",
-        doc: "Counts the elements of the mesh and measures it in scene coordinates. The volume \
-              is missing if the mesh is not closed, and negative if it is inside out.",
+        returns: "{verts, edges, faces, tris, quads, ngons, triangles, closed, area, volume}",
+        doc: "Counts the elements of the mesh and measures it in scene coordinates. Every face is \
+              one of tris, quads and ngons, while triangles is what engines draw. The volume is \
+              missing if the mesh is not closed, and negative if it is inside out.",
         example: r#"print(cylinder("can", {r = 0.03, h = 0.1}):stats())"#,
         run: |call| {
             let id = call.object()?;
@@ -395,6 +397,7 @@ fn stats(mesh: &Mesh) -> Ret {
         ("tris", Ret::count(sizes[0])),
         ("quads", Ret::count(sizes[1])),
         ("ngons", Ret::count(sizes[2])),
+        ("triangles", Ret::count(mesh.triangle_count())),
         ("closed", Ret::Bool(closed)),
         ("area", Ret::Num(mesh.area())),
     ];

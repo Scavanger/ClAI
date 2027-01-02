@@ -18,7 +18,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Shapes name their faces, so elements are selected by tag and never by number.
 - Tag queries: "top | front" either, "side & !panel" both conditions, "side*" any ending,
   "!*" without tags.
-- Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
+- Selections of the same object can be combined: a + b either, a - b without, a * b both.
 - Edges between two sides: crate:faces("top"):edges() * crate:faces("front"):edges()
 - Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
@@ -27,13 +27,12 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
-- print shows tables and objects in a readable form.
 - Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
   with a bracket.
 
 ## shapes
 
-Create objects. The first value is a name that no other object has.
+Create objects.
 
 ### box
 
@@ -202,7 +201,7 @@ torus("tyre", {r = 0.3, tube = 0.08, rot = {90, 0, 0}})
 prism(name, {n, r, h, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a regular prism along Y, for example a hexagonal nut, with the face tags top, bottom, side, and side1, side2 and so on, from the front side towards +X.
+Creates a regular prism along Y with the face tags top, bottom, side, and side1, side2 and so on, from the front towards +X. Six sides make a hexagonal nut.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -540,10 +539,10 @@ print(box("crate", {1, 0.6, 0.6}):bounds().size.x)
 ### stats
 
 ```
-object:stats() -> {verts, edges, faces, tris, quads, ngons, closed, area, volume}
+object:stats() -> {verts, edges, faces, tris, quads, ngons, triangles, closed, area, volume}
 ```
 
-Counts the elements of the mesh and measures it in scene coordinates. The volume is missing if the mesh is not closed, and negative if it is inside out.
+Counts the elements of the mesh and measures it in scene coordinates. Every face is one of tris, quads and ngons, while triangles is what engines draw. The volume is missing if the mesh is not closed, and negative if it is inside out.
 
 ```lua
 print(cylinder("can", {r = 0.03, h = 0.1}):stats())
@@ -852,7 +851,7 @@ print(#sphere("ball", {r = 1}):faces("top"):grow(2))
 selection:shrink([steps]) -> selection
 ```
 
-Removes the outermost elements, the opposite of grow.
+Removes the outermost elements. It is the opposite of grow.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -943,7 +942,7 @@ print(box("crate", 1):faces("top"):bounds().min.y)
 
 ## edit
 
-Change the shape of selected parts. Lengths and directions are in scene coordinates. Selections stay valid after an edit, and parts of a face keep its tags.
+Change the shape of selected parts. Lengths and directions are in scene coordinates.
 
 ### extrude
 
@@ -1293,6 +1292,14 @@ print(import("crate.obj"):tags().faces.side)
 
 Put objects onto, beside or against each other. Objects take everything below them along.
 
+```lua
+local cabinet = box("sideboard", {1.2, 0.8, 0.4, anchor = "bottom"})
+-- From above until it touches, and with its back against a side
+cylinder("vase", {r = 0.05, h = 0.25}):place_on(cabinet, {at = {0.4, 0, 0}})
+box("sign", {0.3, 0.1, 0.01}):place_on(cabinet:faces("front"), {side = "back"})
+box("plinth", {1.1, 0.05, 0.35}):align(cabinet, {x = "center", y = "before", z = "min"})
+```
+
 ### place_on
 
 ```
@@ -1456,6 +1463,16 @@ layout("room", {
 ## curves
 
 Flat plates with holes, pipes, turned parts and smooth bodies, made from outlines. An outline is a list of {x, y} points, made by hand in a loop or by circle, rect and fillet, with x to the right and y up as seen from the front. Points along a path are relative to the position of the object.
+
+```lua
+-- A flat plate with holes, a pipe with round bends, a turned knob and a grip between two outlines
+local holes = {circle(0.004, {at = {-0.03, 0}}), circle(0.004, {at = {0.03, 0}})}
+shape("flange", rect({0.08, 0.03}, {r = 0.01}), {depth = 0.004, holes = holes})
+pipe("tube", {{0, 0, 0}, {0, 0, 0.1}, {0, 0.08, 0.1}}, {r = 0.01, wall = 0.001})
+local line = {{0, 0}, {0.01, 0}, {0.006, 0.01}, {0.015, 0.02}, {0, 0.025}}
+lathe("knob", fillet(line, 0.003, {closed = false}), {at = {0, 0.075, 0.1}})
+loft("grip", {{rect(0.02), at = {0.1, 0, 0}}, {circle(0.006), at = {0.1, 0, 0.08}}})
+```
 
 ### circle
 
@@ -1683,6 +1700,14 @@ side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 
 
 Round bodies made from coarse meshes, and which edges look hard. For a round body, build a simple shape from quads, add creases or supports to the edges that shall stay tight, and subdivide at the end.
 
+```lua
+local soap = box("soap", {0.09, 0.03, 0.06})
+-- Edges with a support or a crease stay tight, all others become round
+soap:faces("bottom"):outline():crease(0.6)
+soap:faces("top"):inset(0.012):extrude(-0.004):outline():support(0.002)
+soap:subdivide(3)
+```
+
 ### subdivide
 
 ```
@@ -1776,6 +1801,15 @@ dome:edges({y = {-0.01, 0.01}}):shade("hard")
 ## parts
 
 Ready-made details, groove makes panel lines. All of them are scripts: ask for bolt.luau or another name to read it as a start for your own version.
+
+```lua
+local unit = box("unit", {0.5, 0.3, 0.3, at = {0, 0.15, 0}})
+unit:faces("right"):vent(7, {border = 0.05, depth = 0.01, slanted = true})
+unit:cut({-0.1, 0, 0}, {1, 0, 0}):groove(0.004, 0.004)
+unit:edges({sharp = 30}):bevel(0.0015)
+handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0.15}, rot = {90, 0, 0}, parent = unit})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})
+```
 
 ### bolt
 
@@ -1952,6 +1986,15 @@ hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
 ## building
 
 Houses and other buildings. A plan is a list of {x, z} points as seen from above, relative to the position of the object. Windows and doors cut their opening into a wall themselves. The source can be read like that of the parts.
+
+```lua
+local plan = {{-3, -2}, {3, -2}, {3, 2}, {-3, 2}}
+floor("ground", plan)
+local house = wall("house", plan, {closed = true})
+door("entry", {1, 2.1}, {wall = house, at = {-1, 0, 2}, trim = 0.08})
+window("window1", {1.2, 1.3}, {wall = house, at = {1.5, 0.9, 2}, panes = {2, 2}})
+roof("roof", {6.24, 4.24}, {at = {0, 2.7, 0}, courses = 0.3})
+```
 
 ### wall
 
@@ -2315,7 +2358,15 @@ moulding("skirting", plan, {closed = true, offset = 0.12, side = "inside", profi
 
 ## landscape
 
-Terrain, rocks, and things spread at random. The same seed always gives the same result. Put buildings on the ground with level and place_on.
+Terrain, rocks, and things spread at random. The same seed always gives the same result. Make the ground level first, then build, put things on it with place_on, and spread plants and stones last.
+
+```lua
+local land = terrain("land", 30, {h = 3})
+land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 0})
+local hut = box("hut", {6, 3, 4, anchor = "bottom"})
+local path = land:level({{0, 3}, {2, 8}, {0, 15}}, {w = 1.5})
+scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut, path}, linked = true})
+```
 
 ### terrain
 
@@ -2431,7 +2482,7 @@ rock("pebble", 0.2, {at = {1.5, 0, 0}, detail = 1}):shade(0)
 
 ## deform
 
-Deform whole objects, or lay flat ones onto a surface.
+Deform whole objects, or lay flat ones onto a surface. Bends need edges across: create the shape with seg or hseg, or add some with loop_cut. Build details for round bodies flat, wrap them, and then join or cut them with union or subtract.
 
 ### bend
 
@@ -2513,7 +2564,19 @@ tank:union(vent:wrap(tank))
 
 ## modify
 
-Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move. Symmetric and repeated parts need to be built only once. Lists of copies can be given to subtract as cutters. With join, pieces that touch are connected. With linked, an edit of one copy changes all of them.
+
+```lua
+-- One half of a tray with a handle, then the other half. The walls get a thickness at the end
+local tray = box("tray", {0.2, 0.05, 0.3, at = {0.1, 0.025, 0}})
+tray:faces("top"):delete()
+tray:faces("right"):inset(0.015):extrude(0.02)
+tray:mirror("x")
+tray:solidify(0.003)
+-- Four feet in a circle, and a mirrored copy as a separate object
+cylinder("foot1", {r = 0.01, h = 0.01, at = {0.15, -0.004, 0.1}}):array_around(4, {angle = 360})
+box("clip", {0.02, 0.01, 0.04, at = {0.21, 0.05, 0}}):mirror("x", {name = "clip2"})
+```
 
 ### mirror
 
@@ -2770,4 +2833,209 @@ Moves rotation and scale into the mesh, so that the object has none. Nothing cha
 
 ```lua
 box("crate", 1):scale({2, 1, 1}):apply()
+```
+
+## check
+
+Find and repair faults, check sizes and contact, and compare with an image. Inspecting a scene and exporting it report faults and floating parts on their own. If an outline differs from an image, correct width/height first and then the largest area.
+
+### lint
+
+```
+lint([objects], {strict=false}) -> list of {fault, text, part}
+```
+
+Searches for faults of meshes. The list is empty if there are none. The fault is loose, seam, hole, inverted, degenerate, double, crossing, bent, faceted, shading, sliver, pole or ngon, and the part is a selection.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `strict` | true or false | `false` | also what is only a problem sometimes: faceted, sliver, pole and ngon |
+
+```lua
+local tray = box("tray", {0.4, 0.05, 0.3})
+tray:faces("top"):delete()
+for _, found in lint(tray) do
+  print(found.text)
+  if found.fault == "hole" then found.part:fill() end
+end
+```
+
+### repair
+
+```
+object:repair({[distance]}) -> {seams, turned, copies, ...}
+```
+
+Connects borders that lie on each other, turns faces outwards, divides bent faces, calculates wrong normals again, and removes loose vertices, faces without area and copies in the same place. Also works for everything below the object. Returns how many seams, turned, copies, degenerate, bent, shaded and loose elements there were.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `distance` | number |  | also closes gaps between borders up to this width |
+
+```lua
+local crate = box("crate", 1)
+crate:faces("top"):split()
+crate:flip()
+print(crate:repair())
+```
+
+### floating
+
+```
+floating([objects]) -> list of {objects, distance, nearest}
+```
+
+Finds parts that hang in the air, because they touch neither the lowest part nor the height 0. Objects that hold each other are one part. Gaps below 0.15 % of the size count as contact.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+
+```lua
+box("table", {1, 0.7, 1, anchor = "bottom"})
+box("book", {0.2, 0.03, 0.3, at = {0, 0.75, 0}})
+for _, part in floating() do
+  print(part.objects[1], part.distance, part.nearest)
+end
+```
+
+### overlaps
+
+```
+overlaps([objects], {depth=0}) -> list of {a, b, depth, center}
+```
+
+Finds pairs of objects that reach into each other, the deepest first. The depth is the smallest side of the box around the common space, and missing if one of them is open.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `depth` | number | `0` | only overlaps that are deeper |
+
+```lua
+local fender = box("fender", {0.3, 0.3, 0.6})
+local wheel = cylinder("wheel", {r = 0.3, h = 0.2, at = {0.2, 0, 0}, rot = {0, 0, 90}})
+for _, found in overlaps({fender, wheel}, {depth = 0.01}) do
+  print(found.a:name(), found.b:name(), found.depth)
+end
+```
+
+### expect
+
+```
+expect([objects], {[tris], [size], tolerance=0.01, connected=false, [overlap], clean=false}) -> true or false
+```
+
+Checks what the model shall be like, and returns whether it is. Everything that differs is a warning. To undo the whole script in that case, write assert(expect(...)).
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `tris` | whole number |  | largest number of triangles |
+| `size` | {x, y, z} or number |  | size of the box around everything |
+| `tolerance` | number | `0.01` | how much the size may differ, as a part of its largest side |
+| `connected` | true or false | `false` | whether nothing may float |
+| `overlap` | number |  | how deep objects may reach into each other |
+| `clean` | true or false | `false` | whether meshes must have no faults |
+
+```lua
+box("seat", {0.4, 0.04, 0.4, at = {0, 0.43, 0}})
+cylinder("leg", {r = 0.03, h = 0.415, seg = 16, anchor = "bottom"})
+expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})
+```
+
+### compare
+
+```
+compare(path, [objects], {view="front"}) -> score, text
+```
+
+Compares the outline of the model with an image of the real object, which needs a plain or transparent background. Position and size do not matter, only the form. The score is the common part of both areas, from 0 to 1, and the text says where they differ. A script can try several values and keep the best one.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | PNG, JPEG or WebP file |
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `view` | text | `"front"` | direction of the image, a name or angles as in the view tool |
+
+```lua
+local best = {score = 0}
+for width = 0.2, 1, 0.1 do
+  local body = box("body", {width, 1, 0.2})
+  local score, text = compare("photo.png", body, {view = "front"})
+  if score > best.score then best = {score = score, width = width, text = text} end
+  body:delete()
+end
+print(best)
+```
+
+## game
+
+Fewer triangles, levels of detail and collision hulls. Finish the model first: export_game makes everything again from the current state, and the scene keeps only the model itself. Put the parts of one prop below one object. Before you reduce the model itself, try it with a duplicate and look at both.
+
+### reduce
+
+```
+object:reduce({[tris], [error]}) -> object
+```
+
+Removes the details that matter least, from the object and everything below it, until the number of triangles or the error is reached. Borders of your own tags, such as mat.wood, and of texture coordinates stay, and closed meshes stay closed. Do it at the end, since loops and the edges of bevels are gone afterwards.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `tris` | whole number |  | how many triangles may remain |
+| `error` | number |  | how far the surface may move, as a length |
+
+```lua
+local ball = sphere("ball", {r = 0.5, seg = 48})
+ball:duplicate("far"):move({1.5, 0, 0}):reduce({tris = 200})
+ball:reduce({error = 0.002})
+print(ball:stats().triangles)
+```
+
+### hulls
+
+```
+object:hulls([max], {error=0.05, verts=32}) -> list of objects
+```
+
+Creates convex hulls around the object and everything below it, as engines need them for collisions. They are new objects in the same place, named like table_hull1. export_game makes its own, so delete these after a look at them.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `max` | whole number | `8` | largest number of hulls |
+| `error` | number | `0.05` | how much larger than the shape the hulls may be, 0.05 is 5 % of its volume |
+| `verts` | whole number | `32` | largest number of vertices of a hull |
+
+```lua
+local table = box("table", {1, 0.05, 1, at = {0, 0.7, 0}})
+for x = -1, 1, 2 do
+  table:union(box("leg" .. x, {0.05, 0.7, 0.9, at = {x * 0.4, 0.35, 0}}))
+end
+print(#table:hulls(4))
+```
+
+### export_game
+
+```
+export_game(path, [objects], {[lods], hulls=8, error=0.05, verts=32, engine="unity"}) -> text
+```
+
+Writes objects like export does, with levels of detail and collision hulls. An object table becomes a group with table_LOD0, table_LOD1 and so on, and its hulls. Levels that would save less than a tenth are left out. Returns what each object got.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+| `objects` | object or list of objects |  | each of them gets its own levels and hulls, together with everything below it, all objects without a parent if missing |
+| `lods` | number or list of numbers |  | triangles of each further level, up to 1 as a part of all, above as a number, {0.5, 0.25, 0.1} if missing, {} for none |
+| `hulls` | whole number | `8` | largest number of collision hulls of each object, 0 for none |
+| `error` | number | `0.05` | how much larger than the shape the hulls may be, 0.05 is 5 % of its volume |
+| `verts` | whole number | `32` | largest number of vertices of a hull |
+| `engine` | "unity" or "godot" or "unreal" | `"unity"` | how the hulls are named: table_col1, table_col1-convcolonly or UCX_table_LOD0_01 |
+
+```lua
+local vase = lathe("vase", {{0, 0}, {0.1, 0}, {0.15, 0.2}, {0.05, 0.3}, {0, 0.3}})
+print(export_game("vase.glb"))
+export_game("vase_godot.glb", vase, {lods = {}, hulls = 1, engine = "godot"})
 ```

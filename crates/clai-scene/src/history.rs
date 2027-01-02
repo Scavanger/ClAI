@@ -79,6 +79,19 @@ impl History {
         checkpoint.map(|scene| self.commit(scene)).is_some()
     }
 
+    /// The scene as it was this number of steps ago.
+    pub fn earlier(&self, steps: usize) -> Option<&Scene> {
+        match steps {
+            0 => Some(&self.current),
+            _ => self.undo.get(self.undo.len().checked_sub(steps)?),
+        }
+    }
+
+    /// The scene at a checkpoint.
+    pub fn checkpoint(&self, name: &str) -> Option<&Scene> {
+        self.checkpoints.get(name)
+    }
+
     /// Names of all checkpoints in alphabetical order.
     pub fn checkpoints(&self) -> impl Iterator<Item = &str> {
         self.checkpoints.keys().map(String::as_str)

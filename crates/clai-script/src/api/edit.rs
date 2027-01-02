@@ -10,9 +10,9 @@ use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
     name: "edit",
-    doc: "Change the shape of selected parts. Lengths and directions are in scene coordinates. \
-          Selections stay valid after an edit, and parts of a face keep its tags.",
+    doc: "Change the shape of selected parts. Lengths and directions are in scene coordinates.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

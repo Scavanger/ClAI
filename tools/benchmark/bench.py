@@ -84,6 +84,12 @@ def start_agent(candidate, server, task, directory, model):
         )
 
 
+def has_failed_server(rows):
+    """Whether the agent had to work without its tools, which only wastes money."""
+    servers = (server for row in rows for server in row.get("mcp_servers", []))
+    return any(server["status"] == "failed" for server in servers)
+
+
 def evaluate(directory, task, clai):
     """Measures a finished run, checks its model and renders it."""
     numbers = measure(load(directory.with_suffix(".jsonl")))
@@ -123,6 +129,9 @@ def run_once(options, candidate, name, task, clai):
         start_agent(candidate, server, task, directory, options.model)
     finally:
         candidate.stop()
+    transcript = directory.with_suffix(".jsonl")
+    if has_failed_server(load(transcript)):
+        raise SystemExit(f"the agent could not start {candidate.name}, see {transcript}")
     entry = {"task": name, "candidate": candidate.name, "run": number, "version": candidate.version}
     entry |= evaluate(directory, task, clai)
     write_results(options.label, [*read_results(options.label), entry])
@@ -193,6 +202,11 @@ def cost_range(entries):
     return f"{text} ({min(costs):.2f} to {max(costs):.2f})" if len(costs) > 1 else text
 
 
+def absolute_path(text):
+    """Agents work in another directory, where a relative path leads nowhere."""
+    return Path(text).resolve()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(required=True)
@@ -207,7 +221,8 @@ def main():
         if action is report:
             command.add_argument("--against", help="name of older results to compare with")
             continue
-        command.add_argument("--clai", type=Path, help="finished program instead of a new build")
+        help_text = "finished program instead of a new build"
+        command.add_argument("--clai", type=absolute_path, help=help_text)
         if action is remeasure:
             continue
         command.add_argument("--task", nargs="+", choices=TASKS, default=list(TASKS))

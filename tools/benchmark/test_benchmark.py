@@ -171,6 +171,14 @@ class MeasureTest(unittest.TestCase):
         self.assertIsNone(measure.measure(self.transcript()[:-1]))
 
 
+class ServerTest(unittest.TestCase):
+    def test_missing_tools_are_noticed(self):
+        for status, expected in (("failed", True), ("connected", False), ("pending", False)):
+            init = {"type": "system", "mcp_servers": [{"name": "clai", "status": status}]}
+            self.assertEqual(bench.has_failed_server([init, {"type": "result"}]), expected, status)
+        self.assertFalse(bench.has_failed_server([]))
+
+
 class TaskTest(unittest.TestCase):
     def test_tasks_are_complete(self):
         for name in bench.TASKS:

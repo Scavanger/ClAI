@@ -95,6 +95,7 @@ pub fn run(
         warnings: Vec::new(),
         files: settings.files.clone(),
         writes: Vec::new(),
+        references: HashMap::new(),
         deadline: Instant::now() + settings.time_limit,
     }));
     let result = execute(&state, name, source, settings);

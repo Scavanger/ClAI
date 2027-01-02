@@ -3,9 +3,12 @@
 use clai_io::FileAccess;
 use clai_mesh::glam::{DVec2, DVec3};
 use clai_mesh::{Measurement, Selection};
+use clai_render::Reference;
 use clai_scene::{NodeId, Scene};
 use mlua::Function;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
 /// Everything a running script works on.
@@ -18,6 +21,8 @@ pub struct State {
     pub files: Option<FileAccess>,
     /// Files that are written when the script has succeeded.
     pub writes: Vec<PendingFile>,
+    /// Images that were compared already, by path.
+    pub references: HashMap<String, Rc<Reference>>,
     pub deadline: Instant,
 }
 

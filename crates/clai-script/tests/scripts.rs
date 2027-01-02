@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply, repair, reduce, hulls",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -990,6 +990,10 @@ fn docs_find_topics_and_functions() {
         "{help}"
     );
     assert_eq!(help.matches("Example:").count(), 4);
+    // The topic shows more than the single functions do
+    let help = docs::lookup("building").unwrap();
+    assert!(help.contains("\nHow they work together:\n    local plan = {{-3, -2}, "));
+    assert!(!docs::lookup("wall").unwrap().contains("work together"));
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));
@@ -1791,7 +1795,7 @@ fn walls_get_doors_and_windows() {
     assert_eq!(
         printed,
         [
-            "{-3, 0.9, 0.12} w (16v 12f) {-3.6, 0.8, -0.14} {-2.4, 2.2, 0.17}",
+            "{-3, 0.9, 0.12} w (16v 12f) {-3.61, 0.8, -0.14} {-2.39, 2.2, 0.17}",
             "{0.94, 1.14, 0.01} {1, 1.2, 0.07} true",
             "{-1.5, 0.5, 0.03} {-0.5, 2, 0.1} nil",
             "2.1 c_leaf (400v 312f) {-0.447, 0, -0.24} {0.553, 0.006, -1.014} {0.593, 2.047, -0.12}",
@@ -2392,5 +2396,342 @@ fn impossible_booleans_are_explained() {
     ] {
         let message = failure(source);
         assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn faults_are_found_and_repaired() {
+    let printed = output(
+        r#"
+        box("fine", 1)
+        cylinder("rod", {r = 0.1, h = 1, seg = 8, at = {2, 0, 0}})
+        print(#lint(), lint("rod", {strict = true})[1].text)
+
+        local tray = box("tray", 1)
+        tray:faces("top"):delete()
+        local found = lint(tray)
+        print(found[1].fault, found[1].text, #found)
+        found[1].part:fill()
+        print(#lint(tray), tray:repair())
+
+        -- Broken in several ways
+        local crate = box("crate", 1)
+        crate:faces("front"):split()
+        crate:flip()
+        crate:join(box("copy", 1))
+        for _, found in lint(crate) do print(found.fault, found.part) end
+        print(crate:repair())
+        print(#lint(), crate:stats().closed, crate:stats().volume)
+
+        -- Distances are measured in the scene, also in a group
+        local part = box("part", 1)
+        part:faces("top"):split():move({0, 0.001, 0})
+        local all = group("all", {part}):scale(10)
+        print(#lint(all), all:repair(), all:repair({distance = 0.02}), #lint(all))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "0 rod 8 edges of a round side look hard at 45 degrees: more seg or shade()",
+            "hole tray 1 hole with 4 edges, the back of the faces is visible: fill() or solidify() 1",
+            "0 {}",
+            "seam 8 edges of crate",
+            "inverted 6 faces of crate",
+            "{copies=6, seams=4, turned=6}",
+            "0 true 1",
+            "1 {} {seams=4} 0",
+        ]
+    );
+    assert_eq!(
+        failure(r#"group("g"):repair()"#),
+        "test.luau:1: repair: the object has no mesh to repair"
+    );
+}
+
+#[test]
+fn inspections_and_exports_report_faults() {
+    let mut scene = Scene::new();
+    try_run(&mut scene, r#"box("crate", 1)"#).unwrap();
+    assert!(!inspect::scene(&scene).contains('!'));
+    let source = r#"
+        for i = 1, 4 do
+            box("tray" .. i, {1, 0.5, 1, at = {2 * i, 0, 0}}):faces("top"):delete()
+        end
+    "#;
+    try_run(&mut scene, source).unwrap();
+    let fault = "1 hole with 4 edges, the back of the faces is visible: fill() or solidify()";
+    let text = inspect::scene(&scene);
+    assert!(
+        text.ends_with(&format!("\n! tray1 .. tray4 (4x) {fault}")),
+        "{text}"
+    );
+    let text = inspect::object(&scene, scene.find("tray2").unwrap()).unwrap();
+    assert!(text.ends_with(&format!("\n! tray2 {fault}")), "{text}");
+
+    // Only parts that just miss another one
+    let source = r#"
+        box("top", {1, 0.05, 1, at = {0, 5, 20}})
+        box("leg", {0.1, 0.5, 0.1, at = {0, 4.7, 20}})
+        get("crate"):duplicate("lid"):scale({1, 0.1, 1}):move(0, 0.6, 0)
+    "#;
+    let mut other = scene.clone();
+    try_run(&mut other, source).unwrap();
+    let text = inspect::scene(&other);
+    assert!(
+        text.ends_with("! top floats, 0.025 from leg\n! leg floats, 0.025 from top\n! lid floats, 0.05 from crate"),
+        "{text}"
+    );
+
+    let directory = std::env::temp_dir().join(format!("clai-faults-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let settings = Settings {
+        files: Some(FileAccess::new(&directory, &[]).unwrap()),
+        ..Settings::default()
+    };
+    let source = r#"export("a.glb") export("a.obj") export("crate.obj", {get("crate")})"#;
+    let report = run(&mut scene, "test.luau", source, &settings).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(
+        report.warnings,
+        [format!("export: tray1 .. tray4 (4x) {fault}")]
+    );
+}
+
+#[test]
+fn floating_and_overlapping_parts_are_found() {
+    let printed = output(
+        r#"
+        local desk = box("desk", {1, 0.7, 1, anchor = "bottom"})
+        print(#floating(), #overlaps())
+        local lamp = group("lamp", {at = {0, 0.75, 0}})
+        box("foot", {0.1, 0.02, 0.1, anchor = "bottom", parent = lamp})
+        cylinder("pole", {r = 0.01, h = 0.3, seg = 8, at = {0, 0.01, 0}, anchor = "bottom", parent = lamp})
+        for _, part in floating() do print(part.objects, part.distance, part.nearest) end
+        print(#floating(lamp))
+        lamp:move(0, -0.06, 0)
+        print(#floating())
+        for _, found in overlaps() do print(found) end
+        print(#overlaps({depth = 0.01}), #overlaps({desk, "foot"}))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "0 0",
+            "{foot (8v 6f), pole (16v 10f)} 0.05 desk (8v 6f)",
+            "0",
+            "0",
+            "{a=desk (8v 6f), b=foot (8v 6f), center={0, 0.695, 0}, depth=0.01}",
+            "{a=foot (8v 6f), b=pole (16v 10f), center={0, 0.705, 0}, depth=0.01}",
+            "0 1",
+        ]
+    );
+}
+
+#[test]
+fn expectations_become_warnings() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        box("top", {1, 0.04, 1, at = {0, 0.7, 0}})
+        for i = 1, 4 do
+            local x, z = (i % 2) * 0.8 - 0.4, (i // 3) * 0.8 - 0.4
+            cylinder("leg" .. i, {r = 0.03, h = 0.6, at = {x, 0, z}, anchor = "bottom"})
+        end
+        print(expect({size = {1, 0.72, 1}, tris = 600, clean = true, overlap = 0}))
+        print(expect("top", {size = {1, 0.04, 1}, connected = true}))
+        print(expect({size = {1, 0.8, 1}, tris = 100, connected = true}))
+        get("top"):faces("top"):delete()
+        box("block", 0.5)
+        box("block2", 0.5)
+        box("block3", 0.5)
+        box("block4", 0.5)
+        print(expect("top", {clean = true}), expect({"block", "block2", "block3", "block4"}, {overlap = 0.1}))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(report.log, ["true", "true", "false", "true false"]);
+    assert_eq!(
+        report.warnings,
+        [
+            "expect: 508 triangles instead of up to 100, most of them in leg1 .. leg4 (4x) 496, top 12",
+            "expect: the size is {1, 0.72, 1}, not {1, 0.8, 1}",
+            "expect: top floats, 0.08 from leg1",
+            "expect: block and block2 overlap by 0.5",
+            "expect: block and block3 overlap by 0.5",
+            "expect: block and block4 overlap by 0.5, and 3 more like this",
+        ]
+    );
+    let error = try_run(&mut scene, "assert(expect({tris = 1}))").unwrap_err();
+    assert!(
+        error.message.contains("assertion failed"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn details_are_reduced() {
+    let printed = output(
+        r#"
+        local ball = sphere("ball", {r = 1, seg = 48})
+        local all = ball:stats().triangles
+        local copy = ball:duplicate("copy"):reduce({tris = 300})
+        local fine = ball:duplicate("fine"):reduce({error = 0.01})
+        print(copy:stats().triangles <= 300, copy:stats().closed)
+        print(fine:stats().triangles < all, fine:stats().triangles > 300, ball:stats().triangles == all)
+
+        -- Everything below an object and all instances
+        local lamp = cylinder("lamp", {r = 0.1, h = 1, seg = 32})
+        sphere("bulb", {r = 0.2, seg = 48, at = {0, 0.6, 0}}):parent(lamp)
+        local other = lamp:instance("other")
+        other:reduce({tris = 200})
+        local bulb = lamp:children()[1]:stats().triangles
+        print(lamp:stats().triangles + bulb <= 200, bulb == other:children()[1]:stats().triangles)
+
+        -- The error is a length in the scene
+        local big = sphere("big", {r = 1, seg = 48}):scale(10):reduce({error = 0.1})
+        print(math.abs(big:stats().triangles / fine:stats().triangles - 1) < 0.1)
+
+        -- Materials keep their border
+        local sign = box("sign", {1, 1, 0.1, seg = 8})
+        sign:faces("front"):tag("mat.metal")
+        sign:reduce({tris = 12})
+        print(#sign:faces("mat.metal"), sign:stats().triangles)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        ["true true", "true true true", "true true", "true", "1 12"]
+    );
+}
+
+#[test]
+fn hulls_surround_objects() {
+    let printed = output(
+        r#"
+        local table = box("table", {1, 0.1, 1, at = {3, 1, 0}})
+        for x = -1, 1, 2 do
+            box("leg" .. x, {0.1, 1, 0.1, at = {3 + x * 0.4, 0.5, 0}}):parent(table)
+        end
+        table:rotate({0, 30, 0})
+        local hulls = table:hulls()
+        print(#hulls, hulls[1], hulls[3], #table:children())
+        local volume = 0
+        for _, hull in hulls do
+            volume += hull:stats().volume
+            hull:delete()
+        end
+        print(volume)
+        local one = table:hulls(1, {verts = 6})[1]
+        print(one:stats().verts, one:stats().closed)
+        "#
+        .replace(
+            "near(",
+            "(function(a, b, e) return (a - b).magnitude < e end)(",
+        )
+        .as_str(),
+    );
+    assert_eq!(
+        printed,
+        [
+            "3 table_hull1 (8v 6f) table_hull3 (8v 6f) 2",
+            "0.12",
+            "6 true"
+        ]
+    );
+}
+
+#[test]
+fn games_get_levels_and_hulls() {
+    let directory = std::env::temp_dir().join(format!("clai-game-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let settings = Settings {
+        files: Some(FileAccess::new(&directory, &[]).unwrap()),
+        ..Settings::default()
+    };
+    let mut scene = Scene::new();
+    let mut run = |source: &str| run(&mut scene, "test.luau", source, &settings);
+    let source = r#"
+        local post = cylinder("post", {r = 0.1, h = 1, seg = 64, at = {0, 0.5, 0}})
+        sphere("knob", {r = 0.12, seg = 48, at = {0, 1, 0}}):parent(post)
+        post:instance("post2"):move({1, 0, 0})
+        box("crate", {1, at = {3, 0.5, 0}})
+        print(export_game("a.glb"))
+        export_game("b.glb", {"post"}, {lods = 100, hulls = 1, engine = "godot"})
+        export_game("c.glb", {"post", "knob"}, {lods = {}, engine = "unreal"})
+    "#;
+    let report = run(source).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let lines: Vec<&str> = report.log[0].lines().collect();
+    assert_eq!(lines[2], "crate: LOD0 12 triangles, 1 hull");
+    assert_eq!(lines[1], lines[0].replace("post", "post2"));
+    assert!(
+        lines[0].contains(", LOD3 ") && lines[0].ends_with(", 2 hulls"),
+        "{}",
+        lines[0]
+    );
+    // Nothing of this stays in the scene
+    assert_eq!(report.changes.len(), 5);
+
+    let names = r#"
+        local function names(object, before)
+            print(before .. object:name())
+            local children = object:children()
+            table.sort(children, function(a, b) return a:name() < b:name() end)
+            for _, child in children do names(child, before .. " ") end
+        end
+        while #find("*") > 0 do find("*")[1]:delete() end
+        names(import("FILE"), "")
+    "#;
+    let mut names = |file: &str| run(&names.replace("FILE", file)).unwrap().log;
+    let post = [
+        "post",
+        " post_LOD0",
+        "  knob",
+        " post_LOD1",
+        "  post_LOD1.knob",
+        " post_col1-convcolonly",
+    ];
+    assert_eq!(names("b.glb"), post);
+    assert_eq!(
+        names("c.glb"),
+        ["post", " UCX_post_01", " UCX_post_02", " knob"]
+    );
+    let all = names("a.glb");
+    assert!(all.contains(&"  post2_LOD3".to_owned()), "{all:?}");
+    assert!(all.contains(&"  crate_col1".to_owned()), "{all:?}");
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn impossible_reductions_are_explained() {
+    for (source, expected) in [
+        (
+            "box('a', 1):reduce()",
+            "reduce: give 'tris', 'error' or both",
+        ),
+        (
+            "box('a', 1):reduce({error = -1})",
+            "reduce: the error must not be negative",
+        ),
+        ("group('a'):reduce({tris = 5})", "reduce: 'a' has no faces"),
+        ("box('a', 1):hulls(0)", "hulls: 'max' must be at least 1"),
+        (
+            "box('a', 1):hulls(1, {verts = 3})",
+            "hulls: 'verts' must be from 4 to 255, got 3",
+        ),
+        (
+            "box('a', 1) export_game('a.glb', nil, {lods = {0}})",
+            "export_game: 'lods' must be larger than 0",
+        ),
+        (
+            "box('a', 1):decimate()",
+            "object has no function 'decimate', did you mean 'reduce'?",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
     }
 }
