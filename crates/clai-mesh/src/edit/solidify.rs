@@ -93,7 +93,7 @@ impl Mesh {
                 };
                 let mut corners: Vec<DraftCorner> = before.face_halves(f).map(corner).collect();
                 corners.reverse();
-                draft.face(f, "inside", corners);
+                draft.double(f, "inside", corners);
             }
             for border in borders {
                 let start = border.twin();

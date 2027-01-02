@@ -8,6 +8,7 @@ use crate::camera::{NAMED, View};
 use crate::model::{Grid, Model, outline, points_of};
 use crate::overlay::meters;
 use crate::painter::Eye;
+use crate::sheets::{self, Sheet};
 use crate::theme::DARK;
 use crate::{Mode, Shot, Target};
 use clai_mesh::Bounds;
@@ -24,21 +25,49 @@ const TURN: f64 = 0.4;
 /// Distance of scrolling that brings the camera closer by the factor e.
 const SCROLL: f64 = 300.0;
 
-/// The keys 1 to 4 choose the mode.
-const MODE_KEYS: [Key; 4] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
+/// These keys choose the mode.
+const MODE_KEYS: [Key; 7] = [
+    Key::Num1,
+    Key::Num2,
+    Key::Num3,
+    Key::Num4,
+    Key::Num5,
+    Key::Num6,
+    Key::Num7,
+];
+
+/// Where the user looks.
+struct Look {
+    orbit: Orbit,
+    /// Whether the camera shows everything again when it changes. Ends when the user moves the
+    /// camera to something else.
+    follows: bool,
+    /// Width divided by height of the area for which the camera was placed.
+    framed: Option<f64>,
+}
+
+impl Look {
+    fn from(view: View) -> Self {
+        let orbit = Orbit {
+            view,
+            ..Orbit::default()
+        };
+        Self {
+            orbit,
+            follows: true,
+            framed: None,
+        }
+    }
+}
 
 pub struct Viewer {
     pub ctx: egui::Context,
     scene: Scene,
     mode: Mode,
-    orbit: Orbit,
-    /// Whether the camera shows the whole model again when it changes. Ends when the user
-    /// moves the camera to something else.
-    follows: bool,
+    /// At the model and at the textures.
+    looks: [Look; 2],
     /// The part of the window that shows the model, in points.
     pub area: Rect,
-    /// Width divided by height of the area for which the camera was placed.
-    framed: Option<f64>,
     shown: Option<Shown>,
     is_outdated: bool,
 
@@ -60,6 +89,8 @@ struct Shown {
     /// The other coordinates are relative to this point.
     origin: DVec3,
     points: Vec<DVec3>,
+    /// The textures, if they are shown instead of the model.
+    sheets: Vec<Sheet>,
     /// They enclose everything that is drawn.
     corners: Vec<DVec3>,
     counts: Counts,
@@ -87,10 +118,8 @@ impl Viewer {
             ctx: context(),
             scene,
             mode: Mode::default(),
-            orbit: Orbit::default(),
-            follows: true,
+            looks: [View::PERSPECTIVE, View::Front].map(Look::from),
             area: Rect::ZERO,
-            framed: None,
             shown: None,
             is_outdated: true,
             rows: Vec::new(),
@@ -114,7 +143,7 @@ impl Viewer {
     pub fn show(&mut self, scene: Scene) {
         if !scene.changes_since(&self.scene).is_empty() {
             self.is_outdated = true;
-            self.framed = None;
+            self.looks.iter_mut().for_each(|look| look.framed = None);
         }
         self.scene = scene;
         self.problem = None;
@@ -124,14 +153,28 @@ impl Viewer {
         self.mode
     }
 
-    fn set_mode(&mut self, mode: Mode) {
+    pub fn set_mode(&mut self, mode: Mode) {
         self.is_outdated |= self.mode != mode;
         self.mode = mode;
     }
 
+    fn shows_sheets(&self) -> bool {
+        self.mode == Mode::Uv
+    }
+
+    /// The place of the current one in `looks`.
+    fn current(&self) -> usize {
+        usize::from(self.shows_sheets())
+    }
+
+    fn look(&mut self) -> &mut Look {
+        let current = self.current();
+        &mut self.looks[current]
+    }
+
     #[cfg(test)]
     pub fn view(&self) -> View {
-        self.orbit.view
+        self.looks[0].orbit.view
     }
 
     #[cfg(test)]
@@ -171,17 +214,24 @@ impl Viewer {
         let visible = self.rows.iter().filter(|row| row.is_shown);
         let visible: Vec<NodeId> = visible.map(|row| row.id).collect();
         let counts = Counts::of(&self.scene, &visible);
-        let shot = Shot {
-            mode: self.mode,
-            objects: Some(visible),
-            ..Shot::default()
+        let mut sheets = Vec::new();
+        let model = if self.shows_sheets() {
+            sheets = sheets::sheets(&self.scene, &visible);
+            (!sheets.is_empty()).then(|| sheets::model(&self.scene, &sheets, &DARK))
+        } else {
+            let shot = Shot {
+                mode: self.mode,
+                objects: Some(visible),
+                ..Shot::default()
+            };
+            // The only possible error is that there are no faces
+            Model::new(&self.scene, &shot, &DARK).ok()
         };
-        // The only possible error is that there are no faces
-        let Ok(mut model) = Model::new(&self.scene, &shot, &DARK) else {
+        let Some(mut model) = model else {
             self.shown = None;
             return Some(None);
         };
-        let grid = model.grid();
+        let grid = model.grid().filter(|_| !self.shows_sheets());
         let points = std::mem::take(&mut model.points);
         let mut corners = grid.as_ref().map_or(Vec::new(), |g| g.corners.to_vec());
         if let Some(Bounds { min, max }) = Bounds::of(points.iter().copied()) {
@@ -194,6 +244,7 @@ impl Viewer {
         self.shown = Some(Shown {
             origin: model.origin,
             points,
+            sheets,
             corners,
             counts,
             spacing: grid.as_ref().map(|grid| grid.spacing),
@@ -207,9 +258,20 @@ impl Viewer {
         if !std::mem::take(&mut self.has_new_marks) {
             return None;
         }
-        let lines = self.selected_object().zip(self.shown.as_ref());
-        let lines = lines.and_then(|(id, shown)| outline(&self.scene, id, shown.origin).ok());
-        Some(lines.unwrap_or_default())
+        let (Some(object), Some(shown)) = (self.selected_object(), &self.shown) else {
+            return Some(Vec::new());
+        };
+        Some(match self.shows_sheets() {
+            true => sheets::marks(self.sheets_of(object)),
+            false => outline(&self.scene, object, shown.origin).unwrap_or_default(),
+        })
+    }
+
+    /// The textures of an object and everything below it.
+    fn sheets_of(&self, object: NodeId) -> impl Iterator<Item = &Sheet> {
+        let below = self.scene.subtree(object).unwrap_or_default();
+        let sheets = self.shown.iter().flat_map(|shown| &shown.sheets);
+        sheets.filter(move |sheet| sheet.objects.iter().any(|id| below.contains(id)))
     }
 
     fn aspect(&self) -> f64 {
@@ -218,11 +280,12 @@ impl Viewer {
 
     /// The camera for the current model, for a window with `size` pixels.
     pub fn eye(&mut self, size: [u32; 2], pixels_per_point: f32) -> Option<Eye> {
-        let aspect = self.aspect();
+        let (aspect, current) = (self.aspect(), self.current());
         let shown = self.shown.as_ref()?;
-        if self.follows && self.framed != Some(aspect) {
-            self.orbit.frame(&shown.points, shown.origin, aspect);
-            self.framed = Some(aspect);
+        let look = &mut self.looks[current];
+        if look.follows && look.framed != Some(aspect) {
+            look.orbit.frame(&shown.points, shown.origin, aspect);
+            look.framed = Some(aspect);
         }
         let pixels = |value: f32, limit| ((value * pixels_per_point).round() as u32).min(limit);
         let [left, right] = [self.area.left(), self.area.right()].map(|x| pixels(x, size[0]));
@@ -234,9 +297,9 @@ impl Viewer {
             bottom.saturating_sub(top),
         ];
         (area[2] > 0 && area[3] > 0).then(|| Eye {
-            camera: self.orbit.camera(shown.origin, &shown.corners, aspect),
+            camera: look.orbit.camera(shown.origin, &shown.corners, aspect),
             area,
-            shows_ground: self.orbit.view.shows_ground(),
+            shows_ground: look.orbit.view.shows_ground(),
             line_scale: pixels_per_point,
         })
     }
@@ -282,15 +345,17 @@ impl Viewer {
                 }
             }
             ui.separator();
-            for (name, view) in NAMED {
-                let title = name[..1].to_uppercase() + &name[1..];
-                if ui
-                    .selectable_label(self.orbit.view == view, title)
-                    .clicked()
-                {
-                    self.look(view);
+            // Textures are flat
+            ui.add_enabled_ui(!self.shows_sheets(), |ui| {
+                for (name, view) in NAMED {
+                    let title = name[..1].to_uppercase() + &name[1..];
+                    let is_current = self.looks[0].orbit.view == view;
+                    if ui.selectable_label(is_current, title).clicked() {
+                        self.looks[0].orbit.view = view;
+                        self.looks[0].framed = None;
+                    }
                 }
-            }
+            });
             ui.separator();
             let button = ui.button("Fit");
             let hint = "Show the selected object or everything (key F)";
@@ -298,11 +363,6 @@ impl Viewer {
                 self.focus(self.selected_object());
             }
         });
-    }
-
-    fn look(&mut self, view: View) {
-        self.orbit.view = view;
-        self.framed = None;
     }
 
     /// The bar at the bottom.
@@ -388,12 +448,13 @@ impl Viewer {
         let drag = response.drag_delta();
         let [right, down] = [f64::from(drag.x), f64::from(drag.y)];
         if right != 0.0 || down != 0.0 {
-            let shift = ui.input(|input| input.modifiers.shift);
-            if response.dragged_by(PointerButton::Primary) && !shift {
-                self.orbit.turn(-right * TURN, down * TURN);
+            let pans = self.shows_sheets() || ui.input(|input| input.modifiers.shift);
+            let look = self.look();
+            if response.dragged_by(PointerButton::Primary) && !pans {
+                look.orbit.turn(-right * TURN, down * TURN);
             } else {
-                self.orbit.pan(DVec2::new(-right, down) / height);
-                self.follows = false;
+                look.orbit.pan(DVec2::new(-right, down) / height);
+                look.follows = false;
             }
         }
         if let Some(pointer) = response.hover_pos() {
@@ -402,8 +463,9 @@ impl Viewer {
             if factor != 1.0 {
                 let from_center = pointer - self.area.center();
                 let at = DVec2::new(from_center.x.into(), (-from_center.y).into()) / height;
-                self.orbit.zoom(factor, at);
-                self.follows = false;
+                let look = self.look();
+                look.orbit.zoom(factor, at);
+                look.follows = false;
             }
         }
         if response.clicked() {
@@ -418,20 +480,27 @@ impl Viewer {
 
     /// Fills the window with an object, or with everything.
     fn focus(&mut self, object: Option<NodeId>) {
-        let target = object.map(|object| Target {
-            object,
-            selection: None,
-        });
-        let aspect = self.aspect();
-        if let Some(target) = target
-            && let Some(shown) = &self.shown
-            && let Ok(points) = points_of(&self.scene, &target, shown.origin)
-        {
-            self.orbit.frame(&points, shown.origin, aspect);
-            self.follows = false;
+        let (aspect, shown) = (self.aspect(), self.shown.as_ref());
+        let origin = shown.map_or(DVec3::ZERO, |shown| shown.origin);
+        let points = match object {
+            Some(object) if self.shows_sheets() => {
+                self.sheets_of(object).flat_map(Sheet::corners).collect()
+            }
+            Some(object) => {
+                let target = Target {
+                    object,
+                    selection: None,
+                };
+                points_of(&self.scene, &target, origin).unwrap_or_default()
+            }
+            None => Vec::new(),
+        };
+        let look = self.look();
+        look.follows = points.is_empty();
+        if look.follows {
+            look.framed = None;
         } else {
-            self.follows = true;
-            self.framed = None;
+            look.orbit.frame(&points, origin, aspect);
         }
     }
 
@@ -440,10 +509,14 @@ impl Viewer {
         let shown = self.shown.as_ref()?;
         let from_center = 2.0 * (at - self.area.center()) / self.area.size();
         let at = DVec2::new(from_center.x.into(), (-from_center.y).into());
-        let camera = self
-            .orbit
-            .camera(shown.origin, &shown.corners, self.aspect());
+        let orbit = &self.looks[self.current()].orbit;
+        let camera = orbit.camera(shown.origin, &shown.corners, self.aspect());
         let (start, direction) = camera.ray(at);
+        if self.shows_sheets() {
+            let mut sheets = shown.sheets.iter();
+            let sheet = sheets.find(|sheet| sheet.contains(start.truncate()))?;
+            return sheet.objects.first().copied();
+        }
         let to_origin = DAffine3::from_translation(-shown.origin);
         let visible = self.rows.iter().filter(|row| row.is_shown);
         let hits = visible.filter_map(|row| {
@@ -456,15 +529,43 @@ impl Viewer {
         nearest.map(|(_, id)| id)
     }
 
+    /// The names of the textures above them, as far as there is space.
+    fn names(&self, painter: &egui::Painter, shown: &Shown, font: &FontId, color: Color32) {
+        let camera = self.looks[1]
+            .orbit
+            .camera(shown.origin, &shown.corners, self.aspect());
+        let to_image = camera.projection_matrix() * camera.view_matrix();
+        let place = |point: DVec3| {
+            let seen = to_image.project_point3(point);
+            let offset = vec2(seen.x as f32, -seen.y as f32) * self.area.size() / 2.0;
+            self.area.center() + offset
+        };
+        for sheet in &shown.sheets {
+            let [from, to] = sheet.corners().map(place);
+            let space = to.x - from.x;
+            let texts = [
+                format!("{}: {}", sheet.name, sheet.numbers),
+                sheet.name.clone(),
+            ];
+            let mut texts = texts
+                .into_iter()
+                .map(|text| painter.layout_no_wrap(text, font.clone(), color));
+            if let Some(text) = texts.find(|text| text.size().x <= space) {
+                painter.galley(pos2(from.x, to.y - text.size().y - 4.0), text, color);
+            }
+        }
+    }
+
     /// Axes, distance of the lines on the ground and colours of the tags.
     fn labels(&self, ui: &Ui) {
         let painter = ui.painter_at(self.area);
         let color = ui.visuals().text_color();
         let font = FontId::proportional(13.0);
         let Some(shown) = &self.shown else {
-            let text = match self.scene.is_empty() {
-                true => "The scene is empty",
-                false => "Nothing is visible",
+            let text = match (self.scene.is_empty(), self.shows_sheets()) {
+                (true, _) => "The scene is empty",
+                (false, true) => "No visible object has a texture layout",
+                (false, false) => "Nothing is visible",
             };
             let color = ui.visuals().weak_text_color();
             let font = FontId::proportional(18.0);
@@ -472,9 +573,15 @@ impl Viewer {
             return;
         };
 
+        if self.shows_sheets() {
+            self.names(&painter, shown, &font, color);
+            return;
+        }
+
         const LENGTH: f32 = 28.0;
         let center = self.area.left_bottom() + vec2(LENGTH + 16.0, -LENGTH - 16.0);
-        let turn = self.orbit.view.axes().transpose();
+        let view = self.looks[0].orbit.view;
+        let turn = view.axes().transpose();
         let mut axes: Vec<_> = [DVec3::X, DVec3::Y, DVec3::Z]
             .into_iter()
             .map(|axis| turn * axis)
@@ -495,7 +602,7 @@ impl Viewer {
         }
 
         if let Some(spacing) = shown.spacing
-            && self.orbit.view.shows_ground()
+            && view.shows_ground()
         {
             let corner = self.area.right_bottom() - vec2(10.0, 8.0);
             let text = format!("grid {}", meters(spacing));

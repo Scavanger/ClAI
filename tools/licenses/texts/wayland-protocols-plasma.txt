@@ -1,0 +1,6 @@
+The window on Linux uses the blur protocol of KDE
+(plasma-wayland-protocols/src/protocols/blur.xml):
+
+Copyright 2015 Martin Gräßlin
+Copyright 2015 Marco Martin
+Licensed under the GNU Lesser General Public License, version 2.1 or later

@@ -28,6 +28,7 @@ struct Surface {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) uv: vec2<f32>,
 }
 
 @vertex
@@ -35,12 +36,22 @@ fn surface_vertex(
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) uv: vec2<f32>,
 ) -> Surface {
     var out: Surface;
     out.position = view.projection * view.view * vec4(position, 1.0);
     out.normal = normal;
     out.color = color;
+    out.uv = uv;
     return out;
+}
+
+// 0 and 1 in turns, with the mean of all squares that a pixel covers
+fn checker(place: vec2<f32>, width: vec2<f32>) -> f32 {
+    let low = abs(fract((place - 0.5 * width) * 0.5) - 0.5);
+    let high = abs(fract((place + 0.5 * width) * 0.5) - 0.5);
+    let mean = 2.0 * (low - high) / width;
+    return 0.5 - 0.5 * mean.x * mean.y;
 }
 
 const TAGS = 1u;
@@ -50,6 +61,10 @@ const NORMALS = 2u;
 fn surface_fragment(in: Surface, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
     let normal = normalize(in.normal) * select(-1.0, 1.0, is_front);
     var color = in.color.rgb;
+    let squares = checker(in.uv, max(fwidth(in.uv), vec2(1e-5)));
+    if in.color.a < 0.5 {
+        color = mix(color * 0.8, vec3(0.96), squares);
+    }
     if !is_front {
         // Stripes, because in some modes a plain colour could have another meaning
         let stripe = fract((in.position.x + in.position.y) / (8.0 * view.scale)) < 0.5;

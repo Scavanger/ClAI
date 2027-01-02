@@ -122,13 +122,22 @@ impl Mesh {
         }
     }
 
-    /// Smallest cosine between the faces of an edge at which it looks smooth.
-    fn look_limit(&self, e: EdgeId) -> f64 {
+    /// Whether an edge was made hard or smooth, whatever its angle is.
+    pub fn look(&self, e: EdgeId) -> Look {
         let look = self.edge_attrs.get::<i32>(LOOK);
         match look.map_or(0, |look| look[e.index()]) {
-            1.. => return f64::INFINITY,
-            0 => {}
-            _ => return f64::NEG_INFINITY,
+            1 => Look::Hard,
+            -1 => Look::Smooth,
+            _ => Look::Auto,
+        }
+    }
+
+    /// Smallest cosine between the faces of an edge at which it looks smooth.
+    fn look_limit(&self, e: EdgeId) -> f64 {
+        match self.look(e) {
+            Look::Hard => return f64::INFINITY,
+            Look::Smooth => return f64::NEG_INFINITY,
+            Look::Auto => {}
         }
         let Some(angles) = self.face_attrs.get::<f64>(SMOOTH) else {
             return smooth_limit(SMOOTH_ANGLE);

@@ -18,6 +18,7 @@ pub mod scene;
 pub mod selection;
 pub mod shapes;
 pub mod smooth;
+pub mod uv;
 
 use crate::call::Ret;
 use clai_mesh::Bounds;

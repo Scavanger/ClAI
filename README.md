@@ -6,7 +6,7 @@ ClAI lets an agent model, UV-unwrap and texture 3D assets for games, renders and
 
 ![A sci-fi supply box with rounded corners, latches, vents and a display, rendered by ClAI](Doc/images/scifi-box.png)
 
-> **Status:** early development. Agents can build models from basic shapes and from outlines (plates with holes, pipes, turned parts and lofts), edit them with tools such as bevel, extrude and loop cut, combine them with booleans, mirror and repeat them, round them by subdivision, add ready-made parts such as bolts, gears and vents, lay details onto round surfaces, look at them and export them. For buildings there are walls with windows and doors, floors, stairs, railings, roofs, columns and mouldings, modular kits on a grid, and terrain with rocks and plants spread over it. ClAI finds and repairs faults of meshes, names floating parts and compares the model with expected values and with reference images. It reads and writes the common file formats in the way that Blender, Maya and game engines expect, and exports levels of detail and collision hulls. A preview window shows the model while the agent works. UVs and textures follow.
+> **Status:** early development. Agents can build models from basic shapes and from outlines (plates with holes, pipes, turned parts and lofts), edit them with tools such as bevel, extrude and loop cut, combine them with booleans, mirror and repeat them, round them by subdivision, add ready-made parts such as bolts, gears and vents, lay details onto round surfaces, look at them and export them. For buildings there are walls with windows and doors, floors, stairs, railings, roofs, columns and mouldings, modular kits on a grid, and terrain with rocks and plants spread over it. ClAI finds and repairs faults of meshes, names floating parts and compares the model with expected values and with reference images. It reads and writes the common file formats in the way that Blender, Maya and game engines expect, and exports levels of detail and collision hulls. It unwraps surfaces with seams where nobody looks, unrolls round bodies exactly, and projects textures that repeat. A preview window shows the model while the agent works. Packing of several objects into one texture and the textures themselves follow.
 
 ## Goals
 
@@ -29,7 +29,7 @@ Then ask for a model, for example: *Build a wooden stool with ClAI, show it to m
 | Tool | Purpose |
 |---|---|
 | `run` | Runs a script that edits the scene, and shows the result on request |
-| `view` | Renders one image with one or more labelled views, as clay, wireframe, tags or normals, also cut open, next to an earlier state or compared with a reference image |
+| `view` | Renders one image with one or more labelled views, as clay, wireframe, tags, normals or with a checker pattern, as UV layout, also cut open, next to an earlier state or compared with a reference image |
 | `inspect` | Lists the objects or measures one of them, and names faults of their meshes |
 | `docs` | Short reference that names all script functions, or details of some |
 | `session` | Undo, redo, checkpoints, `.clai` project files and the preview window |
@@ -56,7 +56,7 @@ clai docs box           # explains one of them, or a topic such as deform
 - Scripts run in a sandbox. They can only use files in the working directory and in directories added with `--allow`, and they are stopped after 30 seconds unless `--time-limit` says otherwise.
 - A script that fails writes no files. The message names the line and what was expected.
 - Files can be imported and exported as glTF (`.glb`, `.gltf`), OBJ, FBX, USD, DAE, STL, PLY and 3MF, with the axes and the unit that Blender, Maya, Unity, Godot or Unreal expect.
-- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a house in a landscape](examples/house.luau) (below), [a modular wall kit](examples/wall_kit.luau), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a kettle](examples/kettle.luau), [a mailbox written for four programs](examples/mailbox.luau), [a hydrant with levels of detail and collision hulls](examples/hydrant.luau) (below), [a motor with gears](examples/gearmotor.luau) (below), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
+- Larger examples: [a sci-fi box](examples/scifi_box.luau) (see the image above), [a house in a landscape](examples/house.luau) (below), [a modular wall kit](examples/wall_kit.luau), [a lighthouse](examples/lighthouse.luau), [a well](examples/well.luau), [a bracket with drilled holes](examples/bracket.luau), [a garden cart](examples/cart.luau), [a kettle](examples/kettle.luau), [a mailbox written for four programs](examples/mailbox.luau), [a hydrant with levels of detail and collision hulls](examples/hydrant.luau) (below), [a motor with gears](examples/gearmotor.luau) (below), [a fireplace with repeating textures](examples/fireplace.luau), [a chair](examples/chair.luau) and [a crate](examples/crate.luau) (below).
 
 ![A small house with a porch, a picket fence and stepping stones on hilly ground between firs, rendered by ClAI](Doc/images/house.png)
 
@@ -65,6 +65,8 @@ clai docs box           # explains one of them, or a topic such as deform
 ![A hydrant with 9,556 triangles, its three levels of detail with 4,776, 1,910 and 476 triangles, and its six collision hulls, rendered by ClAI](Doc/images/hydrant.png)
 
 ![A chair with rounded edges and a crate with iron corners, rendered by ClAI](Doc/images/chair-and-crate.png)
+
+![The crate with a checker pattern whose squares are even everywhere, and the islands of its texture, rendered by ClAI](Doc/images/crate-uv.png)
 
 ## Building
 
@@ -89,6 +91,6 @@ cargo run --release -p clai -- doctor
 
 ## License
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option. The file `THIRD-PARTY-LICENSES.txt` in each release archive lists the libraries in the program with their licenses.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

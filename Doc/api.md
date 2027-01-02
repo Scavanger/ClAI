@@ -2766,6 +2766,122 @@ local inside, rim = cup:solidify(0.004)
 rim:outline():bevel(0.001, {seg = 2})
 ```
 
+## uv
+
+Lay the surface flat for a texture. Unwrap when the shape is done: later edits keep the texture, but new faces only continue the one of their neighbours and may cover other parts of the image. Check the result with the view mode checker, the squares should be even.
+
+```lua
+local crate = box("crate", {1, 0.6, 0.6, at = {0, 0.3, 0}})
+crate:faces("front"):inset(0.08):extrude(-0.03):tag("panel")
+crate:edges({sharp = 30}):bevel(0.01)
+crate:unwrap()
+-- A wall for bricks that repeat every metre
+box("wall", {4, 2.5, 0.2, at = {0, 1.25, -2}}):project("box", {size = 1})
+```
+
+### unwrap
+
+```
+object:unwrap({[size], [angle], seams="auto", straighten=true, margin=0.004}) -> object
+```
+
+Lays the surface flat with little distortion: cut at hard edges and behind round bodies, and everything with the same scale. Cylinders and cones are unrolled exactly. Of a group, each object gets its own image.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `size` | number |  | length of one repetition of the texture in metres, for a texture that repeats. Without it all islands are packed into one image without overlaps |
+| `angle` | number |  | cut at edges that bend more than this in degrees, instead of those that look hard |
+| `seams` | "auto" or "only" | `"auto"` | only cuts nothing but the edges that seam has marked |
+| `straighten` | true or false | `true` | turns strips of quads, as on pipes, into rectangles |
+| `margin` | number | `0.004` | space around each island as a part of the image |
+
+```lua
+cylinder("barrel", {r = 0.3, h = 0.9, seg = 32}):unwrap()
+-- Boards with a wood texture that repeats every 2 metres
+box("board", {2, 0.02, 0.1, at = {0, 1, 0}}):unwrap({size = 2})
+```
+
+### unwrap
+
+```
+selection:unwrap({[size], [angle], seams="auto", straighten=true, margin=0.004}) -> selection
+```
+
+Lays only these faces flat again. Without a size all islands are packed anew, and the others keep their shape.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `size` | number |  | length of one repetition of the texture in metres, for a texture that repeats. Without it all islands are packed into one image without overlaps |
+| `angle` | number |  | cut at edges that bend more than this in degrees, instead of those that look hard |
+| `seams` | "auto" or "only" | `"auto"` | only cuts nothing but the edges that seam has marked |
+| `straighten` | true or false | `true` | turns strips of quads, as on pipes, into rectangles |
+| `margin` | number | `0.004` | space around each island as a part of the image |
+
+```lua
+local box1 = box("box1", 1):unwrap()
+box1:faces("top"):extrude(0.5)
+box1:faces("wall"):unwrap()
+```
+
+### project
+
+```
+object:project(shape, {[size], [axis]}) -> object
+```
+
+Projects a texture onto the surface without cutting it apart, so sides may share parts of the image. Best for textures that repeat: with a size, they continue from one object to the next. Around a cylinder or sphere they fit a whole number of times.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `shape` | "box" or "plane" or "cylinder" or "sphere" | required | where the texture comes from. With box each face gets it from the side it looks to |
+| `size` | number |  | length of one repetition of the texture in metres. Without it the texture fits once |
+| `axis` | {x, y, z} |  | axis of a cylinder or sphere, or the direction that a plane looks to. Upwards or the direction of the faces if missing |
+
+```lua
+box("floor", {6, 0.1, 4}):project("box", {size = 1})
+sphere("globe", {r = 0.2, at = {0, 1, 0}}):project("sphere")
+```
+
+### project
+
+```
+selection:project(shape, {[size], [axis]}) -> selection
+```
+
+Projects a texture onto the faces, for example a label or a screen.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `shape` | "box" or "plane" or "cylinder" or "sphere" | required | where the texture comes from. With box each face gets it from the side it looks to |
+| `size` | number |  | length of one repetition of the texture in metres. Without it the texture fits once |
+| `axis` | {x, y, z} |  | axis of a cylinder or sphere, or the direction that a plane looks to. Upwards or the direction of the faces if missing |
+
+```lua
+local can = cylinder("can", {r = 0.033, h = 0.12, seg = 32})
+can:unwrap():faces("side"):project("cylinder")
+local tv = box("tv", {1.2, 0.7, 0.05, at = {0, 1, 0}}):unwrap()
+tv:faces("front"):inset(0.02):tag("screen"):project("plane")
+```
+
+### seam
+
+```
+selection:seam([kind]) -> selection
+```
+
+Decides for edges, or for the outline of faces, whether unwrap cuts the texture there.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `kind` | "cut" or "join" or "auto" | `"cut"` | join keeps both sides together, and auto lets unwrap decide again |
+
+```lua
+local pole = cylinder("pole", {r = 0.1, h = 2, seg = 16})
+-- Cut on the right side instead of the back
+pole:faces("side"):edges({near = {0.1, 0, 0}}):seam()
+pole:unwrap()
+```
+
 ## cleanup
 
 Merge, split and convert elements, and apply scale.

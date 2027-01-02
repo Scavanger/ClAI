@@ -109,6 +109,13 @@ impl Mesh {
         Some(edge.edge())
     }
 
+    /// Forgets what the corners of a new surface have from its neighbours and what does not fit:
+    /// normals and texture coordinates.
+    pub(crate) fn reset_corners(&mut self, corners: &[HalfId]) {
+        self.reset_normals(corners.iter().copied());
+        self.unset_uvs(corners);
+    }
+
     /// Forgets the stored normals of corners, so that they are calculated again.
     pub(crate) fn reset_normals(&mut self, corners: impl IntoIterator<Item = HalfId>) {
         if let Some(normals) = self.attrs_mut(Domain::Corner).get_mut::<DVec3>(NORMAL) {

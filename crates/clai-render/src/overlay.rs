@@ -119,6 +119,13 @@ pub fn borders(image: &mut Image, areas: impl Iterator<Item = Area>) {
 
 const MAX_ENTRIES: usize = 24;
 
+/// Writes a sentence below the image.
+pub fn note(image: &mut Image, text: &str, background: [u8; 3]) {
+    let top = image.height as i32;
+    image.grow((FONT_SIZE[1] + 2 * SPACE) as u32, background);
+    image.text([SPACE, top + SPACE], text, TEXT);
+}
+
 /// Lists colours and their names below the image.
 pub fn legend(image: &mut Image, entries: &[(String, [u8; 3])], background: [u8; 3]) {
     const ROW: i32 = 22;

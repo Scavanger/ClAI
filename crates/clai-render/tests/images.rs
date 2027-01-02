@@ -245,6 +245,67 @@ fn normals() {
     );
 }
 
+/// The block is unwrapped, the post has a texture that is stretched at its sides, and the ball
+/// has none.
+fn textured() -> Scene {
+    let mut scene = shapes();
+    let block = scene.find("block").unwrap();
+    let mut mesh = scene.mesh_mut(block).unwrap();
+    let faces = mesh.select_all(Element::Face);
+    clai_uv::unwrap(&mut mesh, &faces, &clai_uv::Options::default()).unwrap();
+    drop(mesh);
+    let post = scene.find("post").unwrap();
+    let mut mesh = scene.mesh_mut(post).unwrap();
+    let faces = mesh.select_all(Element::Face);
+    let projection = clai_uv::Projection {
+        shape: clai_uv::Shape::Plane,
+        axis: Some(dvec3(1.0, 2.0, 1.0)),
+        size: Some(0.15),
+    };
+    clai_uv::project(&mut mesh, &faces, &projection).unwrap();
+    drop(mesh);
+    scene
+}
+
+#[test]
+fn textures_on_the_model() {
+    let scene = textured();
+    check(
+        "checker",
+        &scene,
+        &shot(&[View::PERSPECTIVE], Mode::Checker),
+    );
+    let shot = shot(&[View::PERSPECTIVE], Mode::Distortion);
+    check("distortion", &scene, &shot);
+}
+
+#[test]
+fn textures_as_sheets() {
+    let mut scene = textured();
+    let shot = Shot {
+        size: 560,
+        ..shot(&[], Mode::Uv)
+    };
+    // The same texture is only shown once
+    let block = scene.find("block").unwrap();
+    scene.duplicate(block, "copy").unwrap();
+    check("uv", &scene, &shot);
+
+    let only = |name: &str| Shot {
+        focus: vec![Target {
+            object: scene.find(name).unwrap(),
+            selection: None,
+        }],
+        ..shot.clone()
+    };
+    let image = RENDERER.render(&scene, &only("post")).unwrap();
+    assert_eq!(image.width, image.height);
+    let error = RENDERER.render(&scene, &only("ball"));
+    assert!(matches!(error, Err(RenderError::NoUvs)));
+    let error = RENDERER.render_change((&scene, &shot), (&scene, &shot));
+    assert!(matches!(error, Err(RenderError::Layout)));
+}
+
 #[test]
 fn mirrored_and_turned_objects_show_their_outside() {
     let mut scene = Scene::new();

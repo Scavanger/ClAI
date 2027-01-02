@@ -34,6 +34,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Only the parts of the agent benchmark that need no agent
       - run: python3 -m unittest discover tools/benchmark
+      # Fails when a library has no license text for the release archives
+      - run: python3 -m unittest discover tools/licenses
+      - run: python3 tools/licenses/collect.py --check
       # Licenses, security advisories and sources of all dependencies, see deny.toml
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 

@@ -17,6 +17,8 @@ pub struct AtlasVertex {
     pub uv: [f32; 2],
     /// Index of the input vertex this one was made from.
     pub source: u32,
+    /// The chart it belongs to. `None` for triangles without an area.
+    pub chart: Option<u32>,
 }
 
 /// Result of [`unwrap_triangles`].
@@ -107,6 +109,7 @@ pub fn unwrap_triangles(positions: &[[f32; 3]], indices: &[u32]) -> Result<Unwra
                 .map(|v| AtlasVertex {
                     uv: [v.uv[0] * scale[0], v.uv[1] * scale[1]],
                     source: v.xref,
+                    chart: u32::try_from(v.chart_index).ok(),
                 })
                 .collect(),
             indices: slice::from_raw_parts(mesh.index_array, mesh.index_count as usize).to_vec(),

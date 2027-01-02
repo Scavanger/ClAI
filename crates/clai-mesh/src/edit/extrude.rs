@@ -176,8 +176,13 @@ impl Mesh {
                     short(limit)
                 ));
             }
-            for (v, offset) in mesh.normal_offsets(&labels) {
-                mesh.points[v.index()] += offset * depth + offsets[v.index()] * width;
+            let lifts = mesh.normal_offsets(&labels);
+            for (offset, point) in offsets.iter().zip(&mut mesh.points) {
+                *point += *offset * width;
+            }
+            mesh.place_inset(before, &labels, &seam.walls);
+            for (v, lift) in lifts {
+                mesh.points[v.index()] += lift * depth;
             }
             for &rim in &seam.walls {
                 let mut sides = mesh.face_halves(rim).map(|h| mesh.face(h.twin()));
@@ -189,6 +194,36 @@ impl Mesh {
             }
             Ok(mesh.raised(faces, seam.walls))
         })
+    }
+
+    /// Gives the corners of shrunk faces and of the rim around them the texture coordinates of
+    /// their places in the old faces.
+    fn place_inset(&mut self, before: &Mesh, labels: &Labels, walls: &[FaceId]) {
+        if before.uvs_are_missing() {
+            return;
+        }
+        let raised = before.faces().filter(|&f| is_raised(labels, Some(f)));
+        for f in raised {
+            let triangles = before.triangulate(f);
+            let corners: Vec<HalfId> = self.face_halves(f).collect();
+            for h in corners {
+                let place = before.place(&triangles, self.point(self.start(h)));
+                self.place_uvs(h, before, &place);
+            }
+        }
+        for &wall in walls {
+            let corners: Vec<HalfId> = self.face_halves(wall).collect();
+            let inner = corners.iter().map(|h| h.twin());
+            let mut inner = inner.filter_map(|h| self.face(h));
+            let Some(f) = inner.find(|&f| is_raised(labels, Some(f))) else {
+                continue;
+            };
+            let triangles = before.triangulate(f);
+            for h in corners {
+                let place = before.place(&triangles, self.point(self.start(h)));
+                self.place_uvs(h, before, &place);
+            }
+        }
     }
 
     fn labels(&self, faces: &Selection, each: bool) -> Result<Labels, EditError> {
@@ -267,7 +302,7 @@ impl Mesh {
             };
             let tags = self.tag_sets.with(kept, tag);
             walls.push(self.add_face_on(&wall, face, tags));
-            self.reset_normals(wall);
+            self.reset_corners(&wall);
         }
         let corners = outline.iter().zip(&ends).map(|(into, out)| {
             let [into, out_top] = [into, out].map(|h| HalfId(top[h.index()]));

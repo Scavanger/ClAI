@@ -10,7 +10,7 @@ mod bevel;
 mod boolean;
 mod cut;
 mod deform;
-mod draft;
+pub(crate) mod draft;
 mod extrude;
 mod join;
 mod patch;
@@ -84,7 +84,10 @@ impl Mesh {
         let before = self.clone();
         let result = operation(self, &before);
         match result.is_ok() {
-            true => self.check_surfaces(&before),
+            true => {
+                self.continue_uvs();
+                self.check_surfaces(&before);
+            }
             false => *self = before,
         }
         debug_assert_eq!(self.validate(), Ok(()));

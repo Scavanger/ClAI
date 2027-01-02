@@ -3,14 +3,14 @@
 use crate::section::{Plane, Remains};
 use crate::theme::Theme;
 use crate::{Mode, RenderError, Shot, Target};
-use clai_mesh::glam::{DAffine3, DVec3};
+use clai_mesh::glam::{DAffine3, DVec2, DVec3};
 use clai_mesh::{Bounds, EdgeId, Element, FaceId, HalfId, Mesh};
 use clai_scene::{NodeId, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Position, normal and colour.
-pub const VERTEX_SIZE: usize = 4 * (3 + 3 + 1);
+/// Position, normal, colour and place in the texture.
+pub const VERTEX_SIZE: usize = 4 * (3 + 3 + 1 + 2);
 /// Both ends, colour, width and distance from the surface.
 pub const LINE_SIZE: usize = 4 * (3 + 3 + 1 + 2);
 
@@ -32,7 +32,7 @@ pub struct Model {
 }
 
 /// Look of a line: colour with opacity, width in pixels.
-type LineStyle = ([u8; 4], f32);
+pub type LineStyle = ([u8; 4], f32);
 
 const CLAY: [u8; 3] = [214, 178, 146];
 /// Faces that close a section.
@@ -45,20 +45,24 @@ impl Mode {
         match self {
             Mode::Clay => ([58, 38, 28, 170], 1.2),
             Mode::Wire => (theme.sharp_wire, 1.8),
-            Mode::Tags | Mode::Normals => ([24, 26, 30, 190], 1.2),
+            _ => ([24, 26, 30, 190], 1.2),
         }
     }
 
     fn other_edges(self, theme: &Theme) -> Option<LineStyle> {
         match self {
             Mode::Wire => Some((theme.wire, 1.0)),
-            Mode::Clay | Mode::Tags | Mode::Normals => None,
+            _ => None,
         }
+    }
+
+    fn shows_uvs(self) -> bool {
+        matches!(self, Mode::Checker | Mode::Distortion | Mode::Uv)
     }
 }
 
 /// Gives each tag name a colour, in the order in which the names appear.
-struct Palette {
+pub struct Palette {
     entries: Vec<(String, [u8; 3])>,
 }
 
@@ -79,12 +83,26 @@ impl Palette {
         [0, 121, 107],
     ];
 
+    /// A colour with a fixed meaning.
+    fn named(&mut self, (name, color): (&str, [u8; 3])) -> [u8; 3] {
+        if self.entries.iter().all(|(known, _)| known != name) {
+            self.entries.push((name.to_owned(), color));
+        }
+        color
+    }
+
     fn color(&mut self, name: &str) -> [u8; 3] {
         if let Some((_, color)) = self.entries.iter().find(|(n, _)| n == name) {
             return *color;
         }
-        let i = self.entries.len();
-        let color = Self::COLORS.get(i).copied().unwrap_or_else(|| {
+        let color = Self::nth(self.entries.len());
+        self.entries.push((name.to_owned(), color));
+        color
+    }
+
+    /// One of any number of different colours.
+    pub fn nth(i: usize) -> [u8; 3] {
+        Self::COLORS.get(i).copied().unwrap_or_else(|| {
             // Steps of the golden ratio keep neighbours in the list different
             let hue = (i as f64 * 0.618_034).fract();
             let channel = |offset: f64| {
@@ -92,9 +110,7 @@ impl Palette {
                 (90.0 + 150.0 * wave) as u8
             };
             [channel(0.0), channel(2.0 / 3.0), channel(1.0 / 3.0)]
-        });
-        self.entries.push((name.to_owned(), color));
-        color
+        })
     }
 }
 
@@ -106,47 +122,95 @@ fn main_tag<'a>(tags: impl Iterator<Item = &'a str>, counts: &[(&str, usize)]) -
     tags.max_by_key(|tag| std::cmp::Reverse(count(tag)))
 }
 
+/// What the corner of a triangle looks like.
+#[derive(Clone, Copy)]
+pub struct Corner {
+    /// Without opacity it is the second colour of a checker pattern.
+    color: [u8; 4],
+    /// Place in the checker pattern, in squares.
+    uv: DVec2,
+}
+
+impl Corner {
+    pub fn plain([r, g, b]: [u8; 3]) -> Self {
+        Self {
+            color: [r, g, b, 255],
+            uv: DVec2::ZERO,
+        }
+    }
+}
+
+/// How everything is drawn.
+struct Style<'a> {
+    mode: Mode,
+    theme: &'static Theme,
+    palette: &'a mut Palette,
+    /// About the size that squares of a checker pattern have in the scene.
+    square: f64,
+}
+
 /// What is the same for all objects that share a mesh.
 struct Shape {
     normals: Vec<DVec3>,
-    triangles: Vec<([HalfId; 3], [u8; 3])>,
+    triangles: Vec<[(HalfId, Corner); 3]>,
     edges: Vec<(EdgeId, LineStyle)>,
 }
 
 impl Shape {
     /// The caps are faces that do not belong to the model but close a section.
-    fn new(mesh: &Mesh, caps: &[FaceId], mode: Mode, theme: &Theme, palette: &mut Palette) -> Self {
+    fn new(mesh: &Mesh, caps: &[FaceId], world: &DAffine3, style: &mut Style) -> Self {
         let mut is_cap = vec![false; mesh.faces().map(|f| f.index() + 1).max().unwrap_or(0)];
         for f in caps {
             is_cap[f.index()] = true;
         }
+        let mode = style.mode;
+        let coat = mode.shows_uvs().then(|| Coat::new(mesh, world));
+        let squares = coat.as_ref().map_or(0.0, |coat| coat.squares(style.square));
         let face_counts = mesh.tag_counts(Element::Face);
-        let mut color = |f: FaceId| match mode {
-            Mode::Tags if is_cap[f.index()] => palette.color("(cut)"),
+        let palette = &mut *style.palette;
+        let mut color = |f: FaceId| match (mode, &coat) {
+            (Mode::Tags, _) if is_cap[f.index()] => palette.color("(cut)"),
             _ if is_cap[f.index()] => CUT,
-            Mode::Clay | Mode::Normals => CLAY,
-            Mode::Wire => theme.paper,
-            Mode::Tags => {
+            (Mode::Wire, _) => style.theme.paper,
+            (Mode::Tags, _) => {
                 main_tag(mesh.face_tags(f), &face_counts).map_or(UNTAGGED, |tag| palette.color(tag))
             }
+            (_, Some(coat)) => match coat.fits.get(&f) {
+                None => palette.named(NO_UV),
+                Some([most, least]) if mode == Mode::Distortion => {
+                    distortion(palette, most / coat.density, least / coat.density)
+                }
+                Some(_) => Palette::nth(coat.island_of[&f]),
+            },
+            _ => CLAY,
         };
         let mut triangles = Vec::new();
         for f in mesh.faces() {
-            let color = color(f);
-            triangles.extend(mesh.triangulate(f).into_iter().map(|t| (t, color)));
+            let [r, g, b] = color(f);
+            let is_mapped = coat.as_ref().is_some_and(|coat| coat.fits.contains_key(&f));
+            let has_squares = mode == Mode::Checker && is_mapped && !is_cap[f.index()];
+            let color = [r, g, b, if has_squares { 0 } else { 255 }];
+            let uvs = mesh.uvs().filter(|_| has_squares);
+            let corner = |h: HalfId| {
+                let uv = uvs.map_or(DVec2::ZERO, |uvs| uvs[h.index()] * squares);
+                (h, Corner { color, uv })
+            };
+            triangles.extend(mesh.triangulate(f).into_iter().map(|t| t.map(corner)));
         }
 
         let edge_counts = mesh.tag_counts(Element::Edge);
-        let mut style = |e: EdgeId| {
+        let mut line = |e: EdgeId| {
             if mode == Mode::Tags
                 && let Some(tag) = main_tag(mesh.edge_tags(e), &edge_counts)
             {
                 let [r, g, b] = palette.color(tag);
                 Some(([r, g, b, 255], 3.5))
+            } else if coat.is_some() && mesh.uvs().is_some() && mesh.is_uv_seam(e) {
+                Some(SEAM)
             } else if mesh.looks_hard(e) {
-                Some(mode.sharp_edges(theme))
+                Some(mode.sharp_edges(style.theme))
             } else {
-                mode.other_edges(theme)
+                mode.other_edges(style.theme)
             }
         };
         let is_inside_cap = |e: &EdgeId| {
@@ -154,13 +218,74 @@ impl Shape {
             faces.iter().all(|f| f.is_some_and(|f| is_cap[f.index()]))
         };
         let edges = mesh.edges().filter(|e| !is_inside_cap(e));
-        let edges = edges.filter_map(|e| Some((e, style(e)?)));
+        let edges = edges.filter_map(|e| Some((e, line(e)?)));
         Self {
             normals: mesh.corner_normals(),
             edges: edges.collect(),
             triangles,
         }
     }
+}
+
+/// How a texture lies on a mesh.
+struct Coat {
+    /// Largest and smallest length in the texture for each metre, of all faces that have one.
+    fits: HashMap<FaceId, [f64; 2]>,
+    /// The average of these lengths.
+    density: f64,
+    island_of: HashMap<FaceId, usize>,
+}
+
+impl Coat {
+    /// Measures in the scene, because an object can be stretched there.
+    fn new(mesh: &Mesh, world: &DAffine3) -> Self {
+        let mut placed = mesh.clone();
+        placed.transform(world);
+        let fits = clai_uv::fits(&placed);
+        let islands = mesh.uv_islands();
+        let islands = islands.iter().enumerate();
+        Self {
+            density: clai_uv::density(&fits),
+            fits: fits
+                .iter()
+                .filter_map(|fit| Some((fit.face, fit.scales?)))
+                .collect(),
+            island_of: islands
+                .flat_map(|(i, faces)| faces.iter().map(move |&f| (f, i)))
+                .collect(),
+        }
+    }
+
+    /// Squares of a checker pattern along the whole texture. Halving them is the only change
+    /// between two objects, so that their patterns can be compared.
+    fn squares(&self, size: f64) -> f64 {
+        match self.density > 0.0 {
+            true => (1.0 / (self.density * size)).log2().round().exp2(),
+            false => 0.0,
+        }
+    }
+}
+
+/// Edges where a texture is cut.
+pub const SEAM: LineStyle = ([190, 16, 66, 255], 2.6);
+/// Around what is selected in the window.
+pub const MARK: LineStyle = ([240, 112, 16, 255], 2.0);
+
+const NO_UV: (&str, [u8; 3]) = ("no uv", [255, 64, 220]);
+const EVEN: (&str, [u8; 3]) = ("even", [222, 226, 230]);
+const STRETCHED: (&str, [u8; 3]) = ("stretched x2", [235, 96, 16]);
+const SQUEEZED: (&str, [u8; 3]) = ("squeezed x2", [28, 96, 224]);
+
+/// The colour for a texture that is changed by these factors in the worst directions.
+fn distortion(palette: &mut Palette, most: f64, least: f64) -> [u8; 3] {
+    let even = palette.named(EVEN);
+    let (squeezed, stretched) = (palette.named(SQUEEZED), palette.named(STRETCHED));
+    let (color, factor) = match most * least > 1.0 {
+        true => (squeezed, most),
+        false => (stretched, 1.0 / least),
+    };
+    let part = factor.log2().clamp(0.0, 1.0);
+    [0, 1, 2].map(|i| (f64::from(even[i]) * (1.0 - part) + f64::from(color[i]) * part) as u8)
 }
 
 impl Model {
@@ -216,6 +341,16 @@ impl Model {
             theme,
         };
         let mut palette = Palette { entries: colors };
+        let shown = match model.focus.is_empty() {
+            true => bounds.size(),
+            false => Bounds::of(model.focus.iter().copied()).map_or(DVec3::ONE, Bounds::size),
+        };
+        let mut style = Style {
+            mode: shot.mode,
+            theme,
+            palette: &mut palette,
+            square: shown.length() / 48.0,
+        };
         let mut shapes: HashMap<*const Mesh, Shape> = HashMap::new();
         for (_, mesh, world) in meshes {
             let remains = match &model.section {
@@ -227,11 +362,11 @@ impl Model {
                 Remains::Everything => {
                     let shape = shapes
                         .entry(Arc::as_ptr(mesh))
-                        .or_insert_with(|| Shape::new(mesh, &[], shot.mode, theme, &mut palette));
+                        .or_insert_with(|| Shape::new(mesh, &[], &world, &mut style));
                     model.add(mesh, shape, &world);
                 }
                 Remains::Part(mesh, caps) => {
-                    let shape = Shape::new(&mesh, &caps, shot.mode, theme, &mut palette);
+                    let shape = Shape::new(&mesh, &caps, &world, &mut style);
                     model.add(&mesh, &shape, &world);
                 }
             }
@@ -248,16 +383,15 @@ impl Model {
         let normal_matrix = world.matrix3.inverse().transpose();
         // Mirroring turns the corner order around
         let is_mirrored = world.matrix3.determinant() < 0.0;
-        for (corners, [r, g, b]) in &shape.triangles {
+        for corners in &shape.triangles {
             let mut corners = *corners;
             if is_mirrored {
                 corners.swap(1, 2);
             }
-            for corner in corners {
-                put(&mut self.triangles, point(corner));
-                let normal = normal_matrix * shape.normals[corner.index()];
-                put(&mut self.triangles, normal.normalize_or_zero());
-                self.triangles.extend([*r, *g, *b, 255]);
+            for (h, corner) in corners {
+                let normal = normal_matrix * shape.normals[h.index()];
+                let normal = normal.normalize_or_zero();
+                put_vertex(&mut self.triangles, point(h), normal, &corner);
             }
         }
         for (e, style) in &shape.edges {
@@ -266,6 +400,20 @@ impl Model {
         }
         let points = mesh.verts().map(|v| world.transform_point3(mesh.point(v)));
         self.points.extend(points.map(|p| p - self.origin));
+    }
+
+    /// Nothing but the theme, for a model that is put together elsewhere.
+    pub fn empty(theme: &'static Theme) -> Self {
+        Self {
+            origin: DVec3::ZERO,
+            triangles: Vec::new(),
+            lines: Vec::new(),
+            points: Vec::new(),
+            focus: Vec::new(),
+            legend: Vec::new(),
+            section: None,
+            theme,
+        }
     }
 
     /// Lines on the ground and the distance between them.
@@ -360,7 +508,6 @@ pub fn triangles_of(
 /// The edges of a box around an object and everything below it. The box is turned like the
 /// object.
 pub fn outline(scene: &Scene, object: NodeId, origin: DVec3) -> Result<Vec<u8>, RenderError> {
-    const STYLE: LineStyle = ([240, 112, 16, 255], 2.0);
     let target = Target {
         object,
         selection: None,
@@ -381,7 +528,7 @@ pub fn outline(scene: &Scene, object: NodeId, origin: DVec3) -> Result<Vec<u8>, 
                     corner[last] = ends[j][last];
                     world.transform_point3(corner)
                 });
-                put_line(&mut lines, line[0], line[1], STYLE, 2.0 * SURFACE_LIFT);
+                put_line(&mut lines, line[0], line[1], MARK, 2.0 * SURFACE_LIFT);
             }
         }
     }
@@ -395,7 +542,7 @@ pub struct Grid {
 }
 
 /// Pixels between an edge and its line, enough for the width of the line.
-const SURFACE_LIFT: f32 = 1.5;
+pub const SURFACE_LIFT: f32 = 1.5;
 
 /// The largest of 1, 2, 5, 10, 20 and so on that is not above the value.
 pub fn round_number(value: f64) -> f64 {
@@ -412,7 +559,16 @@ fn put(buffer: &mut Vec<u8>, v: DVec3) {
     }
 }
 
-fn put_line(buffer: &mut Vec<u8>, a: DVec3, b: DVec3, (color, width): LineStyle, lift: f32) {
+pub fn put_vertex(buffer: &mut Vec<u8>, point: DVec3, normal: DVec3, corner: &Corner) {
+    put(buffer, point);
+    put(buffer, normal);
+    buffer.extend(corner.color);
+    for value in corner.uv.to_array() {
+        buffer.extend((value as f32).to_le_bytes());
+    }
+}
+
+pub fn put_line(buffer: &mut Vec<u8>, a: DVec3, b: DVec3, (color, width): LineStyle, lift: f32) {
     put(buffer, a);
     put(buffer, b);
     buffer.extend(color);

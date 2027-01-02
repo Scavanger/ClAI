@@ -271,6 +271,9 @@ fn mesh_lines(mesh: &Mesh, world: &DAffine3) -> Vec<String> {
             lines.push(format!("{element} tags: {}", tags.join(", ")));
         }
     }
+    if let Some(stats) = clai_uv::Stats::of(&moved) {
+        lines.push(texture(&stats));
+    }
     let layers: Vec<&str> = [Domain::Vert, Domain::Corner, Domain::Edge, Domain::Face]
         .into_iter()
         .flat_map(|domain| mesh.attrs(domain).iter().map(|(name, _)| name))
@@ -279,4 +282,22 @@ fn mesh_lines(mesh: &Mesh, world: &DAffine3) -> Vec<String> {
         lines.push(format!("layers: {}", layers.join(", ")));
     }
     lines
+}
+
+/// How the texture coordinates fit.
+fn texture(stats: &clai_uv::Stats) -> String {
+    let mut text = format!("uv: {} islands", stats.islands);
+    if stats.repeats && stats.density > 0.0 {
+        text.push_str(&format!(
+            ", repeats every {} m",
+            number(1.0 / stats.density)
+        ));
+    } else {
+        text.push_str(&format!(", {:.0} % of the image", 100.0 * stats.coverage));
+    }
+    text.push_str(&format!(", stretch {:.2}", stats.stretch));
+    if stats.unmapped > 0 {
+        text.push_str(&format!(", {} faces without uv", stats.unmapped));
+    }
+    text
 }
