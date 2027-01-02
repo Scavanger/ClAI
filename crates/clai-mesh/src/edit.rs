@@ -14,6 +14,7 @@ mod draft;
 mod extrude;
 mod join;
 mod patch;
+mod repair;
 mod repeat;
 mod solidify;
 mod subdivide;
@@ -30,7 +31,8 @@ pub use boolean::Boolean;
 pub use cut::{Keep, PlaneCut};
 pub use deform::{Deform, Motion};
 pub use extrude::{Direction, Path, Raised};
-pub(crate) use join::root;
+pub(crate) use join::{Cells, root};
+pub use repair::Repaired;
 pub use solidify::Shell;
 pub use subdivide::MAX_SUBDIVISIONS;
 

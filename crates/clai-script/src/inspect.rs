@@ -3,6 +3,7 @@
 use crate::api::shapes::degrees;
 use crate::args;
 use crate::call::Fail;
+use crate::faults;
 use crate::format::{Entry, list, more, names, number, share, summary, vector, without_numbers};
 use clai_mesh::glam::{DAffine3, DVec3};
 use clai_mesh::{Bounds, Domain, Element, Mesh, Selection, TagQuery};
@@ -12,6 +13,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 const MAX_LINES: usize = 50;
 const MAX_TAGS: usize = 40;
+const MAX_FAULTS: usize = 10;
 const ELEMENTS: [Element; 3] = [Element::Face, Element::Edge, Element::Vert];
 
 /// The object with this name. The error suggests a similar one.
@@ -57,7 +59,7 @@ fn extent(bounds: Bounds) -> String {
     format!("size {size}, from {min} to {max}")
 }
 
-/// All objects of a scene. Children are indented.
+/// All objects of a scene, children indented, and their faults.
 pub fn scene(scene: &Scene) -> String {
     if scene.is_empty() {
         return "the scene is empty".to_owned();
@@ -72,6 +74,7 @@ pub fn scene(scene: &Scene) -> String {
 
     let mut lines = vec![header];
     lines.extend(tree(scene));
+    lines.extend(faults::lines(scene, &scene.children(None), MAX_FAULTS));
     lines.join("\n")
 }
 
@@ -162,7 +165,8 @@ fn size_of(scene: &Scene, id: NodeId) -> Option<DVec3> {
     Some(result?.size() * scale.abs())
 }
 
-/// Everything worth knowing about one object. Measures are in scene coordinates.
+/// Everything worth knowing about one object, with the faults of everything below it. Measures
+/// are in scene coordinates.
 pub fn object(scene: &Scene, id: NodeId) -> Result<String, String> {
     let node = scene.node(id).map_err(|error| error.to_string())?;
     let mut lines = vec![format!("{} {}", node.name(), summary(node))];
@@ -207,6 +211,7 @@ pub fn object(scene: &Scene, id: NodeId) -> Result<String, String> {
         lines.push("children:".to_owned());
         lines.extend(list(&children, MAX_LINES));
     }
+    lines.extend(faults::lines(scene, &[id], MAX_FAULTS));
     Ok(lines.join("\n"))
 }
 

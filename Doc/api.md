@@ -18,7 +18,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Shapes name their faces, so elements are selected by tag and never by number.
 - Tag queries: "top | front" either, "side & !panel" both conditions, "side*" any ending,
   "!*" without tags.
-- Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
+- Selections of the same object can be combined: a + b either, a - b without, a * b both.
 - Edges between two sides: crate:faces("top"):edges() * crate:faces("front"):edges()
 - Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
@@ -27,13 +27,12 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
-- print shows tables and objects in a readable form.
 - Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
   with a bracket.
 
 ## shapes
 
-Create objects. The first value is a name that no other object has.
+Create objects.
 
 ### box
 
@@ -943,7 +942,7 @@ print(box("crate", 1):faces("top"):bounds().min.y)
 
 ## edit
 
-Change the shape of selected parts. Lengths and directions are in scene coordinates. Selections stay valid after an edit, and parts of a face keep its tags.
+Change the shape of selected parts. Lengths and directions are in scene coordinates.
 
 ### extrude
 
@@ -2770,4 +2769,49 @@ Moves rotation and scale into the mesh, so that the object has none. Nothing cha
 
 ```lua
 box("crate", 1):scale({2, 1, 1}):apply()
+```
+
+## check
+
+Find and repair faults. Inspecting a scene and exporting it report faults on their own.
+
+### lint
+
+```
+lint([objects], {strict=false}) -> list of {fault, text, part}
+```
+
+Searches for faults of meshes. The list is empty if there are none. The fault is loose, seam, hole, inverted, degenerate, double, crossing, bent, faceted, shading, sliver, pole or ngon, and the part is a selection.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `strict` | true or false | `false` | also what is only a problem sometimes: faceted, sliver, pole and ngon |
+
+```lua
+local tray = box("tray", {0.4, 0.05, 0.3})
+tray:faces("top"):delete()
+for _, found in lint(tray) do
+  print(found.text)
+  if found.fault == "hole" then found.part:fill() end
+end
+```
+
+### repair
+
+```
+object:repair({[distance]}) -> {seams, turned, copies, ...}
+```
+
+Connects borders that lie on each other, turns faces outwards, divides bent faces, calculates wrong normals again, and removes loose vertices, faces without area and copies in the same place. Also works for everything below the object. Returns how many seams, turned, copies, degenerate, bent, shaded and loose elements there were.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `distance` | number |  | also closes gaps between borders up to this width |
+
+```lua
+local crate = box("crate", 1)
+crate:faces("top"):split()
+crate:flip()
+print(crate:repair())
 ```

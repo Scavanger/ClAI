@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 pub const TOPIC: Topic = Topic {
     name: "shapes",
-    doc: "Create objects. The first value is a name that no other object has.",
+    doc: "Create objects.",
     is_special: false,
     funcs: FUNCS,
 };

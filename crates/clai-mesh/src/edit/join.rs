@@ -521,7 +521,7 @@ pub(crate) fn root(roots: &mut [u32], mut f: u32) -> u32 {
 }
 
 /// Points in a grid of cubes, so that close ones are found quickly.
-pub(super) struct Cells {
+pub(crate) struct Cells {
     distance: f64,
     cells: HashMap<[i64; 3], Vec<(u32, DVec3)>>,
 }

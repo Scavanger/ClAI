@@ -10,6 +10,7 @@ mod geometry;
 mod ground;
 mod id;
 mod level;
+mod lint;
 mod mesh;
 mod normals;
 pub mod outline;
@@ -17,9 +18,11 @@ mod parts;
 mod placed;
 pub mod primitives;
 mod select;
+mod shells;
 mod surface;
 pub mod sweep;
 mod tags;
+mod tree;
 mod triangulate;
 mod validate;
 mod walk;
@@ -29,13 +32,14 @@ pub use build::{BuildError, Built, Polygons, Repairs};
 pub use curve::{Curve, Follow};
 pub use edit::{
     Bevel, Bevelled, Boolean, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS,
-    MAX_SUBDIVISIONS, Motion, Path, PlaneCut, Raised, Shell,
+    MAX_SUBDIVISIONS, Motion, Path, PlaneCut, Raised, Repaired, Shell,
 };
 pub use filter::{Filter, Hit};
 pub use geometry::Bounds;
 pub use ground::Ground;
 pub use id::{EdgeId, FaceId, HalfId, VertId};
 pub use level::Site;
+pub use lint::{Fault, Finding};
 pub use mesh::{AddFaceError, Mesh};
 pub use normals::{Look, SMOOTH_ANGLE};
 pub use parts::{Parts, PartsError};

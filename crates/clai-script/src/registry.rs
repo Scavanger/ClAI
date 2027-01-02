@@ -235,6 +235,7 @@ pub static TOPICS: &[Topic] = &[
     crate::api::deform::TOPIC,
     crate::api::modify::TOPIC,
     crate::api::cleanup::TOPIC,
+    crate::api::check::TOPIC,
 ];
 
 pub fn funcs() -> impl Iterator<Item = &'static Func> {
@@ -256,6 +257,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("balustrade", "railing"),
     ("boulder", "rock"),
     ("carve", "subtract"),
+    ("check", "lint"),
     ("ceiling", "floor"),
     ("clone", "duplicate"),
     ("conform", "wrap"),
@@ -272,6 +274,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("donut", "torus"),
     ("drop", "place_on"),
     ("extrude_shape", "shape"),
+    ("fix", "repair"),
     ("fence", "railing"),
     ("gate", "door"),
     ("height", "h"),
@@ -311,7 +314,9 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("radius", "r"),
     ("rectangle", "rect"),
     ("project", "wrap"),
+    ("recalculate_normals", "repair"),
     ("remove", "delete"),
+    ("remove_doubles", "merge"),
     ("revolve", "lathe"),
     ("ring", "torus"),
     ("rotation", "rot"),
@@ -343,6 +348,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("tilemap", "layout"),
     ("translate", "move"),
     ("tube", "pipe"),
+    ("validate", "lint"),
     ("vec3", "vec"),
     ("vector3", "vec"),
     ("vertices", "verts"),

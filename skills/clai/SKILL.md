@@ -9,7 +9,7 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 |---|---|
 | `run` | Runs a Luau script. The scene stays between calls. If the script fails, nothing changes. |
 | `view` | Renders the scene as one image. `run` returns the same image when it gets `view`. |
-| `inspect` | Lists all objects, or measures one of them. |
+| `inspect` | Lists all objects, or measures one of them. Lines with `!` are faults. |
 | `docs` | Short reference that names all script functions, or details of some. |
 | `session` | Undo, redo, checkpoints, `.clai` project files, and the preview window. |
 
@@ -169,7 +169,17 @@ scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut
 
 - Look at least once from the front, the side and an angle. The default of `view` shows this in one image.
 - The straight views show best whether parts touch. Floating parts are the most common mistake: use `place_on`, or let parts overlap by a few millimetres.
-- Two faces in the same place flicker in other programs. Move one of them by a few millimetres.
+- `inspect` and `export` name faults of the meshes, such as holes, faces that look inwards, or faces that flicker because they are in the same place, and say what helps. No line means that there are none. `repair()` removes those with only one sensible solution, see `docs` with `check`:
+
+```lua
+-- An imported or damaged mesh: first repair it, then look at what is left
+local crate = box("damaged", 1)
+crate:faces("top"):split()
+crate:flip()
+print(crate:repair())
+for _, found in lint(crate) do print(found.text) end
+```
+
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.

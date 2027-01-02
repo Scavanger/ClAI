@@ -4,6 +4,7 @@ mod api;
 mod args;
 mod call;
 pub mod docs;
+mod faults;
 mod format;
 mod host;
 pub mod inspect;

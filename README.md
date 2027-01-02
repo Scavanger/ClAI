@@ -30,7 +30,7 @@ Then ask for a model, for example: *Build a wooden stool with ClAI, show it to m
 |---|---|
 | `run` | Runs a script that edits the scene, and shows the result on request |
 | `view` | Renders one image with one or more labelled views, as clay, wireframe, tags or normals, also cut open |
-| `inspect` | Lists the objects or measures one of them |
+| `inspect` | Lists the objects or measures one of them, and names faults of their meshes |
 | `docs` | Short reference that names all script functions, or details of some |
 | `session` | Undo, redo, checkpoints, `.clai` project files and the preview window |
 

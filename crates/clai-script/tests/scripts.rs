@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply, repair",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1791,7 +1791,7 @@ fn walls_get_doors_and_windows() {
     assert_eq!(
         printed,
         [
-            "{-3, 0.9, 0.12} w (16v 12f) {-3.6, 0.8, -0.14} {-2.4, 2.2, 0.17}",
+            "{-3, 0.9, 0.12} w (16v 12f) {-3.61, 0.8, -0.14} {-2.39, 2.2, 0.17}",
             "{0.94, 1.14, 0.01} {1, 1.2, 0.07} true",
             "{-1.5, 0.5, 0.03} {-0.5, 2, 0.1} nil",
             "2.1 c_leaf (400v 312f) {-0.447, 0, -0.24} {0.553, 0.006, -1.014} {0.593, 2.047, -0.12}",
@@ -2393,4 +2393,89 @@ fn impossible_booleans_are_explained() {
         let message = failure(source);
         assert!(message.contains(expected), "{message}");
     }
+}
+
+#[test]
+fn faults_are_found_and_repaired() {
+    let printed = output(
+        r#"
+        box("fine", 1)
+        cylinder("rod", {r = 0.1, h = 1, seg = 8, at = {2, 0, 0}})
+        print(#lint(), lint("rod", {strict = true})[1].text)
+
+        local tray = box("tray", 1)
+        tray:faces("top"):delete()
+        local found = lint(tray)
+        print(found[1].fault, found[1].text, #found)
+        found[1].part:fill()
+        print(#lint(tray), tray:repair())
+
+        -- Broken in several ways
+        local crate = box("crate", 1)
+        crate:faces("front"):split()
+        crate:flip()
+        crate:join(box("copy", 1))
+        for _, found in lint(crate) do print(found.fault, found.part) end
+        print(crate:repair())
+        print(#lint(), crate:stats().closed, crate:stats().volume)
+
+        -- Distances are measured in the scene, also in a group
+        local part = box("part", 1)
+        part:faces("top"):split():move({0, 0.001, 0})
+        local all = group("all", {part}):scale(10)
+        print(#lint(all), all:repair(), all:repair({distance = 0.02}), #lint(all))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "0 rod 8 edges of a round side look hard at 45 degrees: more seg or shade()",
+            "hole tray 1 hole with 4 edges, the back of the faces is visible: fill() or solidify() 1",
+            "0 {}",
+            "seam 8 edges of crate",
+            "inverted 6 faces of crate",
+            "{copies=6, seams=4, turned=6}",
+            "0 true 1",
+            "1 {} {seams=4} 0",
+        ]
+    );
+    assert_eq!(
+        failure(r#"group("g"):repair()"#),
+        "test.luau:1: repair: the object has no mesh to repair"
+    );
+}
+
+#[test]
+fn inspections_and_exports_report_faults() {
+    let mut scene = Scene::new();
+    try_run(&mut scene, r#"box("crate", 1)"#).unwrap();
+    assert!(!inspect::scene(&scene).contains('!'));
+    let source = r#"
+        for i = 1, 4 do
+            box("tray" .. i, {1, 0.5, 1, at = {2 * i, 0, 0}}):faces("top"):delete()
+        end
+    "#;
+    try_run(&mut scene, source).unwrap();
+    let fault = "1 hole with 4 edges, the back of the faces is visible: fill() or solidify()";
+    let text = inspect::scene(&scene);
+    assert!(
+        text.ends_with(&format!("\n! tray1 .. tray4 (4x) {fault}")),
+        "{text}"
+    );
+    let text = inspect::object(&scene, scene.find("tray2").unwrap()).unwrap();
+    assert!(text.ends_with(&format!("\n! tray2 {fault}")), "{text}");
+
+    let directory = std::env::temp_dir().join(format!("clai-faults-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let settings = Settings {
+        files: Some(FileAccess::new(&directory, &[]).unwrap()),
+        ..Settings::default()
+    };
+    let source = r#"export("a.glb") export("a.obj") export("crate.obj", {get("crate")})"#;
+    let report = run(&mut scene, "test.luau", source, &settings).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(
+        report.warnings,
+        [format!("export: tray1 .. tray4 (4x) {fault}")]
+    );
 }

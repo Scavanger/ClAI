@@ -1,6 +1,7 @@
 //! Functions that read and write files.
 
 use crate::call::{Call, Fail, PendingFile, Ret, State};
+use crate::faults;
 use crate::registry::{Func, Kind, On, Options, Param, Topic};
 use clai_io::{FileAccess, Format, IoError};
 use clai_scene::NodeId;
@@ -13,6 +14,9 @@ pub const TOPIC: Topic = Topic {
     is_special: false,
     funcs: FUNCS,
 };
+
+/// More faults are only shown by an inspection.
+const MAX_FAULTS: usize = 3;
 
 const PATH: Param = Param::required("path", Kind::Text, "file name with extension");
 
@@ -79,6 +83,14 @@ fn export(call: &mut Call) -> Result<Ret, Fail> {
             target,
             bytes: file.bytes,
         });
+    }
+    let faults = faults::lines(&call.state.scene, &objects, MAX_FAULTS).into_iter();
+    let faults = faults.map(|line| format!("export: {}", line.trim_start_matches("! ")));
+    for fault in faults {
+        // Usually the same objects are written to several files
+        if !call.state.warnings.contains(&fault) {
+            call.state.warnings.push(fault);
+        }
     }
     Ok(Ret::Nothing)
 }

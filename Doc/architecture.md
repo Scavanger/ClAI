@@ -62,6 +62,13 @@ Operations live in `src/edit/` and follow common rules:
 - Whether an edge looks hard depends on the angle between its faces. Faces carry the limit and edges a fixed look, if a script has set them, so that both survive every operation and the project file. `Mesh::looks_hard` is the one place that decides, for exported normals and for the lines in images. `Mesh::is_sharp` only measures the angle.
 - `tests/chains.rs` runs random chains of all operations and checks structure and tags after each step. A new operation belongs into its list.
 
+### Analysis
+
+- `Mesh::lint` (`lint.rs`) must not report anything about a sound mesh, because agents pay for every line. Each fault therefore has a limit below which nobody sees it, measured against the size of the mesh. What is only sometimes a fault, such as a round side with few faces, is only reported on request. A test runs all examples and expects no findings.
+- `shells.rs` decides which side of a surface is the outside. Borders that lie on each other connect parts to a group, in which all faces have to look to the same side. A group whose faces look to all sides is a body, and the sign of its volume says whether it is inside out. Open borders of a body are holes, those of a sheet are not. A closed group that looks inwards within another one is a cavity.
+- `Mesh::repair` (`edit/repair.rs`) uses the same functions, and only removes faults with one sensible solution. Holes stay, because they may be wanted.
+- `Tree` (`tree.rs`) finds triangles that are close to each other, within one mesh or between two.
+
 ## Scene
 
 `clai-scene` holds named nodes with a transform, an optional parent and an optional mesh.

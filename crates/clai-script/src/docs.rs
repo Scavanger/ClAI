@@ -18,7 +18,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Shapes name their faces, so elements are selected by tag and never by number.
 - Tag queries: \"top | front\" either, \"side & !panel\" both conditions, \"side*\" any ending,
   \"!*\" without tags.
-- Selections of the same object can be combined: a + b either, a - b without, a * b both. #a counts.
+- Selections of the same object can be combined: a + b either, a - b without, a * b both.
 - Edges between two sides: crate:faces(\"top\"):edges() * crate:faces(\"front\"):edges()
 - Other ways to select: crate:edges({sharp = 30}), crate:faces({normal = {0, 1, 0}}),
   crate:verts({y = {0, 0.1}}), crate:faces({near = {0, 0.5, 0}}),
@@ -27,7 +27,6 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
   bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces(\"front\"):inset(0.05):extrude(-0.02)
 - Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
-- print shows tables and objects in a readable form.
 - Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
   with a bracket.
 ";

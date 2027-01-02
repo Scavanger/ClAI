@@ -2,6 +2,7 @@
 
 pub mod boolean;
 pub mod building;
+pub mod check;
 pub mod cleanup;
 pub mod curves;
 pub mod deform;

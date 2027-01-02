@@ -165,6 +165,9 @@ fn examples_run() {
         let output = clai(directory.path(), &["run", path.to_str().unwrap()]);
         let errors = lines(&output.stderr);
         assert!(output.status.success(), "{}: {errors:?}", path.display());
+        // Each of them exports its objects, which also looks for faults
+        let is_fault = |line: &&String| line.contains("export: ");
+        assert_eq!(errors.iter().find(is_fault), None, "{}", path.display());
         count += 1;
     }
     assert!(count > 0);
