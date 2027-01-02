@@ -1,20 +1,25 @@
 //! Faults of meshes, described for agents.
 
-use crate::format::{Entry, list};
-use clai_mesh::{Fault, Finding, Mesh};
+use crate::format::{Entry, list, number};
+use clai_mesh::{Bodies, Fault, Finding, Mesh};
 use clai_scene::{NodeId, Scene};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// The faults of objects and of everything below them.
-pub fn search(scene: &Scene, objects: &[NodeId], strict: bool) -> Vec<(NodeId, Finding)> {
+/// Objects and everything below them that has a mesh, each only once.
+pub fn with_meshes(scene: &Scene, objects: &[NodeId]) -> Vec<NodeId> {
     let below = objects.iter().filter_map(|&id| scene.subtree(id).ok());
     let mut seen = HashSet::new();
     let below = below.flatten().filter(|id| seen.insert(*id));
+    below.filter(|&id| scene.mesh(id).is_ok()).collect()
+}
+
+/// The faults of objects and of everything below them.
+pub fn search(scene: &Scene, objects: &[NodeId], strict: bool) -> Vec<(NodeId, Finding)> {
     // Instances have the same mesh
     let mut known: HashMap<*const Mesh, Vec<Finding>> = HashMap::new();
     let mut found = Vec::new();
-    for id in below {
+    for id in with_meshes(scene, objects) {
         let Some(mesh) = scene.node(id).ok().and_then(|node| node.mesh()) else {
             continue;
         };
@@ -26,17 +31,93 @@ pub fn search(scene: &Scene, objects: &[NodeId], strict: bool) -> Vec<(NodeId, F
     found
 }
 
-/// One line for each fault. Objects that differ only in their numbers share one.
+/// Objects that touch each other, but nothing that stands on the ground.
+pub struct Floating {
+    pub objects: Vec<NodeId>,
+    /// Whether the objects float completely, and not only pieces of them.
+    pub is_whole: bool,
+    size: f64,
+    pub nearest: Option<(NodeId, f64)>,
+}
+
+/// Parts that have no contact with the others, among objects and everything below them.
+pub fn floating(scene: &Scene, objects: &[NodeId]) -> Vec<Floating> {
+    let objects = with_meshes(scene, objects);
+    let mut bodies = Bodies::default();
+    for &id in &objects {
+        if let (Ok(mesh), Ok(world)) = (scene.mesh(id), scene.world(id)) {
+            bodies.add(mesh, &world);
+        }
+    }
+    let found = bodies.floating().into_iter().map(|floating| Floating {
+        objects: floating.bodies.iter().map(|&i| objects[i]).collect(),
+        is_whole: floating.is_whole,
+        size: floating.size,
+        nearest: floating.nearest.map(|(i, gap)| (objects[i], gap)),
+    });
+    found.collect()
+}
+
+/// A part whose gap is larger, relative to its size, was probably put there on purpose.
+const MISSED: f64 = 0.25;
+
+/// Most names in a line about objects that float together.
+const MAX_NAMES: usize = 3;
+
+impl Floating {
+    pub fn names(&self, scene: &Scene) -> String {
+        let names = self.objects.iter().take(MAX_NAMES);
+        let names = names.filter_map(|&id| scene.node(id).ok().map(|node| node.name()));
+        let mut text = names.collect::<Vec<_>>().join(", ");
+        if self.objects.len() > MAX_NAMES {
+            text.push_str(&format!(" and {} more", self.objects.len() - MAX_NAMES));
+        }
+        match self.is_whole {
+            true => text,
+            false => format!("a piece of {text}"),
+        }
+    }
+
+    /// What stands after the names.
+    pub fn describe(&self, scene: &Scene) -> String {
+        let verb = match self.is_whole && self.objects.len() > 1 {
+            true => "float",
+            false => "floats",
+        };
+        let nearest = self.nearest.and_then(|(id, gap)| {
+            let name = match self.objects[..] == [id] {
+                true => "the rest",
+                false => scene.node(id).ok()?.name(),
+            };
+            Some(format!(", {} from {name}", number(gap)))
+        });
+        verb.to_owned() + &nearest.unwrap_or_default()
+    }
+}
+
+/// One line for each fault and each part that just misses another one. Objects that differ only
+/// in their numbers share one.
 pub fn lines(scene: &Scene, objects: &[NodeId], max_lines: usize) -> Vec<String> {
     let found = search(scene, objects, false);
-    let entries = found.iter().filter_map(|(id, finding)| {
+    let mut floating = floating(scene, objects);
+    floating.retain(|part| {
+        part.nearest
+            .is_some_and(|(_, gap)| gap < MISSED * part.size)
+    });
+    let names: Vec<String> = floating.iter().map(|part| part.names(scene)).collect();
+    let faults = found.iter().filter_map(|(id, finding)| {
         Some(Entry {
             prefix: "! ",
             name: scene.node(*id).ok()?.name(),
             text: describe(scene, *id, finding),
         })
     });
-    list(&entries.collect::<Vec<_>>(), max_lines)
+    let floating = floating.iter().zip(&names).map(|(part, name)| Entry {
+        prefix: "! ",
+        name,
+        text: part.describe(scene),
+    });
+    list(&faults.chain(floating).collect::<Vec<_>>(), max_lines)
 }
 
 pub fn name(fault: Fault) -> &'static str {

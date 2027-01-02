@@ -2,13 +2,17 @@
 
 use crate::call::{Call, Fail, Ret, Selected};
 use crate::faults;
+use crate::format::{names, number, share, vector, without_numbers};
+use crate::inspect::triangles;
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
-use clai_mesh::{Mesh, Repaired};
-use clai_scene::NodeId;
+use clai_mesh::glam::DVec3;
+use clai_mesh::{Mesh, Overlap, Repaired, Volumes};
+use clai_scene::{NodeId, Scene};
 
 pub const TOPIC: Topic = Topic {
     name: "check",
-    doc: "Find and repair faults. Inspecting a scene and exporting it report faults on their own.",
+    doc: "Find and repair faults, and check size, contact and number of triangles. Inspecting a \
+          scene and exporting it report faults and floating parts on their own.",
     is_special: true,
     funcs: FUNCS,
 };
@@ -84,6 +88,116 @@ crate:flip()
 print(crate:repair())"#,
         run: repair,
     },
+    Func {
+        on: On::Global,
+        name: "floating",
+        params: &[OBJECTS],
+        options: Options::NONE,
+        returns: "list of {objects, distance, nearest}",
+        doc: "Finds parts that hang in the air, because they touch neither the lowest part nor the \
+              height 0. Objects that hold each other are one part. Gaps \
+              below 0.15 % of the size count as contact.",
+        example: r#"box("table", {1, 0.7, 1, anchor = "bottom"})
+box("book", {0.2, 0.03, 0.3, at = {0, 0.75, 0}})
+for _, part in floating() do
+  print(part.objects[1], part.distance, part.nearest)
+end"#,
+        run: |call| {
+            let objects = objects(call)?;
+            let found = faults::floating(&call.state.scene, &objects).into_iter();
+            let found = found.map(|part| {
+                let mut fields = vec![("objects".to_owned(), Ret::objects(part.objects))];
+                if let Some((nearest, gap)) = part.nearest {
+                    fields.push(("distance".to_owned(), Ret::Num(gap)));
+                    fields.push(("nearest".to_owned(), Ret::Object(nearest)));
+                }
+                Ret::Fields(fields)
+            });
+            Ok(Ret::List(found.collect()))
+        },
+    },
+    Func {
+        on: On::Global,
+        name: "overlaps",
+        params: &[OBJECTS],
+        options: Options {
+            list: None,
+            groups: &[&[Param::with(
+                "depth",
+                Kind::Num,
+                Default::Num(0.0),
+                "only overlaps that are deeper",
+            )]],
+        },
+        returns: "list of {a, b, depth, center}",
+        doc: "Finds pairs of objects that reach into each other, the deepest first. The depth is \
+              the smallest side of the box around the common space, and missing if one of them is \
+              open.",
+        example: r#"local fender = box("fender", {0.3, 0.3, 0.6})
+local wheel = cylinder("wheel", {r = 0.3, h = 0.2, at = {0.2, 0, 0}, rot = {0, 0, 90}})
+for _, found in overlaps({fender, wheel}, {depth = 0.01}) do
+  print(found.a:name(), found.b:name(), found.depth)
+end"#,
+        run: |call| {
+            let (objects, depth) = (objects(call)?, call.args.get("depth")?);
+            let found = overlaps(&call.state.scene, &objects, depth).into_iter();
+            let found = found.map(|([a, b], overlap)| {
+                let mut fields = vec![
+                    ("a".to_owned(), Ret::Object(a)),
+                    ("b".to_owned(), Ret::Object(b)),
+                    ("center".to_owned(), Ret::Vec3(overlap.center)),
+                ];
+                if let Some(depth) = overlap.depth {
+                    fields.push(("depth".to_owned(), Ret::Num(depth)));
+                }
+                Ret::Fields(fields)
+            });
+            Ok(Ret::List(found.collect()))
+        },
+    },
+    Func {
+        on: On::Global,
+        name: "expect",
+        params: &[OBJECTS],
+        options: Options {
+            list: None,
+            groups: &[&[
+                Param::optional("tris", Kind::Int, "largest number of triangles"),
+                Param::optional("size", Kind::Size3, "size of the box around everything"),
+                Param::with(
+                    "tolerance",
+                    Kind::Num,
+                    Default::Num(0.01),
+                    "how much the size may differ, as a part of its largest side",
+                ),
+                Param::with(
+                    "connected",
+                    Kind::Bool,
+                    Default::Bool(false),
+                    "whether nothing may float",
+                ),
+                Param::optional(
+                    "overlap",
+                    Kind::Num,
+                    "how deep objects may reach into each other",
+                ),
+                Param::with(
+                    "clean",
+                    Kind::Bool,
+                    Default::Bool(false),
+                    "whether meshes must have no faults",
+                ),
+            ]],
+        },
+        returns: "true or false",
+        doc: "Checks what the model shall be like, and returns whether it is. Everything that \
+              differs is a warning. To undo the whole script in that case, write \
+              assert(expect(...)).",
+        example: r#"box("seat", {0.4, 0.04, 0.4, at = {0, 0.43, 0}})
+cylinder("leg", {r = 0.03, h = 0.415, seg = 16, anchor = "bottom"})
+expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})"#,
+        run: expect,
+    },
 ];
 
 /// The objects to check, which are all if none are given.
@@ -127,4 +241,113 @@ fn repair(call: &mut Call) -> Result<Ret, Fail> {
     let counts = counts.into_iter().filter(|(_, count)| *count > 0);
     let counts = counts.map(|(name, count)| (name.to_owned(), Ret::count(count)));
     Ok(Ret::Fields(counts.collect()))
+}
+
+/// Objects that reach into each other, the deepest first. Open ones come last.
+fn overlaps(scene: &Scene, objects: &[NodeId], depth: f64) -> Vec<([NodeId; 2], Overlap)> {
+    let objects = faults::with_meshes(scene, objects);
+    let mut volumes = Volumes::default();
+    for (i, &id) in objects.iter().enumerate() {
+        if let (Ok(mesh), Ok(world)) = (scene.mesh(id), scene.world(id)) {
+            volumes.add(i, mesh, &world);
+        }
+    }
+    let mut found = volumes.overlaps();
+    // Without the rounding errors of positions
+    found.retain(|overlap| overlap.depth.is_none_or(|d| d > depth + 1e-9));
+    found.sort_by_key(|overlap| -(overlap.depth.unwrap_or(0.0) * 1e9).round() as i64);
+    let found = found.into_iter();
+    found
+        .map(|overlap| (overlap.bodies.map(|i| objects[i]), overlap))
+        .collect()
+}
+
+/// Warnings of the same kind that one call may cause.
+const MAX_LINES: usize = 3;
+
+fn expect(call: &mut Call) -> Result<Ret, Fail> {
+    let objects = objects(call)?;
+    let (args, scene) = (&call.args, &call.state.scene);
+    let mut problems: Vec<String> = Vec::new();
+    if let Some(budget) = args.opt::<u32>("tris")? {
+        problems.extend(over_budget(scene, &objects, budget));
+    }
+    if let Some(wanted) = args.opt::<DVec3>("size")? {
+        let below = faults::with_meshes(scene, &objects);
+        let bounds = scene.bounds(below)?;
+        let size = bounds.map_or(DVec3::ZERO, |bounds| bounds.size());
+        let most = args.get::<f64>("tolerance")? * wanted.max_element();
+        if !(size - wanted).abs().cmple(DVec3::splat(most)).all() {
+            let (size, wanted) = (vector(size), vector(wanted));
+            problems.push(format!("the size is {size}, not {wanted}"));
+        }
+    }
+    if args.get("connected")? {
+        let parts = faults::floating(scene, &objects).into_iter();
+        let parts = parts.map(|part| format!("{} {}", part.names(scene), part.describe(scene)));
+        problems.extend(some(parts.collect()));
+    }
+    if let Some(depth) = args.opt::<f64>("overlap")? {
+        let found = overlaps(scene, &objects, depth).into_iter();
+        let found = found.map(|(pair, overlap)| {
+            let [a, b] = pair.map(|id| scene.node(id).map_or("", |node| node.name()));
+            let depth = overlap.depth.map(|depth| format!(" by {}", number(depth)));
+            format!("{a} and {b} overlap{}", depth.unwrap_or_default())
+        });
+        problems.extend(some(found.collect()));
+    }
+    if args.get("clean")? {
+        let found = faults::search(scene, &objects, false).into_iter();
+        let found = found.map(|(id, finding)| {
+            let name = scene.node(id).map_or("", |node| node.name());
+            format!("{name} {}", faults::describe(scene, id, &finding))
+        });
+        problems.extend(some(found.collect()));
+    }
+    let is_met = problems.is_empty();
+    let problems = problems.into_iter();
+    let problems = problems.map(|problem| format!("expect: {problem}"));
+    call.state.warnings.extend(problems);
+    Ok(Ret::Bool(is_met))
+}
+
+/// The first lines and how many more there are.
+fn some(mut lines: Vec<String>) -> Vec<String> {
+    if let Some(rest) = lines.len().checked_sub(MAX_LINES).filter(|rest| *rest > 0) {
+        lines.truncate(MAX_LINES);
+        if let Some(last) = lines.last_mut() {
+            last.push_str(&format!(", and {rest} more like this"));
+        }
+    }
+    lines
+}
+
+/// Names the objects that need the most triangles if there are too many.
+fn over_budget(scene: &Scene, objects: &[NodeId], budget: u32) -> Option<String> {
+    let objects = faults::with_meshes(scene, objects);
+    let nodes = objects.iter().filter_map(|&id| scene.node(id).ok());
+    let counted = nodes.filter_map(|node| Some((node.name(), triangles(node.mesh()?))));
+    let counted: Vec<(&str, usize)> = counted.collect();
+    let sum: usize = counted.iter().map(|(_, count)| count).sum();
+    if sum <= budget as usize {
+        return None;
+    }
+    let groups = share(counted.iter().map(|(name, _)| without_numbers(name)));
+    let mut groups: Vec<(String, usize)> = groups
+        .into_iter()
+        .map(|members| {
+            let (first, last) = (counted[members[0]].0, counted[members[members.len() - 1]].0);
+            let sum = members.iter().map(|&i| counted[i].1).sum();
+            (names(first, last, members.len()), sum)
+        })
+        .collect();
+    groups.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let most = groups.iter().take(MAX_LINES);
+    let most: Vec<String> = most
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect();
+    Some(format!(
+        "{sum} triangles instead of up to {budget}, most of them in {}",
+        most.join(", ")
+    ))
 }

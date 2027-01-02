@@ -2773,7 +2773,7 @@ box("crate", 1):scale({2, 1, 1}):apply()
 
 ## check
 
-Find and repair faults. Inspecting a scene and exporting it report faults on their own.
+Find and repair faults, and check size, contact and number of triangles. Inspecting a scene and exporting it report faults and floating parts on their own.
 
 ### lint
 
@@ -2814,4 +2814,69 @@ local crate = box("crate", 1)
 crate:faces("top"):split()
 crate:flip()
 print(crate:repair())
+```
+
+### floating
+
+```
+floating([objects]) -> list of {objects, distance, nearest}
+```
+
+Finds parts that hang in the air, because they touch neither the lowest part nor the height 0. Objects that hold each other are one part. Gaps below 0.15 % of the size count as contact.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+
+```lua
+box("table", {1, 0.7, 1, anchor = "bottom"})
+box("book", {0.2, 0.03, 0.3, at = {0, 0.75, 0}})
+for _, part in floating() do
+  print(part.objects[1], part.distance, part.nearest)
+end
+```
+
+### overlaps
+
+```
+overlaps([objects], {depth=0}) -> list of {a, b, depth, center}
+```
+
+Finds pairs of objects that reach into each other, the deepest first. The depth is the smallest side of the box around the common space, and missing if one of them is open.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `depth` | number | `0` | only overlaps that are deeper |
+
+```lua
+local fender = box("fender", {0.3, 0.3, 0.6})
+local wheel = cylinder("wheel", {r = 0.3, h = 0.2, at = {0.2, 0, 0}, rot = {0, 0, 90}})
+for _, found in overlaps({fender, wheel}, {depth = 0.01}) do
+  print(found.a:name(), found.b:name(), found.depth)
+end
+```
+
+### expect
+
+```
+expect([objects], {[tris], [size], tolerance=0.01, connected=false, [overlap], clean=false}) -> true or false
+```
+
+Checks what the model shall be like, and returns whether it is. Everything that differs is a warning. To undo the whole script in that case, write assert(expect(...)).
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects |  | objects to check with everything below them, all if missing |
+| `tris` | whole number |  | largest number of triangles |
+| `size` | {x, y, z} or number |  | size of the box around everything |
+| `tolerance` | number | `0.01` | how much the size may differ, as a part of its largest side |
+| `connected` | true or false | `false` | whether nothing may float |
+| `overlap` | number |  | how deep objects may reach into each other |
+| `clean` | true or false | `false` | whether meshes must have no faults |
+
+```lua
+box("seat", {0.4, 0.04, 0.4, at = {0, 0.43, 0}})
+cylinder("leg", {r = 0.03, h = 0.415, seg = 16, anchor = "bottom"})
+expect({size = {0.4, 0.45, 0.4}, tris = 500, connected = true, clean = true})
 ```

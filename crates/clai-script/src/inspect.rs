@@ -49,7 +49,7 @@ fn tag_names(mesh: &Mesh, element: Element) -> Vec<&str> {
     counts.map(|(tag, _)| tag).take(MAX_TAGS).collect()
 }
 
-fn triangles(mesh: &Mesh) -> usize {
+pub(crate) fn triangles(mesh: &Mesh) -> usize {
     let corners = mesh.faces().map(|f| mesh.face_halves(f).count());
     corners.map(|n| n.saturating_sub(2)).sum()
 }

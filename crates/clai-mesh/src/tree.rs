@@ -63,7 +63,6 @@ impl Tree {
 
     /// Calls a function for each pair of a triangle of this tree and one of another tree whose
     /// boxes are not farther apart than the distance. It ends when the function returns false.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for checks between objects"))]
     pub fn pairs(
         &self,
         other: &Self,
@@ -138,7 +137,6 @@ impl Tree {
 
     /// The shortest distance between triangles of both trees. `None` if it is larger than the
     /// limit.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for checks between objects"))]
     pub fn distance(&self, other: &Self, limit: f64) -> Option<f64> {
         if self.nodes.is_empty() || other.nodes.is_empty() {
             return None;
@@ -358,7 +356,6 @@ pub(crate) fn common_area(a: &[DVec3; 3], b: &[DVec3; 3], slack: f64) -> f64 {
 }
 
 /// Shortest distance between two triangles, zero if they cross.
-#[cfg_attr(not(test), expect(dead_code, reason = "for checks between objects"))]
 fn distance(a: &[DVec3; 3], b: &[DVec3; 3]) -> f64 {
     if crossing(a, b, 0.0).is_some() {
         return 0.0;
@@ -371,7 +368,6 @@ fn distance(a: &[DVec3; 3], b: &[DVec3; 3]) -> f64 {
 }
 
 /// Shortest distance between two lines with ends.
-#[cfg_attr(not(test), expect(dead_code, reason = "for checks between objects"))]
 fn between_lines([a, b]: [DVec3; 2], [c, d]: [DVec3; 2]) -> f64 {
     let (along, other, apart) = (b - a, d - c, a - c);
     let (aa, bb, ab) = (along.dot(along), other.dot(other), along.dot(other));

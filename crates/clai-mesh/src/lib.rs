@@ -3,6 +3,7 @@
 mod append;
 pub mod attr;
 mod build;
+mod contacts;
 mod curve;
 mod edit;
 mod filter;
@@ -29,6 +30,7 @@ mod walk;
 
 pub use attr::Domain;
 pub use build::{BuildError, Built, Polygons, Repairs};
+pub use contacts::{Bodies, Floating, Overlap, Volumes};
 pub use curve::{Curve, Follow};
 pub use edit::{
     Bevel, Bevelled, Boolean, Deform, Direction, EditError, Keep, MAX_BEVEL_SEGMENTS,

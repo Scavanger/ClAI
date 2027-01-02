@@ -2465,6 +2465,20 @@ fn inspections_and_exports_report_faults() {
     let text = inspect::object(&scene, scene.find("tray2").unwrap()).unwrap();
     assert!(text.ends_with(&format!("\n! tray2 {fault}")), "{text}");
 
+    // Only parts that just miss another one
+    let source = r#"
+        box("top", {1, 0.05, 1, at = {0, 5, 20}})
+        box("leg", {0.1, 0.5, 0.1, at = {0, 4.7, 20}})
+        get("crate"):duplicate("lid"):scale({1, 0.1, 1}):move(0, 0.6, 0)
+    "#;
+    let mut other = scene.clone();
+    try_run(&mut other, source).unwrap();
+    let text = inspect::scene(&other);
+    assert!(
+        text.ends_with("! top floats, 0.025 from leg\n! leg floats, 0.025 from top\n! lid floats, 0.05 from crate"),
+        "{text}"
+    );
+
     let directory = std::env::temp_dir().join(format!("clai-faults-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let settings = Settings {
@@ -2477,5 +2491,79 @@ fn inspections_and_exports_report_faults() {
     assert_eq!(
         report.warnings,
         [format!("export: tray1 .. tray4 (4x) {fault}")]
+    );
+}
+
+#[test]
+fn floating_and_overlapping_parts_are_found() {
+    let printed = output(
+        r#"
+        local desk = box("desk", {1, 0.7, 1, anchor = "bottom"})
+        print(#floating(), #overlaps())
+        local lamp = group("lamp", {at = {0, 0.75, 0}})
+        box("foot", {0.1, 0.02, 0.1, anchor = "bottom", parent = lamp})
+        cylinder("pole", {r = 0.01, h = 0.3, seg = 8, at = {0, 0.01, 0}, anchor = "bottom", parent = lamp})
+        for _, part in floating() do print(part.objects, part.distance, part.nearest) end
+        print(#floating(lamp))
+        lamp:move(0, -0.06, 0)
+        print(#floating())
+        for _, found in overlaps() do print(found) end
+        print(#overlaps({depth = 0.01}), #overlaps({desk, "foot"}))
+        "#,
+    );
+    assert_eq!(
+        printed,
+        [
+            "0 0",
+            "{foot (8v 6f), pole (16v 10f)} 0.05 desk (8v 6f)",
+            "0",
+            "0",
+            "{a=desk (8v 6f), b=foot (8v 6f), center={0, 0.695, 0}, depth=0.01}",
+            "{a=foot (8v 6f), b=pole (16v 10f), center={0, 0.705, 0}, depth=0.01}",
+            "0 1",
+        ]
+    );
+}
+
+#[test]
+fn expectations_become_warnings() {
+    let mut scene = Scene::new();
+    let report = try_run(
+        &mut scene,
+        r#"
+        box("top", {1, 0.04, 1, at = {0, 0.7, 0}})
+        for i = 1, 4 do
+            local x, z = (i % 2) * 0.8 - 0.4, (i // 3) * 0.8 - 0.4
+            cylinder("leg" .. i, {r = 0.03, h = 0.6, at = {x, 0, z}, anchor = "bottom"})
+        end
+        print(expect({size = {1, 0.72, 1}, tris = 600, clean = true, overlap = 0}))
+        print(expect("top", {size = {1, 0.04, 1}, connected = true}))
+        print(expect({size = {1, 0.8, 1}, tris = 100, connected = true}))
+        get("top"):faces("top"):delete()
+        box("block", 0.5)
+        box("block2", 0.5)
+        box("block3", 0.5)
+        box("block4", 0.5)
+        print(expect("top", {clean = true}), expect({"block", "block2", "block3", "block4"}, {overlap = 0.1}))
+        "#,
+    )
+    .unwrap();
+    assert_eq!(report.log, ["true", "true", "false", "true false"]);
+    assert_eq!(
+        report.warnings,
+        [
+            "expect: 508 triangles instead of up to 100, most of them in leg1 .. leg4 (4x) 496, top 12",
+            "expect: the size is {1, 0.72, 1}, not {1, 0.8, 1}",
+            "expect: top floats, 0.08 from leg1",
+            "expect: block and block2 overlap by 0.5",
+            "expect: block and block3 overlap by 0.5",
+            "expect: block and block4 overlap by 0.5, and 3 more like this",
+        ]
+    );
+    let error = try_run(&mut scene, "assert(expect({tris = 1}))").unwrap_err();
+    assert!(
+        error.message.contains("assertion failed"),
+        "{}",
+        error.message
     );
 }

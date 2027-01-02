@@ -68,6 +68,8 @@ Operations live in `src/edit/` and follow common rules:
 - `shells.rs` decides which side of a surface is the outside. Borders that lie on each other connect parts to a group, in which all faces have to look to the same side. A group whose faces look to all sides is a body, and the sign of its volume says whether it is inside out. Open borders of a body are holes, those of a sheet are not. A closed group that looks inwards within another one is a cavity.
 - `Mesh::repair` (`edit/repair.rs`) uses the same functions, and only removes faults with one sensible solution. Holes stay, because they may be wanted.
 - `Tree` (`tree.rs`) finds triangles that are close to each other, within one mesh or between two.
+- `Bodies` (`contacts.rs`) connects all pieces that touch each other. What neither reaches the lowest point nor stands on a height of zero floats. Gaps that nobody sees count as contact. `Volumes` measures how deep meshes reach into each other with a boolean, but only for pairs whose surfaces cross or that contain each other.
+- `inspect` and `export` add faults and parts that just miss another one to their replies. Larger gaps are usually wanted, so only `floating` and `expect` name them. `expect` warns and does not fail, because otherwise the work of the whole script would be lost.
 
 ## Scene
 

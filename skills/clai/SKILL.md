@@ -168,7 +168,7 @@ scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut
 ## Checking
 
 - Look at least once from the front, the side and an angle. The default of `view` shows this in one image.
-- The straight views show best whether parts touch. Floating parts are the most common mistake: use `place_on`, or let parts overlap by a few millimetres.
+- Floating parts are the most common mistake: use `place_on`, or let parts overlap by a few millimetres. `inspect` names parts that just miss another one.
 - `inspect` and `export` name faults of the meshes, such as holes, faces that look inwards, or faces that flicker because they are in the same place, and say what helps. No line means that there are none. `repair()` removes those with only one sensible solution, see `docs` with `check`:
 
 ```lua
@@ -180,11 +180,20 @@ print(crate:repair())
 for _, found in lint(crate) do print(found.text) end
 ```
 
+- Say at the end of a script what the model has to be like, with `expect`. It costs nothing if everything is right, and otherwise a warning names the difference. It also compares the size with your plan and the number of triangles with a budget:
+
+```lua
+box("seat", {0.4, 0.04, 0.4, at = {0, 0.43, 0}})
+for i, x in {-0.15, 0.15} do
+  box("leg" .. i, {0.04, 0.42, 0.3, at = {x, 0, 0}, anchor = "bottom"})
+end
+expect({size = {0.4, 0.45, 0.4}, tris = 200, connected = true, clean = true})
+```
+
 - Red stripes are back sides of faces. An open shape that is seen from inside needs `:flip()`.
 - Zoom in with `focus`: `"roof"` shows an object, `"crate:panel"` a tagged part. `only: true` hides everything else.
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
 - `section: "x"` cuts the model open in the middle, `"x=0.2"` at a position. Use it for hollow things, drilled holes, threads, and to see how deep parts reach into each other.
-- Compare the size that `inspect` reports with your plan.
 
 The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time. They can look at an exported file with `clai view model.glb`, which also works without you.
 
