@@ -20,7 +20,7 @@ description: Build, change, inspect, render and export 3D polygon models with Cl
 3. **Build** with a few large scripts, not part by part: first all main forms with their cuts and recesses, then all small parts together. Every call sends the whole conversation again, so one script for ten parts is much cheaper than ten scripts. Look at the result of each: `run` with `view: {}`.
 4. **Correct** everything you have noticed with one script. Set a checkpoint before you try something risky, and use `undo` instead of repairing a wrong step.
 5. **Check** before you call it done, see below.
-6. **Export** with `export("name.glb")` in a script, or for a game engine with `export_game` from the topic `game`, and save the project with `session` if it will be changed later. For a certain program, `export("name.fbx", object, {app = "unreal"})` sets the axes and the unit.
+6. **Export** with `export("name.glb")` in a script, or for a game engine with `export_game` from the topic `game`, and save the project with `session` if it will be changed later. For a certain program, `export("name.fbx", object, {app = "unreal"})` sets axes and unit.
 
 ## Scripts
 
@@ -104,13 +104,13 @@ The reference lists them at its end and only names their functions. Ask `docs` f
 - `mode: "tags"` shows tags as colours, `"wire"` the edges, `"normals"` the directions.
 - `section: "x"` cuts the model open in the middle, `"x=0.2"` at a position. Use it for hollow things, drilled holes, threads, and to see how deep parts reach into each other.
 
-The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it at any time. `clai view model.glb` shows them an exported file without you.
+The preview window is for the user, you cannot see it. Open it with `session` and `preview_on` when they want to watch or look at the model themselves. It follows every change, and they may close it. `clai view model.glb` shows them an exported file without you.
 
 An image costs about width x height / 750 tokens, by default about 850. For a quick look, `views: ["persp"]` with `size: 400` is enough.
 
 ## Limits of this version
 
-There are no functions yet for UVs, and materials have only names. Use `mesh` with your own points and faces for shapes that nothing else can make.
+There are no functions yet for UVs, and materials have only names. Use `mesh` with your own points and faces if nothing else can make a shape.
 
 ## Without MCP
 
