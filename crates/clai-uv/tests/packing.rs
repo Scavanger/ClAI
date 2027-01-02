@@ -5,7 +5,7 @@ mod common;
 use clai_mesh::glam::{DVec2, DVec3, dvec3};
 use clai_mesh::primitives::{cone, cuboid, cylinder, sphere};
 use clai_mesh::{Direction, Element, FaceId, Mesh};
-use clai_uv::{Image, Options, Packing, pack, unwrap};
+use clai_uv::{Adjust, Image, Options, Packing, Stack, Stats, adjust, pack, unwrap};
 use common::check_all;
 
 /// A wide panel with a frame around it, a ball, a barrel and a cone, each with its own image.
@@ -29,9 +29,10 @@ fn props() -> Vec<Mesh> {
 
 fn packing(image: u32, padding: f64, rotate: bool) -> Packing {
     Packing {
-        image,
+        image: Some(image),
         padding,
         rotate,
+        ..Packing::default()
     }
 }
 
@@ -147,6 +148,110 @@ fn faces_can_be_divided_into_images() {
         (images[&1].density - 1016.0 / 4.0).abs() < 1.0,
         "{images:?}"
     );
+}
+
+#[test]
+fn the_density_decides_the_size_of_the_image() {
+    let at = |image: Option<u32>, density: f64| {
+        let mut meshes = props();
+        let options = Packing {
+            image,
+            density: Some(density),
+            ..packing(1024, 4.0, true)
+        };
+        let images = pack(&mut meshes, together, &options)?;
+        check_all(&meshes);
+        Ok::<_, clai_mesh::EditError>(images[&0])
+    };
+    let small = at(None, 100.0).unwrap();
+    let large = at(None, 400.0).unwrap();
+    assert_eq!([small.size, large.size], [512, 2048]);
+    assert_eq!([small.density, large.density], [100.0, 400.0]);
+    assert_eq!(at(Some(4096), 100.0).unwrap().size, 4096);
+
+    let error = at(Some(1024), 1000.0).unwrap_err().to_string();
+    let start = "the islands do not fit into 1024 pixels with 1000 for each metre, at most with ";
+    let possible = error
+        .strip_prefix(start)
+        .and_then(|rest| rest.split('.').next());
+    let possible: f64 = possible.unwrap().parse().unwrap();
+    assert_eq!(at(Some(1024), possible).unwrap().density, possible);
+}
+
+#[test]
+fn equal_islands_share_their_place() {
+    // A wedge with a mirrored left and right side, which are not symmetric themselves
+    let wedge = || {
+        let mut mesh = cuboid(dvec3(0.5, 1.0, 1.5), [1; 3]).unwrap();
+        let front = mesh.select(Element::Face, &"front".parse().unwrap());
+        let edges = mesh.outline(&front).unwrap();
+        let top = clai_mesh::Filter {
+            ranges: [None, Some([0.4, 0.6]), None],
+            ..Default::default()
+        };
+        let edge = mesh
+            .filter(&edges, &top, &clai_mesh::glam::DAffine3::IDENTITY)
+            .unwrap();
+        mesh.move_by(&edge, clai_mesh::Motion::Move(dvec3(0.0, -0.3, 0.0)), 0.0)
+            .unwrap();
+        mesh
+    };
+    let used = |stack: Stack| {
+        let mut meshes = vec![wedge(), wedge()];
+        let options = Packing {
+            stack,
+            ..packing(1024, 4.0, true)
+        };
+        for mesh in &mut meshes {
+            let faces = mesh.select_all(Element::Face);
+            unwrap(mesh, &faces, &Options::default()).unwrap();
+        }
+        let image = pack(&mut meshes, together, &options).unwrap()[&0];
+        for mesh in &meshes {
+            assert!(Stats::of(mesh).unwrap().stretch < 1.0 + 1e-6);
+        }
+        // Without a wish to stack, mirrored islands are turned around again
+        let options = packing(1024, 4.0, true);
+        assert_eq!(
+            pack(&mut meshes, together, &options).unwrap()[&0].stacked,
+            0
+        );
+        check_all(&meshes);
+        (image.stacked, image.density)
+    };
+    let [none, equal, mirrored] = [Stack::None, Stack::Equal, Stack::Mirrored].map(used);
+    assert_eq!([none.0, equal.0, mirrored.0], [0, 6, 7]);
+    assert!(none.1 < equal.1 && equal.1 < mirrored.1);
+}
+
+#[test]
+fn important_faces_get_more_pixels() {
+    let mut mesh = cuboid(DVec3::ONE, [1; 3]).unwrap();
+    let faces = mesh.select_all(Element::Face);
+    unwrap(&mut mesh, &faces, &Options::default()).unwrap();
+    let front = mesh.select(Element::Face, &"front".parse().unwrap());
+    let change = Adjust {
+        scale: DVec2::splat(3.0),
+        turn: 30.0,
+        shift: DVec2::ONE,
+    };
+    adjust(&mut mesh, &front, &change).unwrap();
+    for (even, expected) in [(false, 3.0), (true, 1.0)] {
+        let mut meshes = [mesh.clone()];
+        let options = Packing {
+            even,
+            ..Packing::default()
+        };
+        pack(&mut meshes, together, &options).unwrap();
+        check_all(&meshes);
+        let front = mesh.faces_of(&front).unwrap()[0];
+        let fits = clai_uv::fits(&meshes[0]);
+        let scale = |front_only: bool| {
+            let mut fits = fits.iter().filter(|fit| (fit.face == front) == front_only);
+            fits.next().unwrap().scales.unwrap()[0]
+        };
+        assert!((scale(true) / scale(false) - expected).abs() < 1e-6);
+    }
 }
 
 #[test]

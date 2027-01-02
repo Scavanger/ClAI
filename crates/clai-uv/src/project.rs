@@ -69,6 +69,36 @@ pub fn project(
     set_uvs(mesh, places)
 }
 
+/// A change of texture coordinates, in this order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Adjust {
+    /// Size of the faces in the image compared with before.
+    pub scale: DVec2,
+    /// To the left, in degrees.
+    pub turn: f64,
+    pub shift: DVec2,
+}
+
+/// Scales, turns and moves faces in the image around their middle.
+pub fn adjust(mesh: &mut Mesh, faces: &Selection, change: &Adjust) -> Result<(), EditError> {
+    let faces = mesh.faces_of(faces)?;
+    if change.scale.min_element() <= 0.0 {
+        return crate::refuse("the scale must be larger than zero");
+    }
+    let Some(uvs) = mesh.uvs() else {
+        return crate::refuse("there are no texture coordinates yet, use unwrap or project first");
+    };
+    let halves = faces.iter().flat_map(|&f| mesh.face_halves(f));
+    let places: Vec<(HalfId, DVec2)> = halves.map(|h| (h, uvs[h.index()])).collect();
+    let [min, max] = crate::pack::bounds(places.iter().map(|(_, place)| *place));
+    let (center, turn) = (
+        (min + max) / 2.0,
+        DVec2::from_angle(change.turn.to_radians()),
+    );
+    let moved = |p: DVec2| turn.rotate((p - center) * change.scale) + center + change.shift;
+    set_uvs(mesh, places.into_iter().map(|(h, place)| (h, moved(place))))
+}
+
 fn corners(mesh: &Mesh, faces: &[FaceId]) -> Vec<(FaceId, HalfId, DVec3)> {
     let corners = |&f: &FaceId| mesh.face_halves(f).map(move |h| (f, h));
     let corners = faces.iter().flat_map(corners);

@@ -2860,7 +2860,7 @@ fn objects_share_images() {
     // A mirrored object, a scaled one and instances, of which each mesh counts once
     let source = r#"
         local lamp = group("lamp")
-        local foot = cylinder("foot", {r = 0.1, h = 0.05, parent = lamp})
+        local foot = cylinder("foot", {r = 0.1, h = 0.2, parent = lamp})
         foot:faces("top"):tag("mat.metal")
         box("arm", {0.05, 0.6, 0.05, at = {0.2, 0.3, 0}, parent = lamp}):scale({-2, 1, 1})
         local bolt = cylinder("bolt1", {r = 0.01, h = 0.02, parent = lamp})
@@ -2905,6 +2905,18 @@ fn impossible_textures_are_explained() {
             "the padding must be from 0 to a tenth of the image",
         ),
         (r#"pack(group("empty", {}))"#, "the objects have no faces"),
+        (
+            r#"pack(box("a", 1), {image = 64, density = 100})"#,
+            "the islands do not fit into 64 pixels with 100 for each metre, at most with",
+        ),
+        (
+            r#"pack(box("a", 1), {density = 0})"#,
+            "the density must be larger than zero",
+        ),
+        (
+            r#"box("a", 1):faces("top"):adjust_uv({scale = 2})"#,
+            "there are no texture coordinates yet, use unwrap or project first",
+        ),
         (
             r#"box("a", 1):unwrap({size = 0})"#,
             "the size must be larger than zero",

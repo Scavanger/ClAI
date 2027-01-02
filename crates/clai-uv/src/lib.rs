@@ -16,6 +16,7 @@ mod place;
 mod project;
 mod relax;
 mod seams;
+mod stack;
 mod stats;
 mod surface;
 
@@ -27,7 +28,7 @@ use place::Piece;
 use surface::Surface;
 
 pub use images::{Image, pack};
-pub use project::{Projection, Shape, project};
+pub use project::{Adjust, Projection, Shape, adjust, project};
 pub use stats::{Fit, Stats, density, fits};
 
 /// How a mesh is unwrapped.
@@ -47,20 +48,39 @@ pub struct Options {
 /// How islands are put into an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Packing {
-    /// Width and height of the image in pixels.
-    pub image: u32,
+    /// Width and height of the image in pixels. Without it 1024, or what the density needs.
+    pub image: Option<u32>,
     /// Space between two islands in pixels.
     pub padding: f64,
     /// Whether islands may be turned by 90 degrees.
     pub rotate: bool,
+    /// Pixels for each metre. Without it as many as possible.
+    pub density: Option<f64>,
+    /// Gives all islands the same density. Otherwise, those of a mesh keep their relative sizes.
+    pub even: bool,
+    pub stack: Stack,
+}
+
+/// Which islands may lie on each other, so that they have the same texture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stack {
+    #[default]
+    None,
+    /// Those with the same form.
+    Equal,
+    /// Also those whose form is mirrored.
+    Mirrored,
 }
 
 impl Default for Packing {
     fn default() -> Self {
         Self {
-            image: 1024,
+            image: None,
             padding: 4.0,
             rotate: false,
+            density: None,
+            even: true,
+            stack: Stack::None,
         }
     }
 }
@@ -94,7 +114,6 @@ pub fn unwrap(mesh: &mut Mesh, faces: &Selection, options: &Options) -> Result<u
         false => seams::divide(&mut surface),
     };
     let mut islands = islands::lay_flat(&mut surface, &parts, options)?;
-    let count = islands.len();
     for (faces, island) in &mut islands {
         pack::upright(&surface, faces, island, options.size.is_none());
         if let Some(size) = options.size {
@@ -103,16 +122,16 @@ pub fn unwrap(mesh: &mut Mesh, faces: &Selection, options: &Options) -> Result<u
             pack::tile(mesh, island, normal, size);
         }
     }
+    if options.size.is_none() && !options.only_seams {
+        islands::shorten(&mut surface, &mut islands);
+    }
+    let count = islands.len();
     if options.size.is_none() {
         islands.extend(others(mesh, faces)?);
         let pieces = islands.into_iter();
         let pieces = pieces.map(|(faces, places)| Piece::new(mesh, &faces, places));
         let mut pieces: Vec<Piece> = pieces.collect();
-        let frame = options.packing.frame();
-        let layout = place::arrange(&pieces, frame);
-        for (i, piece) in pieces.iter_mut().enumerate() {
-            layout.put(i, piece, frame);
-        }
+        options.packing.apply(&mut pieces)?;
         set_uvs(mesh, pieces.into_iter().flat_map(|piece| piece.places))?;
     } else {
         set_uvs(mesh, islands.into_iter().flat_map(|(_, places)| places))?;

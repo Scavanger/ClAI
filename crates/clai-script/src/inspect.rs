@@ -293,7 +293,12 @@ fn texture(stats: &clai_uv::Stats) -> String {
             number(1.0 / stats.density)
         ));
     } else {
-        text.push_str(&format!(", {:.0} % of the image", 100.0 * stats.coverage));
+        let pixels = 1024.0 * stats.density;
+        text.push_str(&format!(
+            ", {:.0} % of the image, {} px per m if it has 1024",
+            100.0 * stats.coverage,
+            number(pixels.round())
+        ));
     }
     text.push_str(&format!(", stretch {:.2}", stats.stretch));
     if stats.unmapped > 0 {

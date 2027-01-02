@@ -52,7 +52,7 @@ fn unwrapped(mesh: &mut Mesh, options: &Options) -> Stats {
 #[test]
 fn shapes_get_few_islands_without_distortion() {
     let unit = [1; 3];
-    let shapes: [(&str, Mesh, usize, f64); 9] = [
+    let shapes: [(&str, Mesh, usize, f64); 10] = [
         ("box", cuboid(DVec3::ONE, unit).unwrap(), 6, 1.0),
         ("divided box", cuboid(DVec3::ONE, [4; 3]).unwrap(), 6, 1.0),
         (
@@ -66,13 +66,15 @@ fn shapes_get_few_islands_without_distortion() {
         ("cone", cone([0.5, 0.0], 1.0, 32, 1, true).unwrap(), 2, 1.0),
         ("sheet", grid(DVec2::ONE, [5, 5]).unwrap(), 1, 1.0),
         ("sphere", sphere(1.0, 32, 16).unwrap(), 3, 1.35),
-        ("torus", torus(1.0, 0.2, 48, 16).unwrap(), 1, 1.35),
+        // Long strips are cut into pieces that fit next to each other
+        ("torus", torus(1.0, 0.2, 48, 16).unwrap(), 3, 1.35),
+        ("pipe", cylinder(0.05, 4.0, 16, 20, false).unwrap(), 4, 1.0),
     ];
     for (name, mut mesh, islands, stretch) in shapes {
         let stats = unwrapped(&mut mesh, &Options::default());
         assert_eq!(stats.islands, islands, "{name}");
         assert!(stats.stretch < stretch + 1e-3, "{name}: {stats:?}");
-        assert!(stats.coverage > 0.15, "{name}: {stats:?}");
+        assert!(stats.coverage > 0.3, "{name}: {stats:?}");
     }
 }
 

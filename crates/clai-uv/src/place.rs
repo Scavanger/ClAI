@@ -35,6 +35,39 @@ impl Piece {
         });
         areas.sum()
     }
+
+    /// Takes everything and leaves an empty piece behind.
+    pub fn take(&mut self) -> Self {
+        Self {
+            places: std::mem::take(&mut self.places),
+            triangles: std::mem::take(&mut self.triangles),
+        }
+    }
+
+    /// Turns an island around if the texture on it would be mirrored.
+    pub fn unmirror(&mut self) {
+        let at = |i: u32| self.places[i as usize].1;
+        let areas = self.triangles.iter();
+        let areas = areas.map(|&[a, b, c]| (at(b) - at(a)).perp_dot(at(c) - at(a)));
+        if areas.sum::<f64>() < 0.0 {
+            for (_, place) in &mut self.places {
+                place.x = -place.x;
+            }
+        }
+    }
+
+    /// The centre of its area.
+    pub fn center(&self) -> DVec2 {
+        let at = |i: u32| self.places[i as usize].1;
+        let (mut sum, mut total) = (DVec2::ZERO, 0.0);
+        for &[a, b, c] in &self.triangles {
+            let (a, b, c) = (at(a), at(b), at(c));
+            let area = (b - a).perp_dot(c - a).abs();
+            sum += (a + b + c) / 3.0 * area;
+            total += area;
+        }
+        sum / total.max(f64::MIN_POSITIVE)
+    }
 }
 
 /// The image that islands are put into.
@@ -63,14 +96,12 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
-    /// Moves an island to its place in an image with a size of 1.
-    pub fn put(&self, i: usize, piece: &mut Piece, frame: Frame) {
+    /// How points of an island get to their place in an image with a size of 1.
+    pub fn mover(&self, i: usize, piece: &Piece, frame: Frame) -> impl Fn(DVec2) -> DVec2 + use<> {
         let Spot { turns, corner } = self.spots[i];
+        let scale = self.scale;
         let [min, max] = crate::pack::bounds(piece.places.iter().map(|(_, place)| *place));
-        for (_, place) in &mut piece.places {
-            let point = turned(*place - min, max - min, turns);
-            *place = (point * self.scale + corner) / frame.size;
-        }
+        move |p| (turned(p - min, max - min, turns) * scale + corner) / frame.size
     }
 }
 
@@ -181,6 +212,23 @@ pub(crate) fn arrange(pieces: &[Piece], frame: Frame) -> Layout {
         improve(&mut best, high.min(scale), 4, shaped);
     }
     best
+}
+
+/// Places all islands with a given scale, if there is enough space.
+pub(crate) fn arrange_at(pieces: &[Piece], frame: Frame, scale: f64) -> Option<Layout> {
+    let shapes: Vec<Shape> = pieces.iter().map(Shape::new).collect();
+    let (orders, longest, _) = orders(&shapes);
+    let area: f64 = shapes.iter().map(|shape| shape.area).sum();
+    if longest * scale > frame.size - frame.padding || area * scale * scale > frame.size.powi(2) {
+        return None;
+    }
+    let mut tries = orders.iter();
+    let spots = tries.find_map(|order| on_boxes(&shapes, order, frame, scale));
+    let spots = match spots {
+        None if shapes.len() <= MANY => shaped(&shapes, &orders, frame, scale)?,
+        spots => spots?,
+    };
+    Some(Layout { scale, spots })
 }
 
 /// Tries several ways to place islands by their real shape. Which one is best depends on luck.

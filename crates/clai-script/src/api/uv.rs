@@ -3,10 +3,10 @@
 use super::edit::{edit, select};
 use crate::call::{Args, Call, Fail, Ret, This};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
-use clai_mesh::glam::DAffine3;
+use clai_mesh::glam::{DAffine3, DVec2};
 use clai_mesh::{EditError, Element, Mesh, Seam, Selection};
 use clai_scene::NodeId;
-use clai_uv::{Image, Packing, Projection, Shape};
+use clai_uv::{Adjust, Image, Packing, Projection, Shape, Stack};
 use std::collections::HashSet;
 
 pub const TOPIC: Topic = Topic {
@@ -73,7 +73,18 @@ const PADDING: Param = Param::with(
 const PACK: Options = Options {
     list: None,
     groups: &[&[
-        IMAGE,
+        Param::optional(
+            "image",
+            Kind::Int,
+            "width and height of the image in pixels, 1024 if missing, or as small as the \
+             density allows",
+        ),
+        Param::optional(
+            "density",
+            Kind::Num,
+            "pixels for each metre, as many as fit if missing. Games often use 512 for props \
+             and 1024 for what is seen closely",
+        ),
         PADDING,
         Param::with(
             "rotate",
@@ -88,6 +99,20 @@ const PACK: Options = Options {
             Default::Text("all"),
             "what gets an image of its own: everything together, each of the given objects with \
              all below it, or each tag that starts with mat.",
+        ),
+        Param::with(
+            "stack",
+            Kind::Choice(&["none", "equal", "mirrored"]),
+            Default::Text("none"),
+            "islands with the same form share their pixels, which leaves more for all. With \
+             mirrored also left and right sides, but then text on them is mirrored too",
+        ),
+        Param::with(
+            "even",
+            Kind::Bool,
+            Default::Bool(true),
+            "whether everywhere is the same density. Without it, islands of an object keep their \
+             relative size, as set by adjust_uv",
         ),
     ]],
 };
@@ -193,6 +218,55 @@ tv:faces("front"):inset(0.02):tag("screen"):project("plane")"#,
         },
     },
     Func {
+        on: On::Selection,
+        name: "adjust_uv",
+        params: &[],
+        options: Options {
+            list: None,
+            groups: &[&[
+                Param::optional(
+                    "move",
+                    Kind::Flat,
+                    "way to the right and up, where 1 is the whole image",
+                ),
+                Param::optional(
+                    "scale",
+                    Kind::FlatSize,
+                    "size in the image compared with before. With 2, a texture that repeats is \
+                     half as large on the model",
+                ),
+                Param::with(
+                    "turn",
+                    Kind::Num,
+                    Default::Num(0.0),
+                    "degrees to the left around their middle",
+                ),
+            ]],
+        },
+        returns: "selection",
+        doc: "Moves, scales and turns the place of faces in the image. Use it to shift a texture \
+              that repeats, or to give important faces more pixels before pack with even = \
+              false.",
+        example: r#"local wall = box("wall", {3, 2.5, 0.2}):project("box", {size = 1})
+-- The bricks start with half a stone
+wall:faces("front"):adjust_uv({move = {0.125, 0}})
+local radio = box("radio", {0.3, 0.2, 0.1, at = {0, 2, 0}}):unwrap()
+radio:faces("front"):adjust_uv({scale = 2})
+pack(radio, {even = false})"#,
+        run: |call| {
+            let args = &call.args;
+            let change = Adjust {
+                scale: args.opt("scale")?.unwrap_or(DVec2::ONE),
+                turn: args.get("turn")?,
+                shift: args.opt("move")?.unwrap_or(DVec2::ZERO),
+            };
+            select(call, |mesh, faces| {
+                clai_uv::adjust(mesh, faces, &change)?;
+                Ok(faces.clone())
+            })
+        },
+    },
+    Func {
         on: On::Global,
         name: "pack",
         params: &[Param::required(
@@ -201,14 +275,17 @@ tv:faces("front"):inset(0.02):tag("screen"):project("plane")"#,
             "objects with everything below them",
         )],
         options: PACK,
-        returns: "{images, islands, used, density}",
+        returns: "{images, islands, stacked, image, used, density}",
         doc: "Lets objects share one image, so that an engine draws them at once. Everywhere is \
               the same number of pixels for each metre. What has no texture coordinates is \
-              unwrapped first. Returns the used part of the image, 0.8 is good, and the pixels \
-              for each metre, both of the worst image if there are several.",
+              unwrapped first. Returns the size of the image, its used part, of which 0.8 is \
+              good, and the pixels for each metre. If there are several images, these are the \
+              largest size and the lowest other values.",
         example: r#"local barrel = cylinder("barrel", {r = 0.3, h = 0.9, seg = 32})
 local crate = box("crate", {0.6, 0.6, 0.6, at = {1, 0, 0}})
-print(pack({barrel, crate}, {image = 2048}))"#,
+print(pack({barrel, crate}, {image = 2048}))
+-- All sides of the crate show the same boards
+print(pack({barrel, crate}, {density = 512, stack = "equal"}))"#,
         run: pack,
     },
     Func {
@@ -250,9 +327,9 @@ fn unwrap_options(args: &Args) -> Result<clai_uv::Options, Fail> {
         straighten: args.get("straighten")?,
         size: args.opt("size")?,
         packing: Packing {
-            image: args.get("image")?,
+            image: args.opt("image")?,
             padding: args.get("padding")?,
-            rotate: false,
+            ..Packing::default()
         },
     })
 }
@@ -261,9 +338,16 @@ fn unwrap_options(args: &Args) -> Result<clai_uv::Options, Fail> {
 fn pack(call: &mut Call) -> Result<Ret, Fail> {
     let args = &call.args;
     let packing = Packing {
-        image: args.get("image")?,
+        image: args.opt("image")?,
         padding: args.get("padding")?,
         rotate: args.get("rotate")?,
+        density: args.opt("density")?,
+        even: args.get("even")?,
+        stack: match args.get::<String>("stack")?.as_str() {
+            "equal" => Stack::Equal,
+            "mirrored" => Stack::Mirrored,
+            _ => Stack::None,
+        },
     };
     let by: String = args.get("by")?;
     let objects: Vec<NodeId> = args.get("objects")?;
@@ -339,12 +423,13 @@ fn pack(call: &mut Call) -> Result<Ret, Fail> {
 /// What the images have in common, for a script.
 fn describe(images: &[Image]) -> Ret {
     let least = |value: fn(&Image) -> f64| images.iter().map(value).fold(f64::INFINITY, f64::min);
+    let sum = |value: fn(&Image) -> usize| Ret::count(images.iter().map(value).sum());
+    let largest = images.iter().map(|image| image.size).max().unwrap_or(0);
     let fields = [
         ("images", Ret::count(images.len())),
-        (
-            "islands",
-            Ret::count(images.iter().map(|i| i.islands).sum()),
-        ),
+        ("islands", sum(|image| image.islands)),
+        ("stacked", sum(|image| image.stacked)),
+        ("image", Ret::count(largest as usize)),
         ("used", Ret::Num(least(|image| image.used))),
         ("density", Ret::Num(least(|image| image.density))),
     ];
