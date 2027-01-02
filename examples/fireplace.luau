@@ -65,8 +65,8 @@ for i, log in {{-0.13, 0.125, 0.06}, {0.0, 0.125, 0.065}, {0.13, 0.125, 0.055}, 
   local x, y, r = table.unpack(log)
   local part = cylinder("log" .. i, {r = r, h = 0.3 + 0.03 * i, seg = 18, hseg = 3, at = {x, y, 0.1}, rot = {90, 0, 0}, parent = logs})
   part:edges({sharp = 30}):bevel(0.004)
-  part:faces("side"):tag("mat.bark")
-  part:faces("top | bottom"):tag("mat.wood")
+  part:faces():tag("mat.bark")
+  part:faces("top | bottom"):untag("mat.bark"):tag("mat.wood")
   part:unwrap()
 end
 
