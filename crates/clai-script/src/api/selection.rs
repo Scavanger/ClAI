@@ -269,7 +269,7 @@ can:edges({near = {0, 0.05, 0.1}}):loop():tag("ring")"#,
         params: STEPS,
         options: Options::NONE,
         returns: "selection",
-        doc: "Removes the outermost elements, the opposite of grow.",
+        doc: "Removes the outermost elements. It is the opposite of grow.",
         example: r#"print(#sphere("ball", {r = 1}):faces("upper"):shrink(2))"#,
         run: |call| {
             let steps = call.args.get("steps")?;

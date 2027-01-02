@@ -8,6 +8,7 @@ pub mod curves;
 pub mod deform;
 pub mod edit;
 pub mod files;
+pub mod game;
 pub mod landscape;
 pub mod modify;
 pub mod object;

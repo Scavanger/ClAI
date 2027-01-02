@@ -201,7 +201,7 @@ torus("tyre", {r = 0.3, tube = 0.08, rot = {90, 0, 0}})
 prism(name, {n, r, h, caps=true, at={0, 0, 0}, rot={0, 0, 0}, [parent], anchor="center"}) -> object
 ```
 
-Creates a regular prism along Y, for example a hexagonal nut, with the face tags top, bottom, side, and side1, side2 and so on, from the front side towards +X.
+Creates a regular prism along Y with the face tags top, bottom, side, and side1, side2 and so on, from the front towards +X. Six sides make a hexagonal nut.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -539,10 +539,10 @@ print(box("crate", {1, 0.6, 0.6}):bounds().size.x)
 ### stats
 
 ```
-object:stats() -> {verts, edges, faces, tris, quads, ngons, closed, area, volume}
+object:stats() -> {verts, edges, faces, tris, quads, ngons, triangles, closed, area, volume}
 ```
 
-Counts the elements of the mesh and measures it in scene coordinates. The volume is missing if the mesh is not closed, and negative if it is inside out.
+Counts the elements of the mesh and measures it in scene coordinates. Every face is one of tris, quads and ngons, while triangles is what engines draw. The volume is missing if the mesh is not closed, and negative if it is inside out.
 
 ```lua
 print(cylinder("can", {r = 0.03, h = 0.1}):stats())
@@ -851,7 +851,7 @@ print(#sphere("ball", {r = 1}):faces("top"):grow(2))
 selection:shrink([steps]) -> selection
 ```
 
-Removes the outermost elements, the opposite of grow.
+Removes the outermost elements. It is the opposite of grow.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
@@ -2773,7 +2773,7 @@ box("crate", 1):scale({2, 1, 1}):apply()
 
 ## check
 
-Find and repair faults, check size, contact and number of triangles, and compare the outline with an image. Inspecting a scene and exporting it report faults and floating parts on their own.
+Find and repair faults, check sizes and contact, and compare with an image. Inspecting a scene and exporting it report faults and floating parts on their own.
 
 ### lint
 
@@ -2904,4 +2904,74 @@ for width = 0.2, 1, 0.1 do
   body:delete()
 end
 print(best)
+```
+
+## game
+
+Fewer triangles, levels of detail and collision hulls. Finish the model first: export_game makes everything again from the current state, and the scene keeps only the model itself.
+
+### reduce
+
+```
+object:reduce({[tris], [error]}) -> object
+```
+
+Removes the details that matter least, from the object and everything below it, until the number of triangles or the error is reached. Borders of your own tags, such as mat.wood, and of texture coordinates stay, and closed meshes stay closed. Do it at the end, since loops and the edges of bevels are gone afterwards.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `tris` | whole number |  | how many triangles may remain |
+| `error` | number |  | how far the surface may move, as a length |
+
+```lua
+local ball = sphere("ball", {r = 0.5, seg = 48})
+ball:duplicate("far"):move({1.5, 0, 0}):reduce({tris = 200})
+ball:reduce({error = 0.002})
+print(ball:stats().triangles)
+```
+
+### hulls
+
+```
+object:hulls([max], {error=0.05, verts=32}) -> list of objects
+```
+
+Creates convex hulls around the object and everything below it, as engines need them for collisions. They are new objects in the same place, named like table_hull1. export_game makes its own, so delete these after a look at them.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `max` | whole number | `8` | largest number of hulls |
+| `error` | number | `0.05` | how much larger than the shape the hulls may be, 0.05 is 5 % of its volume |
+| `verts` | whole number | `32` | largest number of vertices of a hull |
+
+```lua
+local table = box("table", {1, 0.05, 1, at = {0, 0.7, 0}})
+for x = -1, 1, 2 do
+  table:union(box("leg" .. x, {0.05, 0.7, 0.9, at = {x * 0.4, 0.35, 0}}))
+end
+print(#table:hulls(4))
+```
+
+### export_game
+
+```
+export_game(path, [objects], {[lods], hulls=8, error=0.05, verts=32, engine="unity"}) -> text
+```
+
+Writes objects like export does, with levels of detail and collision hulls. An object table becomes a group with table_LOD0, table_LOD1 and so on, and its hulls. Levels that would save less than a tenth are left out. Returns what each object got.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | required | file name with extension |
+| `objects` | object or list of objects |  | each of them gets its own levels and hulls, together with everything below it, all objects without a parent if missing |
+| `lods` | number or list of numbers |  | triangles of each further level, up to 1 as a part of all, above as a number, {0.5, 0.25, 0.1} if missing, {} for none |
+| `hulls` | whole number | `8` | largest number of collision hulls of each object, 0 for none |
+| `error` | number | `0.05` | how much larger than the shape the hulls may be, 0.05 is 5 % of its volume |
+| `verts` | whole number | `32` | largest number of vertices of a hull |
+| `engine` | "unity" or "godot" or "unreal" | `"unity"` | how the hulls are named: table_col1, table_col1-convcolonly or UCX_table_LOD0_01 |
+
+```lua
+local vase = lathe("vase", {{0, 0}, {0.1, 0}, {0.15, 0.2}, {0.05, 0.3}, {0, 0.3}})
+print(export_game("vase.glb"))
+export_game("vase_godot.glb", vase, {lods = {}, hulls = 1, engine = "godot"})
 ```

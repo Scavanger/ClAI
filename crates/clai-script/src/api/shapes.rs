@@ -288,8 +288,8 @@ const FUNCS: &[Func] = &[
             ],
         },
         returns: "object",
-        doc: "Creates a regular prism along Y, for example a hexagonal nut, with the face tags top, \
-              bottom, side, and side1, side2 and so on, from the front side towards +X.",
+        doc: "Creates a regular prism along Y with the face tags top, bottom, side, and side1, side2 \
+              and so on, from the front towards +X. Six sides make a hexagonal nut.",
         example: r#"prism("nut", {n = 6, r = 0.01, h = 0.008})"#,
         run: |call| {
             let mesh = primitives::prism(

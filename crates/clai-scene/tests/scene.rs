@@ -272,6 +272,23 @@ fn instances_are_edited_together() {
 }
 
 #[test]
+fn all_instances_get_a_new_mesh() {
+    let mut scene = Scene::new();
+    let first = scene.add("lamp", cube()).unwrap();
+    let copy = scene.duplicate(first, "copy").unwrap();
+    let second = scene.copy(&[first], "lamp2", true).unwrap();
+    let mesh = cube();
+    scene.set_mesh(second, mesh.clone()).unwrap();
+    for (id, is_new) in [(first, true), (second, true), (copy, false)] {
+        let is_same = Arc::ptr_eq(scene.mesh(id).unwrap(), mesh.as_ref().unwrap());
+        assert_eq!(is_same, is_new);
+    }
+    scene.set_mesh(first, None).unwrap();
+    assert!(scene.mesh(second).is_err());
+    assert_eq!(scene.node(second).unwrap().link(), None);
+}
+
+#[test]
 fn removing_a_node_removes_everything_below() {
     let (mut scene, [car, front, hub]) = car();
     assert_eq!(scene.remove(front), Ok(2));

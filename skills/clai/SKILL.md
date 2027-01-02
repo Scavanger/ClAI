@@ -213,6 +213,18 @@ The preview window is for the user, you cannot see it. Open it with `session` an
 
 An image costs about width x height / 750 tokens, so the default is about 850. For a quick look, `views: ["persp"]` with `size: 400` is enough.
 
+## For game engines
+
+When the model is finished, `export_game` writes it with simpler versions for a distance and with convex hulls for collisions. It makes them from the current state, so nothing has to be kept up to date, and the scene stays as it is. See `docs` with `game`:
+
+```lua
+local lamp = lathe("lamp", {{0, 0}, {0.1, 0}, {0.1, 0.02}, {0.02, 0.04}, {0.02, 1.5}, {0.12, 1.6}, {0, 1.7}})
+print(export_game("lamp.glb", lamp, {lods = {0.5, 0.2}, hulls = 4, engine = "godot"}))
+```
+
+- Everything in the list of objects gets its own levels, together with what is below it. Put the parts of one prop below one object.
+- `reduce` lowers the number of triangles of the model itself. First try it with a `duplicate`, and look at both.
+
 ## Limits of this version
 
 There are no functions yet for UVs or materials. Use `mesh` with your own points and faces for shapes that nothing else can make.

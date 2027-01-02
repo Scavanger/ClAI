@@ -4,7 +4,7 @@ use super::EditError;
 use super::draft::{Draft, DraftCorner, DraftFace};
 use super::join::{Cells, root};
 use crate::attr::{Domain, NORMAL};
-use crate::id::{FaceId, HalfId, REMOVED, VertId};
+use crate::id::{EdgeId, FaceId, HalfId, REMOVED, VertId};
 use crate::lint::{NO_LENGTH, SAME_PLACE};
 use crate::mesh::Mesh;
 use crate::select::Selection;
@@ -230,16 +230,27 @@ impl Mesh {
                 done.degenerate += 1;
                 continue;
             };
-            // The neighbour keeps all of its tags
-            let old = (self.face_tags[f.index()], self.face_surfaces[f.index()]);
-            self.face_tags[f.index()] = self.face_tags[other.index()];
-            self.face_surfaces[f.index()] = self.face_surfaces[other.index()];
-            let edge = Selection::of_edges(self, [edge]);
-            match self.dissolve(&edge) {
-                Ok(_) => done.degenerate += 1,
-                Err(_) => (self.face_tags[f.index()], self.face_surfaces[f.index()]) = old,
+            if let Ok(mesh) = self.absorb(f, edge, other) {
+                *self = mesh;
+                done.degenerate += 1;
             }
         }
         debug_assert!(self.attrs(Domain::Face).is_consistent(self.face_half.len()));
+    }
+
+    /// The mesh without an edge, where the face on one side becomes a part of the other.
+    fn absorb(&self, f: FaceId, edge: EdgeId, other: FaceId) -> Result<Self, EditError> {
+        let mut edges = vec![false; self.halves.len() / 2];
+        edges[edge.index()] = true;
+        let (joined, mut draft) = self.joined(&edges, &vec![false; self.points.len()])?;
+        // The other face keeps its index and everything else
+        for face in draft.faces.iter_mut().filter(|face| joined == [face.like]) {
+            face.id = Some(other);
+            face.like = other;
+            face.tags = self.face_tags[other.index()];
+            face.surface = self.face_surfaces[other.index()];
+        }
+        debug_assert!(joined == [f.min(other)]);
+        Ok(draft.build()?.mesh)
     }
 }

@@ -14,8 +14,7 @@ use std::rc::Rc;
 
 pub const TOPIC: Topic = Topic {
     name: "check",
-    doc: "Find and repair faults, check size, contact and number of triangles, and compare the \
-          outline with an image. Inspecting a scene and exporting it report faults and floating \
+    doc: "Find and repair faults, check sizes and contact, and compare with an image. Inspecting a scene and exporting it report faults and floating \
           parts on their own.",
     is_special: true,
     funcs: FUNCS,

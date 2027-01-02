@@ -462,6 +462,22 @@ impl Scene {
         mesh.ok_or_else(|| SceneError::NoMesh(node.name.to_string()))
     }
 
+    /// Gives a node and its other instances another mesh, or makes them groups.
+    pub fn set_mesh(&mut self, id: NodeId, mesh: Option<Arc<Mesh>>) -> Result<(), SceneError> {
+        let node = self.node_mut(id)?;
+        node.mesh = mesh.clone();
+        if let Some(link) = node.link {
+            let nodes = self.nodes.values_mut();
+            for node in nodes.filter(|node| node.link == Some(link)) {
+                node.mesh = mesh.clone();
+                if mesh.is_none() {
+                    node.link = None;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The mesh for editing, which also changes the other instances of the node. Other nodes and
     /// snapshots that share the mesh keep it as it is.
     pub fn mesh_mut(&mut self, id: NodeId) -> Result<MeshMut<'_>, SceneError> {

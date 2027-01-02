@@ -32,6 +32,7 @@ embedded-graphics = { version = "0.8", default-features = false }
 gltf = { version = "1.4", default-features = false, features = ["names"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 manifold3d = { version = "0.5.1", default-features = false }
+meshopt = "0.7"
 mlua = { version = "0.12", features = ["luau"] }
 png = "0.18"
 pollster = "1"

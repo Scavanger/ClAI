@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply, repair",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply, repair, reduce, hulls",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -2566,4 +2566,168 @@ fn expectations_become_warnings() {
         "{}",
         error.message
     );
+}
+
+#[test]
+fn details_are_reduced() {
+    let printed = output(
+        r#"
+        local ball = sphere("ball", {r = 1, seg = 48})
+        local all = ball:stats().triangles
+        local copy = ball:duplicate("copy"):reduce({tris = 300})
+        local fine = ball:duplicate("fine"):reduce({error = 0.01})
+        print(copy:stats().triangles <= 300, copy:stats().closed)
+        print(fine:stats().triangles < all, fine:stats().triangles > 300, ball:stats().triangles == all)
+
+        -- Everything below an object and all instances
+        local lamp = cylinder("lamp", {r = 0.1, h = 1, seg = 32})
+        sphere("bulb", {r = 0.2, seg = 48, at = {0, 0.6, 0}}):parent(lamp)
+        local other = lamp:instance("other")
+        other:reduce({tris = 200})
+        local bulb = lamp:children()[1]:stats().triangles
+        print(lamp:stats().triangles + bulb <= 200, bulb == other:children()[1]:stats().triangles)
+
+        -- The error is a length in the scene
+        local big = sphere("big", {r = 1, seg = 48}):scale(10):reduce({error = 0.1})
+        print(math.abs(big:stats().triangles / fine:stats().triangles - 1) < 0.1)
+
+        -- Materials keep their border
+        local sign = box("sign", {1, 1, 0.1, seg = 8})
+        sign:faces("front"):tag("mat.metal")
+        sign:reduce({tris = 12})
+        print(#sign:faces("mat.metal"), sign:stats().triangles)
+        "#,
+    );
+    assert_eq!(
+        printed,
+        ["true true", "true true true", "true true", "true", "1 12"]
+    );
+}
+
+#[test]
+fn hulls_surround_objects() {
+    let printed = output(
+        r#"
+        local table = box("table", {1, 0.1, 1, at = {3, 1, 0}})
+        for x = -1, 1, 2 do
+            box("leg" .. x, {0.1, 1, 0.1, at = {3 + x * 0.4, 0.5, 0}}):parent(table)
+        end
+        table:rotate({0, 30, 0})
+        local hulls = table:hulls()
+        print(#hulls, hulls[1], hulls[3], #table:children())
+        local volume = 0
+        for _, hull in hulls do
+            volume += hull:stats().volume
+            hull:delete()
+        end
+        print(volume)
+        local one = table:hulls(1, {verts = 6})[1]
+        print(one:stats().verts, one:stats().closed)
+        "#
+        .replace(
+            "near(",
+            "(function(a, b, e) return (a - b).magnitude < e end)(",
+        )
+        .as_str(),
+    );
+    assert_eq!(
+        printed,
+        [
+            "3 table_hull1 (8v 6f) table_hull3 (8v 6f) 2",
+            "0.12",
+            "6 true"
+        ]
+    );
+}
+
+#[test]
+fn games_get_levels_and_hulls() {
+    let directory = std::env::temp_dir().join(format!("clai-game-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let settings = Settings {
+        files: Some(FileAccess::new(&directory, &[]).unwrap()),
+        ..Settings::default()
+    };
+    let mut scene = Scene::new();
+    let mut run = |source: &str| run(&mut scene, "test.luau", source, &settings);
+    let source = r#"
+        local post = cylinder("post", {r = 0.1, h = 1, seg = 64, at = {0, 0.5, 0}})
+        sphere("knob", {r = 0.12, seg = 48, at = {0, 1, 0}}):parent(post)
+        post:instance("post2"):move({1, 0, 0})
+        box("crate", {1, at = {3, 0.5, 0}})
+        print(export_game("a.glb"))
+        export_game("b.glb", {"post"}, {lods = 100, hulls = 1, engine = "godot"})
+        export_game("c.glb", {"post", "knob"}, {lods = {}, engine = "unreal"})
+    "#;
+    let report = run(source).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let lines: Vec<&str> = report.log[0].lines().collect();
+    assert_eq!(lines[2], "crate: LOD0 12 triangles, 1 hull");
+    assert_eq!(lines[1], lines[0].replace("post", "post2"));
+    assert!(
+        lines[0].contains(", LOD3 ") && lines[0].ends_with(", 2 hulls"),
+        "{}",
+        lines[0]
+    );
+    // Nothing of this stays in the scene
+    assert_eq!(report.changes.len(), 5);
+
+    let names = r#"
+        local function names(object, before)
+            print(before .. object:name())
+            local children = object:children()
+            table.sort(children, function(a, b) return a:name() < b:name() end)
+            for _, child in children do names(child, before .. " ") end
+        end
+        while #find("*") > 0 do find("*")[1]:delete() end
+        names(import("FILE"), "")
+    "#;
+    let mut names = |file: &str| run(&names.replace("FILE", file)).unwrap().log;
+    let post = [
+        "post",
+        " post_LOD0",
+        "  knob",
+        " post_LOD1",
+        "  post_LOD1.knob",
+        " post_col1-convcolonly",
+    ];
+    assert_eq!(names("b.glb"), post);
+    assert_eq!(
+        names("c.glb"),
+        ["post", " UCX_post_01", " UCX_post_02", " knob"]
+    );
+    let all = names("a.glb");
+    assert!(all.contains(&"  post2_LOD3".to_owned()), "{all:?}");
+    assert!(all.contains(&"  crate_col1".to_owned()), "{all:?}");
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn impossible_reductions_are_explained() {
+    for (source, expected) in [
+        (
+            "box('a', 1):reduce()",
+            "reduce: give 'tris', 'error' or both",
+        ),
+        (
+            "box('a', 1):reduce({error = -1})",
+            "reduce: the error must not be negative",
+        ),
+        ("group('a'):reduce({tris = 5})", "reduce: 'a' has no faces"),
+        ("box('a', 1):hulls(0)", "hulls: 'max' must be at least 1"),
+        (
+            "box('a', 1):hulls(1, {verts = 3})",
+            "hulls: 'verts' must be from 4 to 255, got 3",
+        ),
+        (
+            "box('a', 1) export_game('a.glb', nil, {lods = {0}})",
+            "export_game: 'lods' must be larger than 0",
+        ),
+        (
+            "box('a', 1):decimate()",
+            "object has no function 'decimate', did you mean 'reduce'?",
+        ),
+    ] {
+        assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
 }

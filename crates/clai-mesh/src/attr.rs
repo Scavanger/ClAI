@@ -126,6 +126,12 @@ macro_rules! attr_types {
                 }
             }
 
+            fn is_same(&self, a: usize, b: usize) -> bool {
+                match self {
+                    $(Values::$variant(v) => v[a] == v[b]),*
+                }
+            }
+
             fn mix(&mut self, [a, b]: [usize; 2], t: f64, to: usize) {
                 match self {
                     $(Values::$variant(v) => v[to] = AttrType::mix(v[a], v[b], t)),*
@@ -292,6 +298,12 @@ impl Layers {
         for (_, values) in &mut self.layers {
             values.copy(from, to);
         }
+    }
+
+    /// Whether two entries are equal in all layers except for one.
+    pub(crate) fn is_same(&self, a: usize, b: usize, except: &str) -> bool {
+        let mut layers = self.layers.iter().filter(|(name, _)| name != except);
+        layers.all(|(_, values)| values.is_same(a, b))
     }
 
     /// Sets every layer's entry `to` to the value at `t` between two other entries.

@@ -184,6 +184,39 @@ impl Tree {
         best
     }
 
+    /// The closest triangle to a point among those that are accepted.
+    pub fn nearest(&self, point: DVec3, accepts: impl Fn(&Triangle) -> bool) -> Option<&Triangle> {
+        let away = |node: u32| {
+            let bounds = self.nodes[node as usize].bounds;
+            point.clamp(bounds.min, bounds.max).distance(point)
+        };
+        let mut best: Option<(f64, &Triangle)> = None;
+        let mut open = match self.nodes.is_empty() {
+            true => Vec::new(),
+            false => vec![(away(0), 0)],
+        };
+        while let Some((least, node)) = open.pop() {
+            let limit = best.map_or(f64::INFINITY, |(distance, _)| distance);
+            if least >= limit {
+                continue;
+            }
+            if !self.is_leaf(node) {
+                let mut next = self.halves(node).map(|node| (away(node), node));
+                // The closer one comes next
+                next.sort_by(|a, b| b.0.total_cmp(&a.0));
+                open.extend(next);
+                continue;
+            }
+            for triangle in self.own(node) {
+                let distance = closest_on_triangle(point, triangle.points).distance(point);
+                if distance < best.map_or(limit, |(distance, _)| distance) && accepts(triangle) {
+                    best = Some((distance, triangle));
+                }
+            }
+        }
+        best.map(|(_, triangle)| triangle)
+    }
+
     /// Whether a point is inside the closed surfaces that the triangles form.
     pub fn encloses(&self, point: DVec3) -> bool {
         // One ray may hit an edge between two triangles, but hardly two of them
