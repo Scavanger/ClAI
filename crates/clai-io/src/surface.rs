@@ -3,6 +3,7 @@
 use crate::IoError;
 use clai_mesh::glam::{DVec2, DVec3, DVec4};
 use clai_mesh::{Built, Domain, Mesh, Polygons, Repairs, Selection, attr, to_tag_name};
+use std::collections::HashMap;
 
 /// Polygons as they are read from a file. Corner data is empty or has one entry per corner.
 #[derive(Default)]
@@ -13,9 +14,23 @@ pub struct Surface {
     pub colors: Vec<Option<DVec4>>,
     /// Names and the faces that have them.
     pub tags: Vec<(String, Vec<usize>)>,
+    /// Points by their coordinates, see [`Surface::joined_point`].
+    places: HashMap<[u64; 3], u32>,
 }
 
 impl Surface {
+    /// Adds a point, or finds the one that is already there. For formats that store a point
+    /// once for each face or normal. Without it, their surfaces would fall apart.
+    pub fn joined_point(&mut self, point: DVec3) -> u32 {
+        // Zero and minus zero are the same place
+        let key = point.to_array().map(|n| (n + 0.0).to_bits());
+        let polygons = &mut self.polygons;
+        *self
+            .places
+            .entry(key)
+            .or_insert_with(|| polygons.point(point))
+    }
+
     pub fn tag(&mut self, name: &str, face: usize) {
         match self.tags.iter_mut().find(|(n, _)| n == name) {
             Some((_, faces)) => faces.push(face),

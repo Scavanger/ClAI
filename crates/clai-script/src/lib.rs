@@ -87,7 +87,7 @@ mod tests {
             let report = result.unwrap_or_else(|error| panic!("{}: {error:?}", topic.name));
             assert!(report.warnings.is_empty(), "{}: {report:?}", topic.name);
         }
-        assert!(directory.join("models/crate.obj").is_file());
+        assert!(directory.join("models/crate.fbx").is_file());
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

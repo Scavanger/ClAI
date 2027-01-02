@@ -1,6 +1,6 @@
 //! `clai view`: shows a file in a window and follows its changes.
 
-use clai_io::{Format, IoError, project};
+use clai_io::{Format, IoError, Layout, project};
 use clai_render::preview;
 use clai_scene::Scene;
 use std::path::{Component, Path, PathBuf};
@@ -12,7 +12,7 @@ const INTERVAL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, clap::Args)]
 pub struct Options {
-    /// A model (.glb, .gltf, .obj) or a project (.clai)
+    /// A model, such as a .glb or .obj file, or a project (.clai)
     file: PathBuf,
 }
 
@@ -105,8 +105,15 @@ impl Source {
         };
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         let mut scene = Scene::new();
-        let imported = clai_io::import(&mut scene, format, &name, &bytes, &mut read_other)
-            .map_err(|error| format!("'{shown}': {error}"))?;
+        let imported = clai_io::import(
+            &mut scene,
+            format,
+            Layout::default(),
+            &name,
+            &bytes,
+            &mut read_other,
+        )
+        .map_err(|error| format!("'{shown}': {error}"))?;
         for warning in imported.warnings {
             eprintln!("{shown}: {warning}");
         }
@@ -182,13 +189,22 @@ mod tests {
         clai_io::import(
             &mut scene,
             Format::Obj,
+            Layout::default(),
             "part",
             TRIANGLE.as_bytes(),
             &mut |_| unreachable!(),
         )
         .unwrap();
         let objects = scene.children(None);
-        let files = clai_io::export(&scene, &objects, Format::Gltf, "model.gltf").unwrap();
+        let files = clai_io::export(
+            &scene,
+            &objects,
+            Format::Gltf,
+            Layout::default(),
+            "model.gltf",
+        )
+        .unwrap()
+        .files;
         assert_eq!(files.len(), 2);
         for file in &files {
             fs::write(directory.join(&file.name), &file.bytes).unwrap();

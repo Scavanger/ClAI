@@ -2,13 +2,14 @@
 
 use super::data;
 use crate::surface::Surface;
-use crate::{Imported, IoError};
+use crate::tree::{Above, Tree};
+use crate::{Imported, IoError, materials};
 use clai_mesh::Mesh;
 use clai_mesh::glam::{DAffine3, DMat4, DQuat, DVec2, DVec3, DVec4};
-use clai_scene::{NodeId, Scene, Transform};
+use clai_scene::{Scene, Transform};
 use gltf::json::validation::Validate;
 use gltf::mesh::Mode;
-use gltf::{Document, Gltf, Node, Semantic};
+use gltf::{Document, Gltf, Material, Node, Semantic};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -31,17 +32,12 @@ pub fn import(
     check(&file.document)?;
     let buffers = data::buffers(&mut file, read)?;
     let mut importer = Importer {
-        scene,
-        name,
+        tree: Tree::new(scene, name),
         buffers,
         meshes: HashMap::new(),
-        result: Imported::default(),
     };
     importer.nodes(&file.document)?;
-    let mut result = importer.result;
-    if result.roots.is_empty() {
-        return Err(IoError::new("the file has no objects"));
-    }
+    let mut result = importer.tree.finish()?;
     result.warnings.extend(left_out(&file.document));
     Ok(result)
 }
@@ -78,7 +74,10 @@ fn check(document: &Document) -> Result<(), IoError> {
 fn left_out(document: &Document) -> Option<String> {
     let morphed = document.meshes().flat_map(|mesh| mesh.primitives());
     let counts = [
-        (document.materials().count(), "materials"),
+        (
+            document.materials().filter(has_color).count(),
+            "colours of materials",
+        ),
         (document.textures().count(), "textures"),
         (document.skins().count(), "skins"),
         (document.animations().count(), "animations"),
@@ -88,21 +87,20 @@ fn left_out(document: &Document) -> Option<String> {
             "meshes with morph targets",
         ),
     ];
-    let present: Vec<String> = counts
-        .iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect();
-    (!present.is_empty()).then(|| format!("not imported: {}", present.join(", ")))
+    crate::left_out(&counts)
+}
+
+/// Names of materials become tags, but their colours are lost.
+fn has_color(material: &Material) -> bool {
+    let color = material.pbr_metallic_roughness().base_color_factor();
+    color != [1.0; 4] || material.emissive_factor() != [0.0; 3]
 }
 
 struct Importer<'a> {
-    scene: &'a mut Scene,
-    name: &'a str,
+    tree: Tree<'a>,
     buffers: Vec<Vec<u8>>,
     /// Meshes by index, so that several nodes can share one.
     meshes: HashMap<usize, Option<Arc<Mesh>>>,
-    result: Imported,
 }
 
 impl Importer<'_> {
@@ -110,7 +108,7 @@ impl Importer<'_> {
         let scene = document
             .default_scene()
             .or_else(|| document.scenes().next());
-        let mut queue: Vec<(Node, Option<NodeId>)> = match scene {
+        let mut queue: Vec<(Node, Option<Above>)> = match scene {
             Some(scene) => scene.nodes().map(|node| (node, None)).collect(),
             None => {
                 let mut is_child = vec![false; document.nodes().count()];
@@ -131,21 +129,18 @@ impl Importer<'_> {
                     node.index()
                 )));
             }
-            let id = self.node(&node, parent)?;
-            if parent.is_none() {
-                self.result.roots.push(id);
-            }
-            queue.extend(node.children().map(|child| (child, Some(id))));
+            let above = self.node(&node, parent)?;
+            queue.extend(node.children().map(|child| (child, Some(above))));
         }
         Ok(())
     }
 
-    fn node(&mut self, node: &Node, parent: Option<NodeId>) -> Result<NodeId, IoError> {
+    fn node(&mut self, node: &Node, above: Option<Above>) -> Result<Above, IoError> {
         let wanted = node.name().filter(|name| !name.trim().is_empty());
-        let mesh_name = node.mesh().and_then(|mesh| mesh.name().map(str::to_owned));
-        let wanted = wanted.map(str::to_owned).or(mesh_name);
-        let name = self.scene.free_name(wanted.as_deref().unwrap_or(self.name));
-        let mesh = match node.mesh() {
+        let mesh = node.mesh();
+        let wanted = wanted.or_else(|| mesh.as_ref()?.name());
+        let name = self.tree.free_name(wanted);
+        let mesh = match mesh {
             Some(mesh) => match self.meshes.get(&mesh.index()) {
                 Some(known) => known.clone(),
                 None => {
@@ -156,24 +151,30 @@ impl Importer<'_> {
             },
             None => None,
         };
-        let id = self.scene.add(&name, mesh).map_err(IoError::new)?;
-        let transform = transform(node).unwrap_or_else(|| {
-            let warning = format!("{name}: skewed or flat transform ignored");
-            self.result.warnings.push(warning);
-            Transform::IDENTITY
-        });
-        self.scene
-            .attach(id, parent, transform)
-            .map_err(IoError::new)?;
-        Ok(id)
+        match node.transform() {
+            gltf::scene::Transform::Matrix { matrix } => {
+                let matrix = DMat4::from_cols_array_2d(&matrix.map(|column| column.map(f64::from)));
+                self.tree
+                    .add(above, &name, DAffine3::from_mat4(matrix), mesh)
+            }
+            gltf::scene::Transform::Decomposed {
+                translation,
+                rotation,
+                scale,
+            } => {
+                let transform = Transform {
+                    translation: DVec3::from_array(translation.map(f64::from)),
+                    rotation: DQuat::from_array(rotation.map(f64::from)).normalize(),
+                    scale: DVec3::from_array(scale.map(f64::from)),
+                };
+                self.tree.add_at(above, &name, transform, mesh)
+            }
+        }
     }
 
     /// `None` if the mesh has no triangles.
     fn mesh(&mut self, mesh: &gltf::Mesh, name: &str) -> Result<Option<Mesh>, IoError> {
         let mut surface = Surface::default();
-        // glTF stores a point once for each normal it has. Without joining them again the
-        // surface would fall apart into single patches.
-        let mut points: HashMap<[u64; 3], u32> = HashMap::new();
         let mut skipped = 0;
         for primitive in mesh.primitives() {
             let mode = primitive.mode();
@@ -219,20 +220,9 @@ impl Importer<'_> {
                 )));
             }
 
-            let point_of: Vec<u32> = positions
-                .iter()
-                .map(|p| {
-                    // Zero and minus zero are the same place
-                    let key = p.map(|n| (n + 0.0).to_bits());
-                    let polygons = &mut surface.polygons;
-                    let new = || polygons.point(DVec3::from_array(*p));
-                    *points.entry(key).or_insert_with(new)
-                })
-                .collect();
-            let tag = primitive
-                .material()
-                .name()
-                .map(|name| format!("mat.{name}"));
+            let points = positions.iter().map(|&p| DVec3::from_array(p));
+            let point_of: Vec<u32> = points.map(|p| surface.joined_point(p)).collect();
+            let tag = primitive.material().name().and_then(materials::tag);
             for triangle in triangles(mode, &indices) {
                 let face = surface.polygons.face(triangle.map(|i| point_of[i]));
                 for i in triangle {
@@ -251,9 +241,9 @@ impl Importer<'_> {
         }
         if skipped > 0 {
             let warning = format!("{name}: {skipped} sets of points or lines skipped");
-            self.result.warnings.push(warning);
+            self.tree.imported.warnings.push(warning);
         }
-        let mesh = surface.into_mesh(name, &mut self.result.warnings)?;
+        let mesh = surface.into_mesh(name, &mut self.tree.imported.warnings)?;
         Ok((mesh.face_count() > 0).then_some(mesh))
     }
 }
@@ -280,23 +270,4 @@ fn triangles(mode: Mode, indices: &[usize]) -> Vec<[usize; 3]> {
             .map(|t| [t[0], t[1], t[2]])
             .collect(),
     }
-}
-
-fn transform(node: &Node) -> Option<Transform> {
-    let transform = match node.transform() {
-        gltf::scene::Transform::Matrix { matrix } => {
-            let matrix = DMat4::from_cols_array_2d(&matrix.map(|column| column.map(f64::from)));
-            Transform::from_affine(&DAffine3::from_mat4(matrix))?
-        }
-        gltf::scene::Transform::Decomposed {
-            translation,
-            rotation,
-            scale,
-        } => Transform {
-            translation: DVec3::from_array(translation.map(f64::from)),
-            rotation: DQuat::from_array(rotation.map(f64::from)).normalize(),
-            scale: DVec3::from_array(scale.map(f64::from)),
-        },
-    };
-    transform.is_valid().then_some(transform)
 }

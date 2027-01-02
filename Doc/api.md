@@ -26,7 +26,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
   bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces("front"):inset(0.05):extrude(-0.02)
-- Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
+- Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
   with a bracket.
 
@@ -1204,7 +1204,7 @@ Cuts other objects out of this one, for holes, slots and recesses. The new faces
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
-| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+| `keep` | true or false | `false` | whether the others stay, otherwise they are deleted and objects below them move to their parents |
 
 ```lua
 local crate = box("crate", {1, 0.6, 0.6})
@@ -1223,7 +1223,7 @@ Joins other objects with this one and removes everything inside. All faces keep 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
-| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+| `keep` | true or false | `false` | whether the others stay, otherwise they are deleted and objects below them move to their parents |
 
 ```lua
 local mug = cylinder("mug", {r = 0.04, h = 0.1})
@@ -1241,7 +1241,7 @@ Keeps only what this object has in common with all others. Faces of the others a
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `others` | object or list of objects | required | one or several objects, all at once is faster and cleaner |
-| `keep` | true or false | `false` | whether the others stay in the scene, otherwise they are deleted and objects below them move to their parents |
+| `keep` | true or false | `false` | whether the others stay, otherwise they are deleted and objects below them move to their parents |
 
 ```lua
 box("lens", {1, 1, 0.3}):intersect(sphere("ball", {r = 0.4}))
@@ -1249,31 +1249,34 @@ box("lens", {1, 1, 0.3}):intersect(sphere("ball", {r = 0.4}))
 
 ## files
 
-Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
+Read and write .glb, .gltf, .obj, .fbx, .usd, .usdz, .dae, .stl, .ply and .3mf files below the working directory.
 
 ### export
 
 ```
-export(path, [objects])
+export(path, [objects], {[app], [up], [unit]})
 ```
 
-Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+Writes objects to a file, also as an app expects it. Existing files are replaced, but only if the whole script succeeds. Tags such as mat.wood become materials. A warning tells what a format cannot store. OBJ keeps faces of any size and their tags as groups, but no hierarchy, and no tags if it is for an app. glTF keeps the hierarchy, but only triangles. FBX, USD and DAE keep both. USD can also be .usda, which is text, or .usdc. STL and 3MF are for 3D printing, in millimetres with Z up. PLY keeps one mesh with colours. glTF and 3MF are the same for every app.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `path` | text | required | file name with extension |
 | `objects` | object or list of objects |  | objects to export with everything below them, all if missing |
+| `app` | "blender" or "maya" or "unity" or "godot" or "unreal" |  | program the file is for, sets the axes and the unit so that it does not have to turn or scale anything |
+| `up` | "y" or "z" |  | axis of the file that points up |
+| `unit` | number |  | length of one unit of the file in metres, such as 0.01 |
 
 ```lua
 local crate = box("crate", 1)
 export("crate.glb")
-export("models/crate.obj", {crate})
+export("models/crate.fbx", crate, {app = "unreal"})
 ```
 
 ### import
 
 ```
-import(path) -> object
+import(path, {[app], [up], [unit]}) -> object
 ```
 
 Adds the content of a file and returns the new object. Several objects are put into a group with the name of the file. Names that already exist get a number. Names of materials become face tags such as mat.wood.
@@ -1281,6 +1284,9 @@ Adds the content of a file and returns the new object. Several objects are put i
 | Name | Value | Default | Meaning |
 |---|---|---|---|
 | `path` | text | required | file name with extension |
+| `app` | "blender" or "maya" or "unity" or "godot" or "unreal" |  | program the file comes from, needed for OBJ, STL and PLY and for models from Unreal, which look along X |
+| `up` | "y" or "z" |  | axis of the file that points up, if it is not read correctly |
+| `unit` | number |  | length of one unit of the file in metres, if the size is wrong |
 
 ```lua
 box("crate", 1)
@@ -3032,7 +3038,7 @@ Writes objects like export does, with levels of detail and collision hulls. An o
 | `hulls` | whole number | `8` | largest number of collision hulls of each object, 0 for none |
 | `error` | number | `0.05` | how much larger than the shape the hulls may be, 0.05 is 5 % of its volume |
 | `verts` | whole number | `32` | largest number of vertices of a hull |
-| `engine` | "unity" or "godot" or "unreal" | `"unity"` | how the hulls are named: table_col1, table_col1-convcolonly or UCX_table_LOD0_01 |
+| `engine` | "unity" or "godot" or "unreal" | `"unity"` | sets the axes and the unit as for export, and how the hulls are named: table_col1, table_col1-convcolonly or UCX_table_LOD0_01 |
 
 ```lua
 local vase = lathe("vase", {{0, 0}, {0.1, 0}, {0.15, 0.2}, {0.05, 0.3}, {0, 0.3}})

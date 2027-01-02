@@ -5,13 +5,14 @@
 //! them. All numbers are little-endian.
 
 use crate::IoError;
+use crate::archive::{self, Archive, MAX_FILE_SIZE};
 use clai_mesh::attr::Values;
 use clai_mesh::glam::{DAffine3, DQuat, DVec2, DVec3, DVec4};
 use clai_mesh::{CurvedSurface, Domain, Mesh, Parts, SurfaceKind};
 use clai_scene::{NodeId, Scene, Transform};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Write};
 use std::sync::Arc;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -19,8 +20,6 @@ use zip::{ZipArchive, ZipWriter};
 /// Increase it when older versions of ClAI would misread new files.
 const VERSION: u64 = 1;
 const SCENE_FILE: &str = "scene.json";
-/// Limits the damage a manipulated file can do.
-const MAX_FILE_SIZE: u64 = 4 << 30;
 
 #[derive(Serialize, Deserialize)]
 struct SceneData {
@@ -328,20 +327,8 @@ fn missing_part() -> IoError {
 }
 
 /// Reads one file of the archive, which must not be larger than announced.
-fn read_file(
-    archive: &mut ZipArchive<Cursor<&[u8]>>,
-    name: &str,
-    limit: u64,
-) -> Result<Vec<u8>, IoError> {
-    let file = archive.by_name(name).map_err(|_| missing_part())?;
-    let mut content = Vec::new();
-    file.take(limit + 1)
-        .read_to_end(&mut content)
-        .map_err(|error| IoError(format!("the project is damaged: {error}")))?;
-    if content.len() as u64 > limit {
-        return Err(IoError::new("the project is damaged: a part is too large"));
-    }
-    Ok(content)
+fn read_file(archive: &mut Archive, name: &str, limit: u64) -> Result<Vec<u8>, IoError> {
+    archive::read(archive, name, limit)?.ok_or_else(missing_part)
 }
 
 /// Reads numbers one after the other.

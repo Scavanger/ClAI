@@ -1,8 +1,11 @@
 //! Writing glTF.
 
-use crate::{IoError, OutputFile, with_children};
-use clai_mesh::glam::{DVec2, DVec3, DVec4, Vec3};
-use clai_mesh::{Domain, HalfId, Mesh, attr};
+use crate::hierarchy::entries;
+use crate::materials::Materials;
+use crate::vertices::{Vertices, has_layer};
+use crate::{IoError, OutputFile};
+use clai_mesh::glam::DVec3;
+use clai_mesh::{Mesh, attr};
 use clai_scene::{NodeId, Scene, Transform};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -20,49 +23,32 @@ pub fn export(
     name: &str,
     binary: bool,
 ) -> Result<Vec<OutputFile>, IoError> {
-    let ids = with_children(scene, objects)?;
-    if ids.is_empty() {
-        return Err(IoError::new("there are no objects to export"));
-    }
-    let index: HashMap<NodeId, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
-    let mut file = Writer::default();
-    let mut nodes = Vec::with_capacity(ids.len());
+    let entries = entries(scene, objects)?;
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); entries.len()];
     let mut roots = Vec::new();
+    for (i, entry) in entries.iter().enumerate() {
+        match entry.parent {
+            Some(parent) => children[parent].push(i),
+            None => roots.push(i),
+        }
+    }
+    let mut file = Writer::default();
+    let mut nodes = Vec::with_capacity(entries.len());
     // Nodes that share a mesh also do so in the file
     let mut meshes: HashMap<*const Mesh, usize> = HashMap::new();
-    for (i, &id) in ids.iter().enumerate() {
-        let node = scene.node(id).map_err(IoError::new)?;
+    for (object, children) in entries.iter().zip(children) {
+        let name = object.node.name();
         let mut entry = Map::new();
-        entry.insert("name".to_owned(), node.name().into());
-        let is_root = node
-            .parent()
-            .is_none_or(|parent| !index.contains_key(&parent));
-        let transform = if is_root {
-            roots.push(i);
-            let world = scene.world(id).map_err(IoError::new)?;
-            Transform::from_affine(&world).ok_or_else(|| {
-                IoError(format!(
-                    "'{}' is skewed by its parent and cannot be exported alone",
-                    node.name()
-                ))
-            })?
-        } else {
-            node.transform()
-        };
-        write_transform(transform, &mut entry);
-        let children: Vec<usize> = scene
-            .children(Some(id))
-            .iter()
-            .filter_map(|child| index.get(child).copied())
-            .collect();
+        entry.insert("name".to_owned(), name.into());
+        write_transform(object.transform, &mut entry);
         if !children.is_empty() {
             entry.insert("children".to_owned(), children.into());
         }
-        if let Some(mesh) = node.mesh().filter(|mesh| mesh.face_count() > 0) {
+        if let Some(mesh) = object.mesh() {
             let mesh_index = match meshes.get(&Arc::as_ptr(mesh)) {
                 Some(&index) => index,
                 None => {
-                    let index = file.mesh(node.name(), mesh)?;
+                    let index = file.mesh(name, mesh)?;
                     meshes.insert(Arc::as_ptr(mesh), index);
                     index
                 }
@@ -98,84 +84,76 @@ struct Writer {
     views: Vec<Value>,
     accessors: Vec<Value>,
     meshes: Vec<Value>,
+    materials: Materials,
 }
-
-/// All values of one vertex as bits, to find equal ones.
-type VertexKey = (u32, [u32; 3], [u32; 2], [u32; 4]);
 
 impl Writer {
     fn mesh(&mut self, name: &str, mesh: &Mesh) -> Result<usize, IoError> {
-        let normals = mesh.corner_normals();
-        let corner_attrs = mesh.attrs(Domain::Corner);
-        let uvs = corner_attrs.get::<DVec2>(attr::UV0);
-        let colors = corner_attrs.get::<DVec4>(attr::COLOR);
-
-        let mut vertices: HashMap<VertexKey, u32> = HashMap::new();
-        let mut positions: Vec<[f32; 3]> = Vec::new();
-        let mut normal_values: Vec<[f32; 3]> = Vec::new();
-        let mut uv_values: Vec<[f32; 2]> = Vec::new();
-        let mut color_values: Vec<[f32; 4]> = Vec::new();
-        let mut indices: Vec<u32> = Vec::new();
-        let mut vertex = |h: HalfId| {
-            let v = mesh.start(h);
-            // Zero and minus zero are the same place
-            let normal = (normals[h.index()].as_vec3() + Vec3::ZERO).normalize_or(Vec3::Y);
-            let normal = normal.to_array();
-            // The origin of texture coordinates is at the top in glTF
-            let uv = uvs.map_or([0.0; 2], |uvs| {
-                let uv = uvs[h.index()];
-                [uv.x as f32, (1.0 - uv.y) as f32]
-            });
-            let color = colors.map_or([0.0; 4], |colors| {
-                colors[h.index()]
-                    .as_vec4()
-                    .clamp(Default::default(), clai_mesh::glam::Vec4::ONE)
-                    .to_array()
-            });
-            let key = (
-                v.index() as u32,
-                normal.map(f32::to_bits),
-                uv.map(f32::to_bits),
-                color.map(f32::to_bits),
-            );
-            *vertices.entry(key).or_insert_with(|| {
-                positions.push(mesh.point(v).as_vec3().to_array());
-                normal_values.push(normal);
-                uv_values.push(uv);
-                color_values.push(color);
-                positions.len() as u32 - 1
-            })
-        };
+        let mut vertices = Vertices::default();
+        let vertex_of = vertices.add(name, mesh)?;
+        // One part for each material
+        let mut parts: Vec<(Option<usize>, Vec<u32>)> = Vec::new();
         for f in mesh.faces() {
+            let material = self.materials.of(mesh, f);
+            let known = parts.iter().position(|(other, _)| *other == material);
+            let part = known.unwrap_or_else(|| {
+                parts.push((material, Vec::new()));
+                parts.len() - 1
+            });
             for triangle in mesh.triangulate(f) {
-                indices.extend(triangle.map(&mut vertex));
+                let triangle = triangle.map(|h| vertex_of[h.index()]);
+                parts[part].1.extend(triangle);
             }
         }
-        if positions.iter().flatten().any(|n| !n.is_finite()) {
-            return Err(IoError(format!("'{name}' is too large for this format")));
+        if has_layer(mesh, attr::UV0) {
+            // The origin of texture coordinates is at the top in glTF
+            vertices.uvs.iter_mut().for_each(|[_, v]| *v = 1.0 - *v);
         }
 
+        let mut primitives = Vec::with_capacity(parts.len());
+        for (material, indices) in &parts {
+            let mut primitive = match parts.len() {
+                1 => self.primitive(mesh, &vertices, indices),
+                _ => {
+                    let (vertices, indices) = vertices.used_by(indices);
+                    self.primitive(mesh, &vertices, &indices)
+                }
+            };
+            if let Some(material) = material {
+                primitive["material"] = (*material).into();
+            }
+            primitives.push(primitive);
+        }
+        self.meshes
+            .push(json!({ "name": name, "primitives": primitives }));
+        Ok(self.meshes.len() - 1)
+    }
+
+    /// Triangles with the same material. The mesh tells which values they have.
+    fn primitive(&mut self, mesh: &Mesh, vertices: &Vertices, indices: &[u32]) -> Value {
+        let Vertices {
+            positions,
+            normals,
+            uvs,
+            colors,
+        } = vertices;
         let mut attributes = Map::new();
-        let bounds = (
-            positions
-                .iter()
-                .fold([f32::MAX; 3], |a, b| zip(a, *b, f32::min)),
-            positions
-                .iter()
-                .fold([f32::MIN; 3], |a, b| zip(a, *b, f32::max)),
-        );
-        let position = self.floats(&positions, "VEC3");
-        self.accessors[position]["min"] = json!(bounds.0);
-        self.accessors[position]["max"] = json!(bounds.1);
+        let bound = |start: f32, pick: fn(f32, f32) -> f32| {
+            let all = positions.iter();
+            all.fold([start; 3], |a, b| zip(a, *b, pick))
+        };
+        let position = self.floats(positions, "VEC3");
+        self.accessors[position]["min"] = json!(bound(f32::MAX, f32::min));
+        self.accessors[position]["max"] = json!(bound(f32::MIN, f32::max));
         attributes.insert("POSITION".to_owned(), position.into());
-        let normal = self.floats(&normal_values, "VEC3");
+        let normal = self.floats(normals, "VEC3");
         attributes.insert("NORMAL".to_owned(), normal.into());
-        if uvs.is_some() {
-            let uv = self.floats(&uv_values, "VEC2");
+        if has_layer(mesh, attr::UV0) {
+            let uv = self.floats(uvs, "VEC2");
             attributes.insert("TEXCOORD_0".to_owned(), uv.into());
         }
-        if colors.is_some() {
-            let color = self.floats(&color_values, "VEC4");
+        if has_layer(mesh, attr::COLOR) {
+            let color = self.floats(colors, "VEC4");
             attributes.insert("COLOR_0".to_owned(), color.into());
         }
         // The highest value of each type is reserved
@@ -186,11 +164,7 @@ impl Writer {
             let bytes = indices.iter().flat_map(|i| i.to_le_bytes());
             self.accessor(bytes, INDEX_DATA, UNSIGNED_INT, "SCALAR", indices.len())
         };
-        self.meshes.push(json!({
-            "name": name,
-            "primitives": [{ "attributes": attributes, "indices": indices }],
-        }));
-        Ok(self.meshes.len() - 1)
+        json!({ "attributes": attributes, "indices": indices })
     }
 
     fn floats<const N: usize>(&mut self, values: &[[f32; N]], shape: &str) -> usize {
@@ -253,6 +227,14 @@ impl Writer {
             root["bufferViews"] = self.views.into();
             root["accessors"] = self.accessors.into();
             root["meshes"] = self.meshes.into();
+        }
+        if !self.materials.names.is_empty() {
+            // They have no colour yet. Without the last value they would look like metal.
+            let materials = self.materials.names.iter();
+            let materials = materials.map(
+                |name| json!({ "name": name, "pbrMetallicRoughness": { "metallicFactor": 0.0 } }),
+            );
+            root["materials"] = materials.collect();
         }
         let main = |bytes| OutputFile {
             name: name.to_owned(),

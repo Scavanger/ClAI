@@ -26,8 +26,8 @@ const KEEP: Options = Options {
         "keep",
         Kind::Bool,
         Default::Bool(false),
-        "whether the others stay in the scene, otherwise they are deleted and objects below \
-         them move to their parents",
+        "whether the others stay, otherwise they are deleted and objects below them move to \
+         their parents",
     )]],
 };
 

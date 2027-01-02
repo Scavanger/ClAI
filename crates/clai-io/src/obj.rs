@@ -1,7 +1,11 @@
-//! Wavefront OBJ. Groups are the tags of faces.
+//! Wavefront OBJ. Groups are the tags of faces, or the objects for programs that make an object
+//! of each group.
 
+use crate::materials::{GREY, Materials};
+use crate::space::Space;
 use crate::surface::Surface;
-use crate::{Imported, IoError, OutputFile, with_children};
+use crate::text::{Num, numbers};
+use crate::{Imported, IoError, OutputFile, materials, placed, with_faces};
 use clai_mesh::glam::{DVec2, DVec3};
 use clai_mesh::{Domain, Mesh, attr};
 use clai_scene::{NodeId, Scene};
@@ -12,35 +16,52 @@ use std::sync::Arc;
 /// Name of the group for faces without tags.
 const NO_GROUP: &str = "default";
 
-pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<OutputFile>, IoError> {
+pub fn export(
+    scene: &Scene,
+    objects: &[NodeId],
+    name: &str,
+    space: Space,
+    with_tags: bool,
+) -> Result<Vec<OutputFile>, IoError> {
     let mut writer = Writer {
-        text: "# ClAI, metres, Y up\n".to_owned(),
+        text: String::new(),
+        with_tags,
+        materials: Materials::default(),
+        material: None,
         points: 0,
         uvs: 0,
         normals: 0,
     };
-    let mut is_empty = true;
-    for id in with_children(scene, objects)? {
-        let node = scene.node(id).map_err(IoError::new)?;
-        let Some(mesh) = node.mesh().filter(|mesh| mesh.face_count() > 0) else {
-            continue;
-        };
-        let mut mesh = Mesh::clone(mesh);
-        mesh.transform(&scene.world(id).map_err(IoError::new)?);
-        writer.object(node.name(), &mesh).map_err(IoError::new)?;
-        is_empty = false;
+    for id in with_faces(scene, objects)? {
+        writer.object(scene.node(id)?.name(), &placed(scene, id)?)?;
     }
-    if is_empty {
-        return Err(IoError::new("there are no faces to export"));
+    let mut head = format!("# ClAI, {}\n", space.describe());
+    let mut files = Vec::new();
+    let materials = writer.materials.names;
+    if !materials.is_empty() {
+        let library = format!("{}.mtl", name.strip_suffix(".obj").unwrap_or(name));
+        writeln!(head, "mtllib {library}")?;
+        let materials = materials.iter();
+        let materials = materials.map(|name| format!("newmtl {name}\nKd {GREY} {GREY} {GREY}\n"));
+        files.push(OutputFile {
+            name: library,
+            bytes: materials.collect::<String>().into_bytes(),
+        });
     }
-    Ok(vec![OutputFile {
+    let main = OutputFile {
         name: name.to_owned(),
-        bytes: writer.text.into_bytes(),
-    }])
+        bytes: (head + &writer.text).into_bytes(),
+    };
+    files.insert(0, main);
+    Ok(files)
 }
 
 struct Writer {
     text: String,
+    with_tags: bool,
+    materials: Materials,
+    /// The number of the current one. It also counts for the next objects.
+    material: Option<usize>,
     /// Number of lines of each kind so far. Indices count through the whole file.
     points: usize,
     uvs: usize,
@@ -80,8 +101,26 @@ impl Writer {
         }
 
         let mut group = String::new();
+        if !self.with_tags {
+            writeln!(self.text, "g {}", group_name(name))?;
+        }
+        // Without a name for the other faces, they would keep the material of the faces before
+        let has_materials = self.material.is_some() || materials::has_any(mesh);
         for f in mesh.faces() {
-            let tags: Vec<&str> = mesh.face_tags(f).collect();
+            let material = materials::name(mesh, f);
+            if has_materials {
+                let name = material.unwrap_or(materials::NONE);
+                let number = self.materials.number(name);
+                if self.material != Some(number) {
+                    writeln!(self.text, "usemtl {name}")?;
+                    self.material = Some(number);
+                }
+            }
+            let tags = mesh.face_tags(f).filter(|tag| {
+                let is_material = material.is_some_and(|name| materials::is_tag(tag, name));
+                self.with_tags && !is_material
+            });
+            let tags: Vec<&str> = tags.collect();
             let new_group = if tags.is_empty() {
                 NO_GROUP.to_owned()
             } else {
@@ -110,6 +149,11 @@ impl Writer {
     }
 }
 
+/// Words of a group are separate groups.
+fn group_name(object: &str) -> String {
+    object.split_whitespace().collect::<Vec<_>>().join("_")
+}
+
 fn key2(v: DVec2) -> [u64; 2] {
     v.to_array().map(f64::to_bits)
 }
@@ -119,17 +163,6 @@ const NORMAL_STEPS: f64 = 1e5;
 /// Rounded, so that equal directions with different rounding errors share a line.
 fn key3(n: DVec3) -> [i64; 3] {
     n.to_array().map(|n| (n * NORMAL_STEPS).round() as i64)
-}
-
-/// Writes ten significant digits at most, without trailing zeros.
-struct Num(f64);
-
-impl std::fmt::Display for Num {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let rounded: f64 = format!("{:.9e}", self.0).parse().unwrap_or(self.0);
-        // Turns -0 into 0
-        write!(f, "{}", rounded + 0.0)
-    }
 }
 
 /// Indices of point, texture coordinate and normal, `None` if there is none.
@@ -199,12 +232,16 @@ pub fn import(scene: &mut Scene, name: &str, bytes: &[u8]) -> Result<Imported, I
             }),
             "g" | "usemtl" => {
                 if keyword == "g" {
-                    let names = words.filter(|&name| name != NO_GROUP && name != "off");
+                    let object = objects.last().and_then(|object| object.name.as_deref());
+                    let object = object.map(group_name);
+                    let names = words.filter(|&name| {
+                        name != NO_GROUP && name != "off" && Some(name) != object.as_deref()
+                    });
                     group_tags = names.map(str::to_owned).collect();
                 } else {
                     material = Some(rest()).filter(|name| !name.is_empty());
                 }
-                let material = material.iter().map(|name| format!("mat.{name}"));
+                let material = material.iter().filter_map(|name| materials::tag(name));
                 groups.push(group_tags.iter().cloned().chain(material).collect());
             }
             "l" | "p" | "curv" | "curv2" | "surf" => skipped += 1,
@@ -231,14 +268,6 @@ pub fn import(scene: &mut Scene, name: &str, bytes: &[u8]) -> Result<Imported, I
         result.warnings.push(warning);
     }
     Ok(result)
-}
-
-fn numbers<'a, const N: usize>(words: impl Iterator<Item = &'a str>) -> Option<[f64; N]> {
-    let numbers: Option<Vec<f64>> = words
-        .take(N)
-        .map(|word| word.parse().ok().filter(|n: &f64| n.is_finite()))
-        .collect();
-    numbers?.try_into().ok()
 }
 
 /// Reads `1`, `1/2`, `1//3` or `1/2/3`. Negative indices count backwards.

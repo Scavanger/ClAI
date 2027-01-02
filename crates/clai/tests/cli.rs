@@ -94,7 +94,7 @@ fn view_refuses_files_it_cannot_show() {
     assert!(error("broken.clai").starts_with("error: 'broken.clai': "));
     assert_eq!(
         error("model.max"),
-        "error: 'model.max' has no supported extension: .glb, .gltf, .obj, .clai"
+        "error: 'model.max' has no supported extension: .glb, .gltf, .obj, .fbx, .usd, .usda, .usdc, .usdz, .dae, .stl, .ply, .3mf, .clai"
     );
 }
 

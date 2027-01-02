@@ -26,7 +26,7 @@ Units are metres and degrees. Y is up, +Z is front, +X is right.
 - Edits keep the tags of all faces that were there before. New faces are tagged wall, rim, fill,
   bridge, bevel, cut or inside. Selections stay valid, so steps can be chained:
   crate:faces(\"front\"):inset(0.05):extrude(-0.02)
-- Edits of selections use scene coordinates. Bevel last: crate:edges({sharp = 30}):bevel(0.01)
+- Bevel last: crate:edges({sharp = 30}):bevel(0.01)
 - Luau needs brackets to index a new table, ({1, 2})[i], and a semicolon before a line that starts
   with a bracket.
 ";

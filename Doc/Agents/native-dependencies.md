@@ -24,6 +24,7 @@ The executable must run without the Visual C++ redistributable. `.cargo/config.t
 - `wgpu` must have the same major version as the one `egui-wgpu` depends on (30 for egui 0.38), because the preview window shares the renderer. `winit` must have the same version as the one `egui-winit` depends on (0.30).
 - The Rust version is pinned in `rust-toolchain.toml`.
 - Third-party crates must have a permissive license from the list in `deny.toml`. Extend that list only with other permissive licenses. The fonts of egui are the only exception; their licenses allow programs to contain them.
+- `openusd` and `openusd-schemas` contain schema definitions of Pixar's OpenUSD. These are under the Tomorrow Open Source Technology License 1.0, a variant of Apache-2.0 that `cargo-deny` does not see. The texts are in `third-party/` of both crates.
 - On Linux, winit loads the libraries for X11 and Wayland when the window opens. Building needs none of their development packages, and ClAI starts without them. Keep it that way.
 
 ## CI

@@ -3,6 +3,7 @@
 use super::files;
 use crate::call::{Call, Fail, Ret};
 use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
+use clai_io::{App, Layout};
 use clai_mesh::glam::DAffine3;
 use clai_mesh::{Hulls, Mesh, Reducer};
 use clai_scene::{NodeId, Scene, Transform};
@@ -127,8 +128,8 @@ print(#table:hulls(4))"#,
                     "engine",
                     Kind::Choice(ENGINES),
                     Default::Text("unity"),
-                    "how the hulls are named: table_col1, table_col1-convcolonly or \
-                     UCX_table_LOD0_01",
+                    "sets the axes and the unit as for export, and how the hulls are named: \
+                     table_col1, table_col1-convcolonly or UCX_table_LOD0_01",
                 ),
             ]],
         },
@@ -434,7 +435,11 @@ fn export_game(call: &mut Call) -> Result<Ret, Fail> {
         whole.push(extras.add(&mut scene, id, &parts, &engine)?);
         known.insert(key, extras);
     }
-    let files = files::convert(call.state, &path, &scene, &whole)?;
+    let layout = Layout {
+        app: App::of(&engine),
+        ..Layout::default()
+    };
+    let files = files::convert(call.state, &path, &scene, &whole, layout)?;
     files::write(call.state, &path, files)?;
     files::warn_about_faults(call.state, &objects);
     Ok(Ret::Text(lines.join("\n")))
