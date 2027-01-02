@@ -1,12 +1,15 @@
 //! Unwrapping of shapes, and what must be true for every result.
 
+mod common;
+
 use clai_mesh::glam::{DAffine3, DVec2, DVec3, dvec2, dvec3};
 use clai_mesh::primitives::{cone, cuboid, cylinder, grid, sphere, torus};
 use clai_mesh::sweep::{Lathe, lathe};
 use clai_mesh::{
     Bevel, Boolean, Direction, EdgeId, EditError, Element, Filter, Mesh, Seam, Selection,
 };
-use clai_uv::{Options, Projection, Shape, Stats, project, unwrap};
+use clai_uv::{Options, Packing, Projection, Shape, Stats, project, unwrap};
+use common::check;
 
 fn tagged(mesh: &Mesh, tag: &str) -> Selection {
     mesh.select(Element::Face, &tag.parse().unwrap())
@@ -46,58 +49,10 @@ fn unwrapped(mesh: &mut Mesh, options: &Options) -> Stats {
     stats
 }
 
-/// Nothing may be missing, outside of the image, upside down or above something else.
-#[track_caller]
-fn check(mesh: &Mesh) -> Stats {
-    const SIZE: usize = 512;
-    let uvs = mesh.uvs().unwrap();
-    let mut is_used = vec![false; SIZE * SIZE];
-    let (mut total, mut twice, mut flipped) = (0, 0, 0.0);
-    for f in mesh.faces() {
-        for corners in mesh.triangulate(f) {
-            let [a, b, c] = corners.map(|h| uvs[h.index()]);
-            for uv in [a, b, c] {
-                assert!(
-                    uv.min_element() >= 0.0 && uv.max_element() <= 1.0,
-                    "{uv} is outside"
-                );
-            }
-            let area = (b - a).perp_dot(c - a);
-            if area <= 0.0 {
-                flipped -= area;
-                continue;
-            }
-            let [low, high] = [a.min(b).min(c), a.max(b).max(c)].map(|p| p * SIZE as f64);
-            for y in low.y as usize..=(high.y as usize).min(SIZE - 1) {
-                for x in low.x as usize..=(high.x as usize).min(SIZE - 1) {
-                    let p = dvec2(x as f64 + 0.5, y as f64 + 0.5) / SIZE as f64;
-                    let sides = [[a, b], [b, c], [c, a]];
-                    let is_inside = |[from, to]: [DVec2; 2]| {
-                        (to - from).perp_dot(p - from) > 1e-3 / SIZE as f64 * (to - from).length()
-                    };
-                    if sides.into_iter().all(is_inside) {
-                        total += 1;
-                        let is_used = &mut is_used[y * SIZE + x];
-                        twice += usize::from(std::mem::replace(is_used, true));
-                    }
-                }
-            }
-        }
-    }
-    assert!(
-        1000 * twice <= total,
-        "{twice} of {total} pixels are used twice"
-    );
-    let stats = Stats::of(mesh).unwrap();
-    assert_eq!(stats.unmapped, 0);
-    assert!(flipped < 1e-3 * stats.coverage, "{flipped} is upside down");
-    stats
-}
-
 #[test]
 fn shapes_get_few_islands_without_distortion() {
     let unit = [1; 3];
-    let shapes: [(&str, Mesh, usize, f64); 9] = [
+    let shapes: [(&str, Mesh, usize, f64); 10] = [
         ("box", cuboid(DVec3::ONE, unit).unwrap(), 6, 1.0),
         ("divided box", cuboid(DVec3::ONE, [4; 3]).unwrap(), 6, 1.0),
         (
@@ -111,13 +66,15 @@ fn shapes_get_few_islands_without_distortion() {
         ("cone", cone([0.5, 0.0], 1.0, 32, 1, true).unwrap(), 2, 1.0),
         ("sheet", grid(DVec2::ONE, [5, 5]).unwrap(), 1, 1.0),
         ("sphere", sphere(1.0, 32, 16).unwrap(), 3, 1.35),
-        ("torus", torus(1.0, 0.2, 48, 16).unwrap(), 1, 1.35),
+        // Long strips are cut into pieces that fit next to each other
+        ("torus", torus(1.0, 0.2, 48, 16).unwrap(), 3, 1.35),
+        ("pipe", cylinder(0.05, 4.0, 16, 20, false).unwrap(), 4, 1.0),
     ];
     for (name, mut mesh, islands, stretch) in shapes {
         let stats = unwrapped(&mut mesh, &Options::default());
         assert_eq!(stats.islands, islands, "{name}");
         assert!(stats.stretch < stretch + 1e-3, "{name}: {stats:?}");
-        assert!(stats.coverage > 0.15, "{name}: {stats:?}");
+        assert!(stats.coverage > 0.3, "{name}: {stats:?}");
     }
 }
 
@@ -381,10 +338,13 @@ fn wrong_options_are_refused() {
     for (options, expected) in [
         (
             Options {
-                margin: 0.3,
+                packing: Packing {
+                    padding: 200.0,
+                    ..Packing::default()
+                },
                 ..Options::default()
             },
-            "the margin must be from 0 to 0.25",
+            "the padding must be from 0 to a tenth of the image",
         ),
         (
             Options {

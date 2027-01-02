@@ -2,11 +2,12 @@
 
 use crate::Options;
 use crate::flatten::{Fault, Places, USUAL, flatten};
-use crate::pack::smallest_box;
+use crate::pack::{bounds, smallest_box};
 use crate::seams::Parts;
 use crate::surface::{NONE, Surface};
 use crate::{atlas, refuse};
-use clai_mesh::{EditError, FaceId};
+use clai_mesh::glam::DVec2;
+use clai_mesh::{EditError, FaceId, HalfId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The faces of an island and the places of their corners.
@@ -176,6 +177,41 @@ fn absorb(
     }
     let mut gone = is_gone.into_iter();
     islands.retain(|_| gone.next() == Some(false));
+}
+
+/// An island that is longer than this leaves much of the image empty, relative to the side of a
+/// square with the area of all islands.
+const LONG: f64 = 1.8;
+
+/// Cuts long strips, such as pipes and mouldings, into pieces that fit next to each other.
+pub(crate) fn shorten(surface: &mut Surface, islands: &mut Vec<Island>) {
+    let mesh = surface.mesh;
+    let faces = islands.iter().flat_map(|(faces, _)| faces);
+    let side = faces.map(|&f| mesh.face_area(f)).sum::<f64>().sqrt();
+    let groups = surface.groups.iter().filter(|group| **group != NONE);
+    let mut group = groups.max().map_or(0, |group| group + 1);
+    for (faces, places) in std::mem::take(islands) {
+        let [min, max] = bounds(places.iter().map(|(_, place)| *place));
+        let size = max - min;
+        let axis = usize::from(size.y > size.x);
+        if size[axis] <= LONG * side || size[axis] < 3.0 * size[1 - axis] {
+            islands.push((faces, places));
+            continue;
+        }
+        let place_of: HashMap<HalfId, DVec2> = places.iter().copied().collect();
+        let length = size[axis] / (size[axis] / (1.1 * side)).ceil();
+        for &f in &faces {
+            let corners = mesh.face_halves(f).map(|h| place_of[&h][axis] - min[axis]);
+            let middle = corners.sum::<f64>() / mesh.face_halves(f).count() as f64;
+            surface.groups[f.index()] = group + (middle / length) as u32;
+        }
+        group += (size[axis] / length) as u32 + 1;
+        for piece in connected(surface, &faces) {
+            let halves = piece.iter().flat_map(|&f| mesh.face_halves(f));
+            let places = halves.map(|h| (h, place_of[&h])).collect();
+            islands.push((piece, places));
+        }
+    }
 }
 
 /// Faces that are connected within their groups.

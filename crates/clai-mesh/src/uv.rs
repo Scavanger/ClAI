@@ -73,6 +73,16 @@ impl Mesh {
         self.corner_attrs.get(UV0)
     }
 
+    /// Replaces the texture coordinates of all corners, indexed by half-edge.
+    pub fn set_uvs(&mut self, uvs: &[DVec2]) -> Result<(), EditError> {
+        match self.corner_attrs.ensure::<DVec2>(UV0) {
+            Ok(layer) if layer.len() == uvs.len() => layer.copy_from_slice(uvs),
+            Ok(_) => return refuse("the texture coordinates belong to another mesh"),
+            Err(error) => return refuse(error.to_string()),
+        }
+        Ok(())
+    }
+
     pub(crate) fn uvs_are_missing(&self) -> bool {
         self.corner_attrs.uv_names().is_empty()
     }

@@ -1,27 +1,34 @@
 //! UV unwrapping, packing and UV analysis.
 //!
 //! Unwrapping has four steps. The surface is divided into charts (`seams`), each chart is laid flat
-//! in its real size (`flatten`, `islands`), turned upright, and all are placed in the unit square (`pack`).
+//! in its real size (`flatten`, `islands`), turned upright (`pack`), and all are placed in an image
+//! (`place`). Several objects can share an image (`images`).
 //! Everything happens in the coordinates of the mesh it gets. If these are the ones of the scene, a
 //! texture has the same scale on all sides of a stretched object.
 
 mod atlas;
 mod flatten;
 mod grid;
+mod images;
 mod islands;
 mod pack;
+mod place;
 mod project;
 mod relax;
 mod seams;
+mod stack;
 mod stats;
 mod surface;
 
 use clai_mesh::glam::{DVec2, DVec3};
 use clai_mesh::{Domain, EditError, HalfId, Mesh, Selection, attr};
 use flatten::Places;
+use islands::Island;
+use place::Piece;
 use surface::Surface;
 
-pub use project::{Projection, Shape, project};
+pub use images::{Image, pack};
+pub use project::{Adjust, Projection, Shape, adjust, project};
 pub use stats::{Fit, Stats, density, fits};
 
 /// How a mesh is unwrapped.
@@ -33,10 +40,49 @@ pub struct Options {
     pub only_seams: bool,
     /// Turn grids of quads into rectangles.
     pub straighten: bool,
-    /// Space between two islands as a part of the texture.
-    pub margin: f64,
     /// Length of one repetition of the texture. Then islands are not packed into one image.
     pub size: Option<f64>,
+    pub packing: Packing,
+}
+
+/// How islands are put into an image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Packing {
+    /// Width and height of the image in pixels. Without it 1024, or what the density needs.
+    pub image: Option<u32>,
+    /// Space between two islands in pixels.
+    pub padding: f64,
+    /// Whether islands may be turned by 90 degrees.
+    pub rotate: bool,
+    /// Pixels for each metre. Without it as many as possible.
+    pub density: Option<f64>,
+    /// Gives all islands the same density. Otherwise, those of a mesh keep their relative sizes.
+    pub even: bool,
+    pub stack: Stack,
+}
+
+/// Which islands may lie on each other, so that they have the same texture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stack {
+    #[default]
+    None,
+    /// Those with the same form.
+    Equal,
+    /// Also those whose form is mirrored.
+    Mirrored,
+}
+
+impl Default for Packing {
+    fn default() -> Self {
+        Self {
+            image: None,
+            padding: 4.0,
+            rotate: false,
+            density: None,
+            even: true,
+            stack: Stack::None,
+        }
+    }
 }
 
 impl Default for Options {
@@ -45,8 +91,8 @@ impl Default for Options {
             angle: None,
             only_seams: false,
             straighten: true,
-            margin: 1.0 / 256.0,
             size: None,
+            packing: Packing::default(),
         }
     }
 }
@@ -58,9 +104,7 @@ fn refuse<T>(reason: impl Into<String>) -> Result<T, EditError> {
 /// Gives faces new texture coordinates, without much distortion and without overlaps. Returns the
 /// number of new islands.
 pub fn unwrap(mesh: &mut Mesh, faces: &Selection, options: &Options) -> Result<usize, EditError> {
-    if !(0.0..0.25).contains(&options.margin) {
-        return refuse("the margin must be from 0 to 0.25");
-    }
+    options.packing.check()?;
     if options.size.is_some_and(|size| size <= 0.0) {
         return refuse("the size must be larger than zero");
     }
@@ -70,7 +114,6 @@ pub fn unwrap(mesh: &mut Mesh, faces: &Selection, options: &Options) -> Result<u
         false => seams::divide(&mut surface),
     };
     let mut islands = islands::lay_flat(&mut surface, &parts, options)?;
-    let count = islands.len();
     for (faces, island) in &mut islands {
         pack::upright(&surface, faces, island, options.size.is_none());
         if let Some(size) = options.size {
@@ -79,17 +122,25 @@ pub fn unwrap(mesh: &mut Mesh, faces: &Selection, options: &Options) -> Result<u
             pack::tile(mesh, island, normal, size);
         }
     }
-    let mut islands: Vec<Places> = islands.into_iter().map(|(_, island)| island).collect();
+    if options.size.is_none() && !options.only_seams {
+        islands::shorten(&mut surface, &mut islands);
+    }
+    let count = islands.len();
     if options.size.is_none() {
         islands.extend(others(mesh, faces)?);
-        pack::pack(&mut islands, options.margin);
+        let pieces = islands.into_iter();
+        let pieces = pieces.map(|(faces, places)| Piece::new(mesh, &faces, places));
+        let mut pieces: Vec<Piece> = pieces.collect();
+        options.packing.apply(&mut pieces)?;
+        set_uvs(mesh, pieces.into_iter().flat_map(|piece| piece.places))?;
+    } else {
+        set_uvs(mesh, islands.into_iter().flat_map(|(_, places)| places))?;
     }
-    set_uvs(mesh, islands.into_iter().flatten())?;
     Ok(count)
 }
 
 /// The islands of all other faces, in their real size on average.
-fn others(mesh: &Mesh, faces: &Selection) -> Result<Vec<Places>, EditError> {
+fn others(mesh: &Mesh, faces: &Selection) -> Result<Vec<Island>, EditError> {
     let Some(uvs) = mesh.uvs() else {
         return Ok(Vec::new());
     };
@@ -100,16 +151,17 @@ fn others(mesh: &Mesh, faces: &Selection) -> Result<Vec<Places>, EditError> {
     let mut fits = fits(mesh);
     fits.retain(|fit| !is_chosen[fit.face.index()]);
     let density = density(&fits);
-    if density == 0.0 {
+    if density <= 0.0 {
         return Ok(Vec::new());
     }
     let mut islands = Vec::new();
     for island in mesh.uv_islands() {
-        let faces = island.iter().filter(|f| !is_chosen[f.index()]);
-        let corners = faces.flat_map(|&f| mesh.face_halves(f));
-        let island: Places = corners.map(|h| (h, uvs[h.index()] / density)).collect();
-        if !island.is_empty() {
-            islands.push(island);
+        let mut faces = island;
+        faces.retain(|f| !is_chosen[f.index()]);
+        let corners = faces.iter().flat_map(|&f| mesh.face_halves(f));
+        let places: Places = corners.map(|h| (h, uvs[h.index()] / density)).collect();
+        if !faces.is_empty() {
+            islands.push((faces, places));
         }
     }
     Ok(islands)
