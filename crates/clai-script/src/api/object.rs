@@ -13,6 +13,7 @@ pub const TOPIC: Topic = Topic {
     name: "object",
     doc: "Move, measure and organise objects, and select parts of them.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

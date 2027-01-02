@@ -1292,6 +1292,14 @@ print(import("crate.obj"):tags().faces.side)
 
 Put objects onto, beside or against each other. Objects take everything below them along.
 
+```lua
+local cabinet = box("sideboard", {1.2, 0.8, 0.4, anchor = "bottom"})
+-- From above until it touches, and with its back against a side
+cylinder("vase", {r = 0.05, h = 0.25}):place_on(cabinet, {at = {0.4, 0, 0}})
+box("sign", {0.3, 0.1, 0.01}):place_on(cabinet:faces("front"), {side = "back"})
+box("plinth", {1.1, 0.05, 0.35}):align(cabinet, {x = "center", y = "before", z = "min"})
+```
+
 ### place_on
 
 ```
@@ -1455,6 +1463,16 @@ layout("room", {
 ## curves
 
 Flat plates with holes, pipes, turned parts and smooth bodies, made from outlines. An outline is a list of {x, y} points, made by hand in a loop or by circle, rect and fillet, with x to the right and y up as seen from the front. Points along a path are relative to the position of the object.
+
+```lua
+-- A flat plate with holes, a pipe with round bends, a turned knob and a grip between two outlines
+local holes = {circle(0.004, {at = {-0.03, 0}}), circle(0.004, {at = {0.03, 0}})}
+shape("flange", rect({0.08, 0.03}, {r = 0.01}), {depth = 0.004, holes = holes})
+pipe("tube", {{0, 0, 0}, {0, 0, 0.1}, {0, 0.08, 0.1}}, {r = 0.01, wall = 0.001})
+local line = {{0, 0}, {0.01, 0}, {0.006, 0.01}, {0.015, 0.02}, {0, 0.025}}
+lathe("knob", fillet(line, 0.003, {closed = false}), {at = {0, 0.075, 0.1}})
+loft("grip", {{rect(0.02), at = {0.1, 0, 0}}, {circle(0.006), at = {0.1, 0, 0.08}}})
+```
 
 ### circle
 
@@ -1682,6 +1700,14 @@ side:extrude_along({from + vec(0.08, 0, 0), from + vec(0.1, 0.05, 0)}, {scale = 
 
 Round bodies made from coarse meshes, and which edges look hard. For a round body, build a simple shape from quads, add creases or supports to the edges that shall stay tight, and subdivide at the end.
 
+```lua
+local soap = box("soap", {0.09, 0.03, 0.06})
+-- Edges with a support or a crease stay tight, all others become round
+soap:faces("bottom"):outline():crease(0.6)
+soap:faces("top"):inset(0.012):extrude(-0.004):outline():support(0.002)
+soap:subdivide(3)
+```
+
 ### subdivide
 
 ```
@@ -1775,6 +1801,15 @@ dome:edges({y = {-0.01, 0.01}}):shade("hard")
 ## parts
 
 Ready-made details, groove makes panel lines. All of them are scripts: ask for bolt.luau or another name to read it as a start for your own version.
+
+```lua
+local unit = box("unit", {0.5, 0.3, 0.3, at = {0, 0.15, 0}})
+unit:faces("right"):vent(7, {border = 0.05, depth = 0.01, slanted = true})
+unit:cut({-0.1, 0, 0}, {1, 0, 0}):groove(0.004, 0.004)
+unit:edges({sharp = 30}):bevel(0.0015)
+handle("grip", {w = 0.12, h = 0.035, r = 0.005, foot = 0.01, at = {0.08, 0.05, 0.15}, rot = {90, 0, 0}, parent = unit})
+bolt("bolt1", {r = 0.004, head = "socket", at = {0.22, 0.3, 0.12}}):array(2, {0, 0, -0.24})
+```
 
 ### bolt
 
@@ -1951,6 +1986,15 @@ hull:faces("front"):cut({0, 0.2, 0}, {0, 1, 0}):groove(0.01, 0.008)
 ## building
 
 Houses and other buildings. A plan is a list of {x, z} points as seen from above, relative to the position of the object. Windows and doors cut their opening into a wall themselves. The source can be read like that of the parts.
+
+```lua
+local plan = {{-3, -2}, {3, -2}, {3, 2}, {-3, 2}}
+floor("ground", plan)
+local house = wall("house", plan, {closed = true})
+door("entry", {1, 2.1}, {wall = house, at = {-1, 0, 2}, trim = 0.08})
+window("window1", {1.2, 1.3}, {wall = house, at = {1.5, 0.9, 2}, panes = {2, 2}})
+roof("roof", {6.24, 4.24}, {at = {0, 2.7, 0}, courses = 0.3})
+```
 
 ### wall
 
@@ -2314,7 +2358,15 @@ moulding("skirting", plan, {closed = true, offset = 0.12, side = "inside", profi
 
 ## landscape
 
-Terrain, rocks, and things spread at random. The same seed always gives the same result. Put buildings on the ground with level and place_on.
+Terrain, rocks, and things spread at random. The same seed always gives the same result. Make the ground level first, then build, put things on it with place_on, and spread plants and stones last.
+
+```lua
+local land = terrain("land", 30, {h = 3})
+land:level({{-4, -3}, {4, -3}, {4, 3}, {-4, 3}}, {y = 0})
+local hut = box("hut", {6, 3, 4, anchor = "bottom"})
+local path = land:level({{0, 3}, {2, 8}, {0, 15}}, {w = 1.5})
+scatter("stones", rock("stone1", 0.5), land, {count = 30, tilt = 1, avoid = {hut, path}, linked = true})
+```
 
 ### terrain
 
@@ -2430,7 +2482,7 @@ rock("pebble", 0.2, {at = {1.5, 0, 0}, detail = 1}):shade(0)
 
 ## deform
 
-Deform whole objects, or lay flat ones onto a surface.
+Deform whole objects, or lay flat ones onto a surface. Bends need edges across: create the shape with seg or hseg, or add some with loop_cut. Build details for round bodies flat, wrap them, and then join or cut them with union or subtract.
 
 ### bend
 
@@ -2512,7 +2564,19 @@ tank:union(vent:wrap(tank))
 
 ## modify
 
-Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move.
+Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in object:move. Symmetric and repeated parts need to be built only once. Lists of copies can be given to subtract as cutters. With join, pieces that touch are connected. With linked, an edit of one copy changes all of them.
+
+```lua
+-- One half of a tray with a handle, then the other half. The walls get a thickness at the end
+local tray = box("tray", {0.2, 0.05, 0.3, at = {0.1, 0.025, 0}})
+tray:faces("top"):delete()
+tray:faces("right"):inset(0.015):extrude(0.02)
+tray:mirror("x")
+tray:solidify(0.003)
+-- Four feet in a circle, and a mirrored copy as a separate object
+cylinder("foot1", {r = 0.01, h = 0.01, at = {0.15, -0.004, 0.1}}):array_around(4, {angle = 360})
+box("clip", {0.02, 0.01, 0.04, at = {0.21, 0.05, 0}}):mirror("x", {name = "clip2"})
+```
 
 ### mirror
 
@@ -2773,7 +2837,7 @@ box("crate", 1):scale({2, 1, 1}):apply()
 
 ## check
 
-Find and repair faults, check sizes and contact, and compare with an image. Inspecting a scene and exporting it report faults and floating parts on their own.
+Find and repair faults, check sizes and contact, and compare with an image. Inspecting a scene and exporting it report faults and floating parts on their own. If an outline differs from an image, correct width/height first and then the largest area.
 
 ### lint
 
@@ -2908,7 +2972,7 @@ print(best)
 
 ## game
 
-Fewer triangles, levels of detail and collision hulls. Finish the model first: export_game makes everything again from the current state, and the scene keeps only the model itself.
+Fewer triangles, levels of detail and collision hulls. Finish the model first: export_game makes everything again from the current state, and the scene keeps only the model itself. Put the parts of one prop below one object. Before you reduce the model itself, try it with a duplicate and look at both.
 
 ### reduce
 

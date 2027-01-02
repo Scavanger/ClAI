@@ -60,4 +60,4 @@ Means for each run with `claude-opus-5-6`, lowest and highest cost in brackets:
 
 Single runs differ by up to 50 %. Blender MCP became cheaper between the two series although nothing about it had changed, apart from the empty settings. So with three runs, only large differences mean something: ClAI and Blender MCP cost about the same in m5.1, and its lead over 0.4.1 is not proven.
 
-Version 0.7.0 ran without Blender. It costs the same as m5.1, and no call failed in any of the seven runs. Agents need fewer requests and write less, but the start has become more expensive: the skill grew from 6 to 14 KB, which adds about 3,600 tokens, or $0.03, to every run. For small models this is more than they save.
+Version 0.7.0 ran without Blender. It costs the same as m5.1, and no call failed in any of the seven runs. Agents need fewer requests and write less, but the start has become more expensive: the skill grew from 6 to 14 KB, which adds about 3,600 tokens, or $0.03, to every run. For small models this is more than they save. After these runs, the examples for special topics moved from the skill to `docs`, which leaves about 9 KB. The effect is not measured yet.

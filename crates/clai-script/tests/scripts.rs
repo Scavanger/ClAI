@@ -990,6 +990,10 @@ fn docs_find_topics_and_functions() {
         "{help}"
     );
     assert_eq!(help.matches("Example:").count(), 4);
+    // The topic shows more than the single functions do
+    let help = docs::lookup("building").unwrap();
+    assert!(help.contains("\nHow they work together:\n    local plan = {{-3, -2}, "));
+    assert!(!docs::lookup("wall").unwrap().contains("work together"));
     let help = docs::lookup("object:rotate").unwrap();
     assert!(help.starts_with("object:rotate(degrees, [around]) -> object\n"));
     assert!(help.contains("Example:"));

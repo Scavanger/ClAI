@@ -215,6 +215,8 @@ pub struct Topic {
     /// Agents need it only for some models. The reference names its functions, and everything
     /// else about them is loaded when it is needed.
     pub is_special: bool,
+    /// Shows how the functions work together, if their own examples do not.
+    pub example: &'static str,
     pub funcs: &'static [Func],
 }
 

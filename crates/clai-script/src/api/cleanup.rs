@@ -9,6 +9,7 @@ pub const TOPIC: Topic = Topic {
     name: "cleanup",
     doc: "Merge, split and convert elements, and apply scale.",
     is_special: true,
+    example: "",
     funcs: FUNCS,
 };
 

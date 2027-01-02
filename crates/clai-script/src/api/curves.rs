@@ -17,6 +17,13 @@ pub const TOPIC: Topic = Topic {
           fillet, with x to the right and y up as seen from the front. Points along a path are \
           relative to the position of the object.",
     is_special: true,
+    example: r#"-- A flat plate with holes, a pipe with round bends, a turned knob and a grip between two outlines
+local holes = {circle(0.004, {at = {-0.03, 0}}), circle(0.004, {at = {0.03, 0}})}
+shape("flange", rect({0.08, 0.03}, {r = 0.01}), {depth = 0.004, holes = holes})
+pipe("tube", {{0, 0, 0}, {0, 0, 0.1}, {0, 0.08, 0.1}}, {r = 0.01, wall = 0.001})
+local line = {{0, 0}, {0.01, 0}, {0.006, 0.01}, {0.015, 0.02}, {0, 0.025}}
+lathe("knob", fillet(line, 0.003, {closed = false}), {at = {0, 0.075, 0.1}})
+loft("grip", {{rect(0.02), at = {0.1, 0, 0}}, {circle(0.006), at = {0.1, 0, 0.08}}})"#,
     funcs: FUNCS,
 };
 

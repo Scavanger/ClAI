@@ -12,6 +12,7 @@ pub const TOPIC: Topic = Topic {
     name: "shapes",
     doc: "Create objects.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

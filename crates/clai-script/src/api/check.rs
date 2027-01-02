@@ -14,9 +14,11 @@ use std::rc::Rc;
 
 pub const TOPIC: Topic = Topic {
     name: "check",
-    doc: "Find and repair faults, check sizes and contact, and compare with an image. Inspecting a scene and exporting it report faults and floating \
-          parts on their own.",
+    doc: "Find and repair faults, check sizes and contact, and compare with an image. Inspecting a \
+          scene and exporting it report faults and floating parts on their own. If an outline \
+          differs from an image, correct width/height first and then the largest area.",
     is_special: true,
+    example: "",
     funcs: FUNCS,
 };
 

@@ -13,8 +13,10 @@ pub const TOPIC: Topic = Topic {
     name: "game",
     doc: "Fewer triangles, levels of detail and collision hulls. Finish the model \
           first: export_game makes everything again from the current state, and the scene keeps \
-          only the model itself.",
+          only the model itself. Put the parts of one prop below one object. Before you reduce \
+          the model itself, try it with a duplicate and look at both.",
     is_special: true,
+    example: "",
     funcs: FUNCS,
 };
 

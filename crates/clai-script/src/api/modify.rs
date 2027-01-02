@@ -11,8 +11,19 @@ use std::collections::hash_map::Entry;
 pub const TOPIC: Topic = Topic {
     name: "modify",
     doc: "Repeat, join or thicken whole objects. Positions and axes are relative to the parent, as in \
-          object:move.",
+          object:move. Symmetric and repeated parts need to be built only once. Lists of copies \
+          can be given to subtract as cutters. With join, pieces that touch are connected. With \
+          linked, an edit of one copy changes all of them.",
     is_special: true,
+    example: r#"-- One half of a tray with a handle, then the other half. The walls get a thickness at the end
+local tray = box("tray", {0.2, 0.05, 0.3, at = {0.1, 0.025, 0}})
+tray:faces("top"):delete()
+tray:faces("right"):inset(0.015):extrude(0.02)
+tray:mirror("x")
+tray:solidify(0.003)
+-- Four feet in a circle, and a mirrored copy as a separate object
+cylinder("foot1", {r = 0.01, h = 0.01, at = {0.15, -0.004, 0.1}}):array_around(4, {angle = 360})
+box("clip", {0.02, 0.01, 0.04, at = {0.21, 0.05, 0}}):mirror("x", {name = "clip2"})"#,
     funcs: FUNCS,
 };
 

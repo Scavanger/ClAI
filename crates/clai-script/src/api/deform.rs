@@ -8,8 +8,11 @@ use clai_scene::NodeId;
 
 pub const TOPIC: Topic = Topic {
     name: "deform",
-    doc: "Deform whole objects, or lay flat ones onto a surface.",
+    doc: "Deform whole objects, or lay flat ones onto a surface. Bends need edges across: create \
+          the shape with seg or hseg, or add some with loop_cut. Build details for round bodies \
+          flat, wrap them, and then join or cut them with union or subtract.",
     is_special: true,
+    example: "",
     funcs: FUNCS,
 };
 

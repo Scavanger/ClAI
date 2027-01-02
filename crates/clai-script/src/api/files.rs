@@ -12,6 +12,7 @@ pub const TOPIC: Topic = Topic {
     doc: "Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths \
           are relative to the working directory.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

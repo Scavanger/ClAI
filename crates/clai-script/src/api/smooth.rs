@@ -11,6 +11,11 @@ pub const TOPIC: Topic = Topic {
           a simple shape from quads, add creases or supports to the edges that shall stay tight, \
           and subdivide at the end.",
     is_special: true,
+    example: r#"local soap = box("soap", {0.09, 0.03, 0.06})
+-- Edges with a support or a crease stay tight, all others become round
+soap:faces("bottom"):outline():crease(0.6)
+soap:faces("top"):inset(0.012):extrude(-0.004):outline():support(0.002)
+soap:subdivide(3)"#,
     funcs: FUNCS,
 };
 

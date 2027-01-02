@@ -225,6 +225,10 @@ fn add_entry(word: &str, texts: &mut Vec<String>, found: &mut Vec<&'static Func>
     let before = found.len();
     if let Some(topic) = TOPICS.iter().find(|topic| topic.name == name) {
         texts.push(format!("{}\n", topic.doc));
+        if !topic.example.is_empty() {
+            let example = topic.example.replace('\n', "\n    ");
+            texts.push(format!("How they work together:\n    {example}\n"));
+        }
         found.extend(topic.funcs);
     } else {
         // With "object:" or "selection:" only this one, any other name may be a variable
@@ -332,6 +336,9 @@ pub fn markdown() -> String {
 
 fn topic_markdown(topic: &Topic) -> String {
     let mut text = format!("\n## {}\n\n{}\n", topic.name, topic.doc);
+    if !topic.example.is_empty() {
+        text.push_str(&format!("\n```lua\n{}\n```\n", topic.example));
+    }
     for func in topic.funcs {
         text.push_str(&format!(
             "\n### {}\n\n```\n{}\n```\n\n{}\n",

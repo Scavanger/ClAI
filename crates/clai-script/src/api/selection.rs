@@ -13,6 +13,7 @@ pub const TOPIC: Topic = Topic {
     doc: "Tag, measure and combine faces, edges and vertices. Positions are in scene \
           coordinates.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

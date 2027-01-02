@@ -12,6 +12,7 @@ pub const TOPIC: Topic = Topic {
     name: "edit",
     doc: "Change the shape of selected parts. Lengths and directions are in scene coordinates.",
     is_special: false,
+    example: "",
     funcs: FUNCS,
 };
 

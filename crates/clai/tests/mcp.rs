@@ -201,6 +201,15 @@ fn tool_definitions_are_small() {
     assert!(used <= 1500, "{used} tokens");
 }
 
+/// It is a part of every conversation. What only some models need belongs into the topics of
+/// `docs`.
+#[test]
+fn the_skill_is_small() {
+    let used = tokens(include_str!("../../../skills/clai/SKILL.md"));
+    println!("skill: {used} tokens");
+    assert!(used <= 3000, "{used} tokens");
+}
+
 #[test]
 fn an_agent_can_build_look_and_export() {
     let directory = Directory::new("mcp-build");
