@@ -2856,6 +2856,44 @@ fn instances_share_their_texture_coordinates() {
 }
 
 #[test]
+fn objects_share_images() {
+    // A mirrored object, a scaled one and instances, of which each mesh counts once
+    let source = r#"
+        local lamp = group("lamp")
+        local foot = cylinder("foot", {r = 0.1, h = 0.05, parent = lamp})
+        foot:faces("top"):tag("mat.metal")
+        box("arm", {0.05, 0.6, 0.05, at = {0.2, 0.3, 0}, parent = lamp}):scale({-2, 1, 1})
+        local bolt = cylinder("bolt1", {r = 0.01, h = 0.02, parent = lamp})
+        bolt:instance("bolt2"):move(0.1, 0, 0)
+        local crate = box("crate", 0.4)
+        for _, by in {"all", "object", "material", "all"} do
+          local result = pack({lamp, crate}, {image = 512, by = by})
+          print(by, result.images, result.islands, result.used > 0.4)
+        end
+    "#;
+    let mut scene = Scene::new();
+    let output = try_run(&mut scene, source).unwrap();
+    assert_eq!(
+        output.log,
+        [
+            "all 1 18 true",
+            "object 2 18 true",
+            "material 2 18 true",
+            "all 1 18 true"
+        ]
+    );
+    let densities = ["foot", "arm", "bolt2", "crate"].map(|name| {
+        let id = scene.find(name).unwrap();
+        let mut mesh = clai_mesh::Mesh::clone(scene.mesh(id).unwrap());
+        mesh.transform(&scene.world(id).unwrap());
+        clai_uv::Stats::of(&mesh).unwrap().density
+    });
+    for density in densities {
+        assert!((density / densities[0] - 1.0).abs() < 1e-6, "{densities:?}");
+    }
+}
+
+#[test]
 fn impossible_textures_are_explained() {
     for (source, expected) in [
         (
@@ -2863,9 +2901,10 @@ fn impossible_textures_are_explained() {
             "mark more seams there or leave out seams",
         ),
         (
-            r#"box("a", 1):unwrap({margin = 0.5})"#,
-            "the margin must be from 0 to 0.25",
+            r#"box("a", 1):unwrap({padding = 500})"#,
+            "the padding must be from 0 to a tenth of the image",
         ),
+        (r#"pack(group("empty", {}))"#, "the objects have no faces"),
         (
             r#"box("a", 1):unwrap({size = 0})"#,
             "the size must be larger than zero",

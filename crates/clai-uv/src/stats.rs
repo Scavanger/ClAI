@@ -45,7 +45,7 @@ pub fn fits(mesh: &Mesh) -> Vec<Fit> {
 }
 
 /// Length in the texture for each metre, as average of all faces.
-pub fn density(fits: &[Fit]) -> f64 {
+pub fn density<'a>(fits: impl IntoIterator<Item = &'a Fit>) -> f64 {
     let (mut space, mut plane) = (0.0, 0.0);
     for fit in fits {
         if let Some([most, least]) = fit.scales {

@@ -25,6 +25,7 @@ mod xml;
 
 pub use access::{AccessError, FileAccess};
 pub use layout::{App, Layout, Up};
+pub use materials::name as material;
 
 use clai_mesh::Mesh;
 use clai_scene::{NodeId, Scene, SceneError};

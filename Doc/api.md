@@ -2782,7 +2782,7 @@ box("wall", {4, 2.5, 0.2, at = {0, 1.25, -2}}):project("box", {size = 1})
 ### unwrap
 
 ```
-object:unwrap({[size], [angle], seams="auto", straighten=true, margin=0.004}) -> object
+object:unwrap({[size], [angle], seams="auto", straighten=true, image=1024, padding=4}) -> object
 ```
 
 Lays the surface flat with little distortion: cut at hard edges and behind round bodies, and everything with the same scale. Cylinders and cones are unrolled exactly. Of a group, each object gets its own image.
@@ -2793,7 +2793,8 @@ Lays the surface flat with little distortion: cut at hard edges and behind round
 | `angle` | number |  | cut at edges that bend more than this in degrees, instead of those that look hard |
 | `seams` | "auto" or "only" | `"auto"` | only cuts nothing but the edges that seam has marked |
 | `straighten` | true or false | `true` | turns strips of quads, as on pipes, into rectangles |
-| `margin` | number | `0.004` | space around each island as a part of the image |
+| `image` | whole number | `1024` | width and height of the image in pixels |
+| `padding` | number | `4` | space between islands in pixels, so that colours do not run into each other |
 
 ```lua
 cylinder("barrel", {r = 0.3, h = 0.9, seg = 32}):unwrap()
@@ -2804,7 +2805,7 @@ box("board", {2, 0.02, 0.1, at = {0, 1, 0}}):unwrap({size = 2})
 ### unwrap
 
 ```
-selection:unwrap({[size], [angle], seams="auto", straighten=true, margin=0.004}) -> selection
+selection:unwrap({[size], [angle], seams="auto", straighten=true, image=1024, padding=4}) -> selection
 ```
 
 Lays only these faces flat again. Without a size all islands are packed anew, and the others keep their shape.
@@ -2815,7 +2816,8 @@ Lays only these faces flat again. Without a size all islands are packed anew, an
 | `angle` | number |  | cut at edges that bend more than this in degrees, instead of those that look hard |
 | `seams` | "auto" or "only" | `"auto"` | only cuts nothing but the edges that seam has marked |
 | `straighten` | true or false | `true` | turns strips of quads, as on pipes, into rectangles |
-| `margin` | number | `0.004` | space around each island as a part of the image |
+| `image` | whole number | `1024` | width and height of the image in pixels |
+| `padding` | number | `4` | space between islands in pixels, so that colours do not run into each other |
 
 ```lua
 local box1 = box("box1", 1):unwrap()
@@ -2861,6 +2863,28 @@ local can = cylinder("can", {r = 0.033, h = 0.12, seg = 32})
 can:unwrap():faces("side"):project("cylinder")
 local tv = box("tv", {1.2, 0.7, 0.05, at = {0, 1, 0}}):unwrap()
 tv:faces("front"):inset(0.02):tag("screen"):project("plane")
+```
+
+### pack
+
+```
+pack(objects, {image=1024, padding=4, rotate=true, by="all"}) -> {images, islands, used, density}
+```
+
+Lets objects share one image, so that an engine draws them at once. Everywhere is the same number of pixels for each metre. What has no texture coordinates is unwrapped first. Returns the used part of the image, 0.8 is good, and the pixels for each metre, both of the worst image if there are several.
+
+| Name | Value | Default | Meaning |
+|---|---|---|---|
+| `objects` | object or list of objects | required | objects with everything below them |
+| `image` | whole number | `1024` | width and height of the image in pixels |
+| `padding` | number | `4` | space between islands in pixels, so that colours do not run into each other |
+| `rotate` | true or false | `true` | turns islands by 90 degrees if it saves space. Not for textures with a direction, such as wood |
+| `by` | "all" or "object" or "material" | `"all"` | what gets an image of its own: everything together, each of the given objects with all below it, or each tag that starts with mat. |
+
+```lua
+local barrel = cylinder("barrel", {r = 0.3, h = 0.9, seg = 32})
+local crate = box("crate", {0.6, 0.6, 0.6, at = {1, 0, 0}})
+print(pack({barrel, crate}, {image = 2048}))
 ```
 
 ### seam

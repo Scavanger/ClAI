@@ -1,4 +1,4 @@
-//! Turning islands upright and placing them in the texture.
+//! Turning islands upright, and placing them where the scene has them.
 
 use crate::flatten::Places;
 use crate::surface::Surface;
@@ -146,77 +146,6 @@ pub(crate) fn bounds(places: impl Iterator<Item = DVec2>) -> [DVec2; 2] {
     places.fold([DVec2::INFINITY, DVec2::NEG_INFINITY], |[min, max], p| {
         [min.min(p), max.max(p)]
     })
-}
-
-/// Places islands next to each other in the unit square, all with the same scale. `margin` is the
-/// space between them.
-pub(crate) fn pack(islands: &mut [Places], margin: f64) {
-    let boxes = islands
-        .iter()
-        .map(|island| bounds(island.iter().map(|(_, place)| *place)));
-    let boxes: Vec<[DVec2; 2]> = boxes.collect();
-    let sizes: Vec<DVec2> = boxes.iter().map(|[min, max]| *max - *min).collect();
-    let mut order: Vec<usize> = (0..sizes.len()).collect();
-    order.sort_by(|&a, &b| sizes[b].y.total_cmp(&sizes[a].y).then(a.cmp(&b)));
-    // With very many islands it would leave no space for them
-    let margin = margin.min(0.25 / (sizes.len() as f64).sqrt());
-    // The width of the square in metres
-    let area: f64 = sizes.iter().map(|size| size.element_product()).sum();
-    let widest = sizes
-        .iter()
-        .fold(0.0, |width: f64, size| width.max(size.max_element()));
-    let mut width = area.sqrt().max(widest).max(1e-9);
-    let corners = loop {
-        if let Some(corners) = stack(&sizes, &order, width, margin * width) {
-            break corners;
-        }
-        width *= 1.01;
-    };
-    for ((island, [min, _]), corner) in islands.iter_mut().zip(boxes).zip(corners) {
-        for (_, place) in island {
-            *place = (*place - min + corner) / width;
-        }
-    }
-}
-
-/// Puts boxes one after the other where their upper side is lowest. `None` if the square is too
-/// small.
-fn stack(sizes: &[DVec2], order: &[usize], width: f64, space: f64) -> Option<Vec<DVec2>> {
-    let mut corners = vec![DVec2::ZERO; sizes.len()];
-    // The upper border of everything placed so far: where each step starts, and its height
-    let mut steps = vec![DVec2::splat(space)];
-    for &i in order {
-        let size = sizes[i] + space;
-        let mut best: Option<(usize, DVec2)> = None;
-        for (first, step) in steps.iter().enumerate() {
-            if step.x + size.x > width * (1.0 + 1e-9) {
-                break;
-            }
-            let under = steps[first..]
-                .iter()
-                .take_while(|other| other.x < step.x + size.x * (1.0 - 1e-9));
-            let y = under.fold(0.0, |y: f64, other| y.max(other.y));
-            if best.is_none_or(|(_, at)| y < at.y) {
-                best = Some((first, dvec2(step.x, y)));
-            }
-        }
-        let (first, at) = best.filter(|(_, at)| at.y + size.y <= width * (1.0 + 1e-9))?;
-        corners[i] = at;
-        // The box covers these steps, the last one maybe only in part
-        let end = at.x + size.x;
-        let covered = steps[first..]
-            .iter()
-            .take_while(|step| step.x < end * (1.0 - 1e-9))
-            .count();
-        let last = steps[first + covered - 1];
-        let mut new = vec![dvec2(at.x, at.y + size.y)];
-        let next = steps.get(first + covered).map_or(width, |step| step.x);
-        if next > end * (1.0 + 1e-9) {
-            new.push(dvec2(end, last.y));
-        }
-        steps.splice(first..first + covered, new);
-    }
-    Some(corners)
 }
 
 /// Moves an island so that a texture with a real size continues on neighbours in the same plane,

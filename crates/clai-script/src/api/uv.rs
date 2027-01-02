@@ -6,7 +6,7 @@ use crate::registry::{Default, Func, Kind, On, Options, Param, Topic};
 use clai_mesh::glam::DAffine3;
 use clai_mesh::{EditError, Element, Mesh, Seam, Selection};
 use clai_scene::NodeId;
-use clai_uv::{Projection, Shape};
+use clai_uv::{Image, Packing, Projection, Shape};
 use std::collections::HashSet;
 
 pub const TOPIC: Topic = Topic {
@@ -51,17 +51,46 @@ const UNWRAP: Options = Options {
             Default::Bool(true),
             "turns strips of quads, as on pipes, into rectangles",
         ),
-        Param::with(
-            "margin",
-            Kind::Num,
-            Default::Num(MARGIN),
-            "space around each island as a part of the image",
-        ),
+        IMAGE,
+        PADDING,
     ]],
 };
 
-/// Four pixels in an image with a size of 1024.
-const MARGIN: f64 = 0.004;
+const IMAGE: Param = Param::with(
+    "image",
+    Kind::Int,
+    Default::Int(1024),
+    "width and height of the image in pixels",
+);
+
+const PADDING: Param = Param::with(
+    "padding",
+    Kind::Num,
+    Default::Num(4.0),
+    "space between islands in pixels, so that colours do not run into each other",
+);
+
+const PACK: Options = Options {
+    list: None,
+    groups: &[&[
+        IMAGE,
+        PADDING,
+        Param::with(
+            "rotate",
+            Kind::Bool,
+            Default::Bool(true),
+            "turns islands by 90 degrees if it saves space. Not for textures with a direction, \
+             such as wood",
+        ),
+        Param::with(
+            "by",
+            Kind::Choice(&["all", "object", "material"]),
+            Default::Text("all"),
+            "what gets an image of its own: everything together, each of the given objects with \
+             all below it, or each tag that starts with mat.",
+        ),
+    ]],
+};
 
 const SHAPE: &[Param] = &[Param::required(
     "shape",
@@ -164,6 +193,25 @@ tv:faces("front"):inset(0.02):tag("screen"):project("plane")"#,
         },
     },
     Func {
+        on: On::Global,
+        name: "pack",
+        params: &[Param::required(
+            "objects",
+            Kind::Objects,
+            "objects with everything below them",
+        )],
+        options: PACK,
+        returns: "{images, islands, used, density}",
+        doc: "Lets objects share one image, so that an engine draws them at once. Everywhere is \
+              the same number of pixels for each metre. What has no texture coordinates is \
+              unwrapped first. Returns the used part of the image, 0.8 is good, and the pixels \
+              for each metre, both of the worst image if there are several.",
+        example: r#"local barrel = cylinder("barrel", {r = 0.3, h = 0.9, seg = 32})
+local crate = box("crate", {0.6, 0.6, 0.6, at = {1, 0, 0}})
+print(pack({barrel, crate}, {image = 2048}))"#,
+        run: pack,
+    },
+    Func {
         on: On::Selection,
         name: "seam",
         params: &[Param::with(
@@ -200,9 +248,107 @@ fn unwrap_options(args: &Args) -> Result<clai_uv::Options, Fail> {
         angle: args.opt("angle")?,
         only_seams: args.get::<String>("seams")? == "only",
         straighten: args.get("straighten")?,
-        margin: args.get("margin")?,
         size: args.opt("size")?,
+        packing: Packing {
+            image: args.get("image")?,
+            padding: args.get("padding")?,
+            rotate: false,
+        },
     })
+}
+
+/// Lets objects share images.
+fn pack(call: &mut Call) -> Result<Ret, Fail> {
+    let args = &call.args;
+    let packing = Packing {
+        image: args.get("image")?,
+        padding: args.get("padding")?,
+        rotate: args.get("rotate")?,
+    };
+    let by: String = args.get("by")?;
+    let objects: Vec<NodeId> = args.get("objects")?;
+    let scene = &mut call.state.scene;
+    let mut done: HashSet<NodeId> = HashSet::new();
+    let (mut places, mut meshes, mut owners) = (Vec::new(), Vec::new(), Vec::new());
+    for (owner, object) in objects.into_iter().enumerate() {
+        for id in scene.subtree(object)? {
+            let node = scene.node(id)?;
+            let Some(mesh) = node.mesh().filter(|mesh| mesh.face_count() > 0) else {
+                continue;
+            };
+            if !done.insert(id) {
+                continue;
+            }
+            let world: DAffine3 = scene.world(id)?;
+            let mut mesh = Mesh::clone(mesh);
+            mesh.transform(&world);
+            // They share their mesh
+            done.extend(scene.instances(id)?);
+            if mesh.uvs().is_none() {
+                let faces = mesh.select_all(Element::Face);
+                clai_uv::unwrap(&mut mesh, &faces, &clai_uv::Options::default())?;
+            }
+            places.push((id, world));
+            meshes.push(mesh);
+            owners.push(owner);
+        }
+    }
+    if places.is_empty() {
+        return Err(Fail::new("the objects have no faces"));
+    }
+    let image_of: Vec<Vec<usize>> = match by.as_str() {
+        "material" => {
+            let mut names: Vec<Option<String>> = Vec::new();
+            let meshes = meshes.iter();
+            let images = meshes.map(|mesh| {
+                let mut images = Vec::new();
+                for f in mesh.faces() {
+                    let name = clai_io::material(mesh, f);
+                    let known = names.iter().position(|other| other.as_deref() == name);
+                    images.resize(f.index() + 1, 0);
+                    images[f.index()] = known.unwrap_or_else(|| {
+                        names.push(name.map(str::to_owned));
+                        names.len() - 1
+                    });
+                }
+                images
+            });
+            images.collect()
+        }
+        _ => Vec::new(),
+    };
+    let images = clai_uv::pack(
+        &mut meshes,
+        |mesh, f| match by.as_str() {
+            "all" => 0,
+            "object" => owners[mesh],
+            _ => image_of[mesh][f.index()],
+        },
+        &packing,
+    )?;
+    for ((id, world), packed) in places.into_iter().zip(&meshes) {
+        if let Some(uvs) = packed.uvs() {
+            // A mirrored object has its corners in the same order only in the scene
+            let mut mesh = scene.mesh_mut(id)?;
+            mesh.edit_in(&world, |mesh| mesh.set_uvs(uvs))?;
+        }
+    }
+    Ok(describe(&images.into_values().collect::<Vec<_>>()))
+}
+
+/// What the images have in common, for a script.
+fn describe(images: &[Image]) -> Ret {
+    let least = |value: fn(&Image) -> f64| images.iter().map(value).fold(f64::INFINITY, f64::min);
+    let fields = [
+        ("images", Ret::count(images.len())),
+        (
+            "islands",
+            Ret::count(images.iter().map(|i| i.islands).sum()),
+        ),
+        ("used", Ret::Num(least(|image| image.used))),
+        ("density", Ret::Num(least(|image| image.density))),
+    ];
+    Ret::Fields(fields.map(|(name, v)| (name.to_owned(), v)).into())
 }
 
 fn projection(args: &Args) -> Result<Projection, Fail> {
