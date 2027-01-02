@@ -38,6 +38,9 @@ meshopt = "0.7"
 mlua = { version = "0.12", features = ["luau"] }
 png = "0.18"
 pollster = "1"
+# USD in pure Rust. The schemas describe meshes, transforms and materials.
+openusd = "0.9"
+openusd-schemas = { version = "0.9", default-features = false, features = ["shade"] }
 quick-xml = "0.43"
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }

@@ -6,6 +6,9 @@ const PREFIX: &str = "mat.";
 /// For faces without a material, if other faces of the same mesh have one.
 const NONE: &str = "default";
 
+/// Materials have no colour yet. This is what Maya gives to new ones.
+pub const GREY: f64 = 0.5;
+
 /// The tag for a material with this name in a file.
 pub fn tag(name: &str) -> Option<String> {
     (name != NONE).then(|| format!("{PREFIX}{name}"))

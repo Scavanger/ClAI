@@ -2,6 +2,7 @@
 
 use crate::{IoError, with_children};
 use clai_mesh::Mesh;
+use clai_mesh::glam::{DVec3, EulerRot};
 use clai_scene::{Node, NodeId, Scene, Transform};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,6 +17,13 @@ pub struct Entry<'a> {
 }
 
 impl<'a> Entry<'a> {
+    /// The rotation in degrees around X, Y and Z, which are applied in this order.
+    pub fn rotation(&self) -> DVec3 {
+        let (z, y, x) = self.transform.rotation.to_euler(EulerRot::ZYX);
+        // Without minus zero, which would only be confusing in the file
+        DVec3::new(x, y, z).map(f64::to_degrees) + DVec3::ZERO
+    }
+
     /// The mesh if it has faces.
     pub fn mesh(&self) -> Option<&'a Arc<Mesh>> {
         self.node.mesh().filter(|mesh| mesh.face_count() > 0)

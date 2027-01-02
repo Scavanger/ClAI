@@ -3,6 +3,7 @@
 mod access;
 mod archive;
 mod color;
+mod dae;
 mod fbx;
 mod gltf;
 mod hierarchy;
@@ -16,7 +17,9 @@ mod surface;
 mod text;
 mod threemf;
 mod tree;
+mod usd;
 mod vertices;
+mod xml;
 
 pub use access::{AccessError, FileAccess};
 
@@ -36,6 +39,11 @@ pub enum Format {
     Ply,
     ThreeMf,
     Fbx,
+    Usd,
+    Usda,
+    Usdc,
+    Usdz,
+    Dae,
 }
 
 /// Why a file could not be read or written, for the user.
@@ -62,11 +70,16 @@ impl From<std::fmt::Error> for IoError {
 }
 
 impl Format {
-    const ALL: [(&str, Format); 7] = [
+    const ALL: [(&str, Format); 12] = [
         ("glb", Format::Glb),
         ("gltf", Format::Gltf),
         ("obj", Format::Obj),
         ("fbx", Format::Fbx),
+        ("usd", Format::Usd),
+        ("usda", Format::Usda),
+        ("usdc", Format::Usdc),
+        ("usdz", Format::Usdz),
+        ("dae", Format::Dae),
         ("stl", Format::Stl),
         ("ply", Format::Ply),
         ("3mf", Format::ThreeMf),
@@ -105,6 +118,8 @@ pub fn export(
 ) -> Result<Vec<OutputFile>, IoError> {
     let space = match format {
         Format::Obj | Format::Gltf | Format::Glb => Space::CLAI,
+        Format::Dae => dae::SPACE,
+        Format::Usd | Format::Usda | Format::Usdc | Format::Usdz => Space::CLAI,
         Format::Stl => stl::SPACE,
         Format::Ply => ply::SPACE,
         Format::ThreeMf => threemf::SPACE,
@@ -119,6 +134,10 @@ pub fn export(
         Format::Ply => ply::export(scene, objects, name),
         Format::ThreeMf => threemf::export(scene, objects, name),
         Format::Fbx => fbx::export(scene, objects, name, space),
+        Format::Dae => dae::export(scene, objects, name, space),
+        Format::Usd | Format::Usda | Format::Usdc | Format::Usdz => {
+            usd::export(scene, objects, format, name, space)
+        }
     }
 }
 
@@ -149,6 +168,10 @@ pub fn import(
         Format::Ply => (ply::import(scene, name, bytes)?, ply::SPACE),
         Format::ThreeMf => threemf::import(scene, name, bytes)?,
         Format::Fbx => fbx::import(scene, name, bytes)?,
+        Format::Dae => dae::import(scene, name, bytes)?,
+        Format::Usd | Format::Usda | Format::Usdc | Format::Usdz => {
+            usd::import(scene, name, bytes, read)?
+        }
     };
     space.leave(scene, &imported.roots)?;
     Ok(imported)

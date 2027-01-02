@@ -841,12 +841,300 @@ fn broken_fbx_files_are_refused() {
 }
 
 #[test]
+fn usd_keeps_everything() {
+    let scene = rich_sample();
+    for name in ["a.usda", "a.usdc", "a.usd", "a.usdz"] {
+        let files = write(&scene, name);
+        assert_keeps_everything(&scene, &files);
+        let start = match name {
+            "a.usda" => "#usda 1.0",
+            "a.usdz" => "PK",
+            _ => "PXR-USDC",
+        };
+        assert!(files[0].bytes.starts_with(start.as_bytes()), "{name}");
+        // The same file every time
+        assert_eq!(files, write(&scene, name));
+    }
+    let (copy, _) = read(&write(&sample(), "a.usdc")).unwrap();
+    assert!(Arc::ptr_eq(mesh(&copy, "post"), mesh(&copy, "post2")));
+}
+
+#[test]
+fn usd_keeps_names_and_groups() {
+    let mut scene = Scene::new();
+    let cube = || Some(Arc::new(primitives::cuboid(DVec3::ONE, [1, 1, 1]).unwrap()));
+    let group = scene.add("Größe 1", None).unwrap();
+    for name in ["leg.1", "leg_1", "1"] {
+        let leg = scene.add(name, cube()).unwrap();
+        scene.set_parent(leg, Some(group)).unwrap();
+    }
+    scene.add("lid", cube()).unwrap();
+    let files = write(&scene, "my table.usda");
+    let text = String::from_utf8(files[0].bytes.clone()).unwrap();
+    assert!(text.contains("defaultPrim = \"my_table\""), "{text}");
+    let (copy, imported) = read(&files).unwrap();
+    // Several objects are put into a group
+    assert_eq!(copy.node(imported.roots[0]).unwrap().name(), "my table");
+    for name in ["Größe 1", "leg.1", "leg_1", "1", "lid"] {
+        let expected = parent(&scene, name).unwrap_or("my table".to_owned());
+        assert_eq!(parent(&copy, name), Some(expected));
+    }
+}
+
+/// A quad with the front towards +Z.
+const USD_QUAD: &str = r#"
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+"#;
+
+#[test]
+fn usd_transforms_units_and_materials_are_read() {
+    let text = format!(
+        r#"#usda 1.0
+(
+    metersPerUnit = 0.01
+    upAxis = "Z"
+)
+def Xform "arm" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+) {{
+    double3 xformOp:translate = (100, 0, 200)
+    double3 xformOp:translate:pivot = (0, 0, 50)
+    float xformOp:rotateZ = 90
+    matrix4d xformOp:transform = ((2, 0, 0, 0), (0, 2, 0, 0), (0, 0, 2, 0), (0, 0, 0, 1))
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:translate:pivot", "xformOp:rotateZ", "xformOp:transform", "!invert!xformOp:translate:pivot"]
+    rel material:binding = </steel>
+    def Mesh "plate" {{
+        uniform token orientation = "leftHanded"
+        uniform token subdivisionScheme = "none"
+        normal3f[] normals = [(0, 1, 1)] (interpolation = "uniform")
+        color3f[] primvars:displayColor = [(1, 0, 0)]
+        {USD_QUAD}
+    }}
+    def Mesh "low" {{ uniform token purpose = "proxy" }}
+    def Cube "block" {{}}
+    def Camera "camera" {{}}
+}}
+def Material "steel" {{}}
+"#
+    );
+    let (scene, imported) = read_text("a.usda", &text).unwrap();
+    assert_eq!(names(&scene), ["arm", "plate"]);
+    let left_out = "not imported: 1 basic shapes, 1 cameras, 1 helpers";
+    assert_eq!(imported.warnings, [left_out]);
+    let plate = mesh(&scene, "plate");
+    assert_eq!(plate.tag_counts(Element::Face), [("mat.steel", 1)]);
+    let layers = plate.attrs(Domain::Corner);
+    assert!(layers.get::<DVec4>(attr::COLOR).is_none());
+    let h = plate
+        .face_halves(plate.faces().next().unwrap())
+        .next()
+        .unwrap();
+    let normal = layers.get::<DVec3>(attr::NORMAL).unwrap()[h.index()];
+    assert!(
+        normal.distance(dvec3(0.0, 1.0, -1.0).normalize()) < 1e-6,
+        "{normal}"
+    );
+    let normal = plate.face_normal(plate.faces().next().unwrap());
+    assert!(normal.distance(DVec3::NEG_Y) < 1e-9, "{normal}");
+
+    // In the file, the corner (1, 1, 0) is doubled and turned around the pivot
+    let world = scene.world(scene.find("plate").unwrap()).unwrap();
+    let corner = world.transform_point3(dvec3(0.01, 0.0, -0.01));
+    let expected = dvec3(100.0 - 2.0, 2.0, 200.0 + 50.0 - 100.0);
+    let expected = dvec3(expected.x, expected.z, -expected.y) * 0.01;
+    assert!(corner.distance(expected) < 1e-9, "{corner} {expected}");
+}
+
+#[test]
+fn usd_instances_share_a_mesh() {
+    let text = format!(
+        r#"#usda 1.0
+class "tree" {{ def Mesh "crown" {{ {USD_QUAD} }} }}
+def Xform "a" ( instanceable = true
+    references = </tree> ) {{}}
+def Xform "b" ( instanceable = true
+    references = </tree> ) {{ double3 xformOp:translate = (3, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"] }}
+"#
+    );
+    let (scene, _) = read_text("a.usda", &text).unwrap();
+    assert_eq!(names(&scene), ["a", "crown", "b", "crown_2"]);
+    assert!(Arc::ptr_eq(mesh(&scene, "crown"), mesh(&scene, "crown_2")));
+}
+
+#[test]
+fn usd_files_can_refer_to_others() {
+    let files = |parts: &str| {
+        let wheel = format!("#usda 1.0\n(defaultPrim = \"w\")\ndef Mesh \"w\" {{ {USD_QUAD} }}");
+        let axle = r#"#usda 1.0
+(defaultPrim = "axle")
+def Xform "axle" {
+    def "left" ( references = @./wheel.usda@ ) {}
+    def "right" ( references = @../parts/wheel.usda@ ) {}
+}"#;
+        let car = format!(
+            "#usda 1.0\ndef Xform \"car\" {{ def \"axle\" (payload = @{parts}/axle.usda@) {{}} }}"
+        );
+        let files = [
+            ("car.usda", &car[..]),
+            ("parts/axle.usda", axle),
+            ("parts/wheel.usda", &wheel),
+        ];
+        files.map(|(name, text)| OutputFile {
+            name: name.to_owned(),
+            bytes: text.as_bytes().to_vec(),
+        })
+    };
+    let open = |files: &[OutputFile]| {
+        let mut scene = Scene::new();
+        let mut read = |name: &str| {
+            let file = files.iter().find(|file| file.name == name);
+            let missing = || IoError::new(format!("there is no file '{name}'"));
+            file.map(|file| file.bytes.clone()).ok_or_else(missing)
+        };
+        let imported = import(&mut scene, Format::Usda, "x", &files[0].bytes, &mut read).unwrap();
+        (scene, imported.warnings)
+    };
+    let (scene, warnings) = open(&files("parts"));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(names(&scene), ["car", "axle", "left", "right"]);
+    assert!(Arc::ptr_eq(mesh(&scene, "left"), mesh(&scene, "right")));
+
+    let (scene, warnings) = open(&files("../secret"));
+    assert_eq!(names(&scene), ["car"]);
+    assert_eq!(warnings, ["there is no file '../secret/axle.usda'"]);
+}
+
+#[test]
+fn broken_usd_files_are_refused() {
+    let mesh = |lines: &str| format!("#usda 1.0\ndef Mesh \"m\" {{\n{lines}\n}}");
+    let points = "point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0)]";
+    let missing =
+        format!("{points}\nint[] faceVertexCounts = [3]\nint[] faceVertexIndices = [0, 1, 7]");
+    let count =
+        format!("{points}\nint[] faceVertexCounts = [4]\nint[] faceVertexIndices = [0, 1, 2]");
+    for text in [
+        "hello",
+        "#usda 1.0\ndef Mesh {",
+        "PXR-USDC",
+        "PK",
+        &mesh(&missing),
+        &mesh(&count),
+    ] {
+        let error = read_text("a.usda", text).unwrap_err().to_string();
+        assert!(!error.is_empty());
+    }
+    let deep = |depth| "def Xform \"a\" {".repeat(depth) + &"}".repeat(depth);
+    assert!(read_text("a.usda", &format!("#usda 1.0\n{}", deep(100))).is_ok());
+    assert!(read_text("a.usda", &format!("#usda 1.0\n{}", deep(100_000))).is_err());
+}
+
+#[test]
+fn dae_keeps_everything() {
+    let scene = rich_sample();
+    let files = write(&scene, "a.dae");
+    assert_keeps_everything(&scene, &files);
+    assert_eq!(files, write(&scene, "a.dae"));
+    let (copy, _) = read(&write(&sample(), "a.dae")).unwrap();
+    assert!(Arc::ptr_eq(mesh(&copy, "post"), mesh(&copy, "post2")));
+}
+
+/// A square in the plane of X and Y as two lists of faces, and a scene with these nodes.
+fn dae(nodes: &str) -> String {
+    format!(
+        r##"<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit name="inch" meter="0.0254"/><up_axis>Z_UP</up_axis></asset>
+<library_materials><material id="m1" name="red &amp; blue"/></library_materials>
+<library_geometries><geometry id="g" name="square"><mesh>
+  <source id="p"><float_array id="pa" count="12">0 0 0 1 0 0 1 1 0 0 1 0</float_array>
+    <technique_common><accessor source="#pa" count="4" stride="3">
+    <param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>
+    </accessor></technique_common></source>
+  <vertices id="v"><input semantic="POSITION" source="#p"/></vertices>
+  <triangles count="1" material="paint"><input semantic="VERTEX" source="#v" offset="0"/>
+    <p>0 1 2</p></triangles>
+  <polygons count="1" material="other"><input semantic="VERTEX" source="#v" offset="0"/>
+    <p>0 2 3</p></polygons>
+</mesh></geometry></library_geometries>
+<library_nodes><node id="wheel" name="wheel"><instance_geometry url="#g"/></node></library_nodes>
+<library_visual_scenes><visual_scene id="s">{nodes}</visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#s"/></scene>
+</COLLADA>"##
+    )
+}
+
+#[test]
+fn dae_nodes_materials_and_units_are_read() {
+    let text = dae(r##"
+<node name="arm"><matrix>1 0 0 10  0 1 0 0  0 0 1 5  0 0 0 1</matrix>
+  <rotate>0 0 1 90</rotate>
+  <instance_geometry url="#g"><bind_material><technique_common>
+    <instance_material symbol="paint" target="#m1"/></technique_common></bind_material>
+  </instance_geometry>
+  <instance_node url="#wheel"/><instance_node url="#wheel"/>
+  <node name="bone" type="JOINT"/>
+  <node name="eye"><instance_camera url="#c"/></node>
+</node>"##);
+    let (scene, imported) = read_text("a.dae", &text).unwrap();
+    assert_eq!(names(&scene), ["arm", "wheel", "wheel_2", "eye"]);
+    assert_eq!(imported.warnings, ["not imported: 1 cameras, 1 skeletons"]);
+    let arm = mesh(&scene, "arm");
+    let tags = arm.tag_counts(Element::Face);
+    assert_eq!(tags.len(), 2);
+    assert!(
+        tags.iter()
+            .all(|(tag, count)| tag.starts_with("mat.") && *count == 1)
+    );
+    assert!(Arc::ptr_eq(mesh(&scene, "wheel"), mesh(&scene, "wheel_2")));
+    // The corner (1, 0, 0) is turned to (0, 1, 0) and moved by (10, 0, 5) inches with Z up
+    let world = scene.world(scene.find("arm").unwrap()).unwrap();
+    let corner = world.transform_point3(dvec3(0.0254, 0.0, 0.0));
+    let expected = dvec3(10.0, 5.0, -1.0) * 0.0254;
+    assert!(corner.distance(expected) < 1e-9, "{corner} {expected}");
+}
+
+#[test]
+fn broken_dae_files_are_refused() {
+    let square = r##"<node><instance_geometry url="#g"/></node>"##;
+    let good = dae(square);
+    assert!(read_text("a.dae", &good).is_ok());
+    let endless = good.replace(
+        r#"name="wheel">"#,
+        r##"name="wheel"><instance_node url="#wheel"/>"##,
+    );
+    for text in [
+        "",
+        "hello",
+        "<html></html>",
+        "<COLLADA></COLLADA>",
+        "<COLLADA>",
+        &good.replace("<p>0 1 2</p>", "<p>0 1 9</p>"),
+        &good.replace("<p>0 1 2</p>", "<p>0 1 x</p>"),
+        &good
+            .replace("#pa", "#p")
+            .replace("<float_array id", "<other id"),
+        &endless.replace(square, r##"<node><instance_node url="#wheel"/></node>"##),
+        &dae(&format!(
+            "{}{}",
+            "<node>".repeat(100_000),
+            "</node>".repeat(100_000)
+        )),
+    ] {
+        let error = read_text("a.dae", text).unwrap_err().to_string();
+        assert!(!error.is_empty());
+    }
+}
+
+#[test]
 fn formats_are_known_by_extension() {
     assert_eq!(Format::of(Path::new("a/b.GLB")), Ok(Format::Glb));
     let error = Format::of(Path::new("a.blend")).unwrap_err().to_string();
     assert_eq!(
         error,
-        "'a.blend' has no supported extension: .glb, .gltf, .obj, .fbx, .stl, .ply, .3mf"
+        "'a.blend' has no supported extension: .glb, .gltf, .obj, .fbx, .usd, .usda, .usdc, .usdz, .dae, .stl, .ply, .3mf"
     );
 }
 
@@ -860,7 +1148,7 @@ proptest! {
     /// Damaged files give an error or a valid scene, but never a crash.
     #[test]
     fn damaged_files_do_not_crash(
-        name in prop::sample::select(vec!["a.glb", "a.gltf", "a.obj", "a.stl", "a.ply", "a.3mf", "a.fbx"]),
+        name in prop::sample::select(vec!["a.glb", "a.gltf", "a.obj", "a.stl", "a.ply", "a.3mf", "a.fbx", "a.usda", "a.usdc", "a.dae"]),
         changes in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..6),
         digits in any::<bool>(),
         cut in prop::option::of(any::<prop::sample::Index>()),

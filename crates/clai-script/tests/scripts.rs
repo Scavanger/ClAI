@@ -942,7 +942,7 @@ fn files_are_written_only_after_success() {
         ),
         (
             r#"export("a.txt")"#,
-            "export: 'a.txt' has no supported extension: .glb, .gltf, .obj, .fbx, .stl, .ply, .3mf",
+            "export: 'a.txt' has no supported extension: .glb, .gltf, .obj, .fbx, .usd, .usda, .usdc, .usdz, .dae, .stl, .ply, .3mf",
         ),
         (
             r#"export("a.glb", {"zz"})"#,

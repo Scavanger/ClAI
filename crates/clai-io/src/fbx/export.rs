@@ -4,10 +4,11 @@ use super::AXES;
 use super::binary::{self, FILE_ID, Record, TIME, Value};
 use crate::color::to_srgb;
 use crate::hierarchy::{Entry, entries};
-use crate::materials::Materials;
+use crate::materials::{GREY, Materials};
 use crate::space::Space;
+use crate::vertices::indexed;
 use crate::{IoError, OutputFile};
-use clai_mesh::glam::{DVec2, DVec3, DVec4, EulerRot};
+use clai_mesh::glam::{DVec2, DVec3, DVec4};
 use clai_mesh::{Domain, Mesh, attr};
 use clai_scene::{NodeId, Scene};
 use std::collections::HashMap;
@@ -18,8 +19,6 @@ const ROOT: i64 = 0;
 const DOCUMENT: i64 = 1;
 /// Objects count on from here.
 const FIRST: i64 = 1000;
-/// Materials have no colour yet. This is what Maya gives to new ones.
-const GREY: f64 = 0.5;
 
 pub fn export(
     scene: &Scene,
@@ -109,8 +108,6 @@ impl Writer {
                 "Null"
             };
             let (id, model) = self.object("Model", "Model", name, sub);
-            let (z, y, x) = entry.transform.rotation.to_euler(EulerRot::ZYX);
-            let degrees = DVec3::new(x, y, z).map(f64::to_degrees);
             let place = [
                 // Scale, rotation and translation are applied one after the other, as in ClAI
                 property("InheritType", "enum", "", "", [1.into()]),
@@ -121,7 +118,7 @@ impl Writer {
                     "A",
                     entry.transform.translation,
                 ),
-                vector("Lcl Rotation", "Lcl Rotation", "A", degrees),
+                vector("Lcl Rotation", "Lcl Rotation", "A", entry.rotation()),
                 vector("Lcl Scaling", "Lcl Scaling", "A", entry.transform.scale),
             ];
             let model = model.field("Version", 232).record(properties(place));
@@ -204,7 +201,7 @@ impl Writer {
                     "ByPolygonVertex",
                     "IndexToDirect",
                 )
-                .field("UV", values)
+                .field("UV", values.concat())
                 .field("UVIndex", indices),
             );
         }
@@ -219,7 +216,7 @@ impl Writer {
                     "ByPolygonVertex",
                     "IndexToDirect",
                 )
-                .field("Colors", values)
+                .field("Colors", values.concat())
                 .field("ColorIndex", indices),
             );
         }
@@ -356,18 +353,4 @@ fn layer(kind: &'static str, version: i32, name: &str, mapping: &str, reference:
         .field("Name", name)
         .field("MappingInformationType", mapping)
         .field("ReferenceInformationType", reference)
-}
-
-/// Different values, one after the other, and the number of the value for each entry.
-fn indexed<const N: usize>(values: impl Iterator<Item = [f64; N]>) -> (Vec<f64>, Vec<i32>) {
-    let mut known: HashMap<[u64; N], i32> = HashMap::new();
-    let (mut list, mut indices) = (Vec::new(), Vec::new());
-    for value in values {
-        let next = known.len() as i32;
-        indices.push(*known.entry(value.map(f64::to_bits)).or_insert_with(|| {
-            list.extend(value);
-            next
-        }));
-    }
-    (list, indices)
 }

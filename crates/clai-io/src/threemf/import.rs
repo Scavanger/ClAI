@@ -6,13 +6,12 @@ use crate::space::Space;
 use crate::surface::Surface;
 use crate::text::numbers;
 use crate::tree::{Above, Tree};
+use crate::xml::{Step, attribute, elements};
 use crate::{Imported, IoError, materials};
 use clai_mesh::Mesh;
 use clai_mesh::glam::{DAffine3, DVec3};
 use clai_scene::Scene;
-use quick_xml::XmlVersion;
-use quick_xml::events::{BytesStart, Event};
-use quick_xml::reader::Reader;
+use quick_xml::events::BytesStart;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
@@ -65,54 +64,6 @@ fn model_file(archive: &mut Archive) -> Result<String, IoError> {
     }
     let found = found.as_deref().unwrap_or(MODEL_FILE);
     Ok(found.trim_start_matches('/').to_owned())
-}
-
-enum Step<'a> {
-    Start(&'a str, &'a BytesStart<'a>),
-    End(&'a str),
-}
-
-/// Goes through all elements of an XML file. Names have no prefix.
-fn elements(
-    bytes: &[u8],
-    mut visit: impl FnMut(Step) -> Result<(), IoError>,
-) -> Result<(), IoError> {
-    let damaged = |error: &dyn std::fmt::Display| IoError(format!("the file is damaged: {error}"));
-    let text = std::str::from_utf8(bytes).map_err(|error| damaged(&error))?;
-    let mut reader = Reader::from_str(text);
-    loop {
-        match reader.read_event().map_err(|error| damaged(&error))? {
-            Event::Start(element) => {
-                visit(Step::Start(element.local_name().as_ref(), &element))?;
-            }
-            Event::Empty(element) => {
-                let name = element.local_name();
-                visit(Step::Start(name.as_ref(), &element))?;
-                visit(Step::End(name.as_ref()))?;
-            }
-            Event::End(element) => visit(Step::End(element.local_name().as_ref()))?,
-            Event::Eof => return Ok(()),
-            _ => {}
-        }
-    }
-}
-
-/// An attribute by its name without prefix.
-fn attribute(element: &BytesStart, name: &str) -> Result<Option<String>, IoError> {
-    for attribute in element.attributes().with_checks(false) {
-        let attribute = attribute.map_err(|error| {
-            let element = element.local_name();
-            IoError(format!(
-                "the file is damaged: {}: {error}",
-                element.as_ref()
-            ))
-        })?;
-        if attribute.key.local_name().as_ref() == name {
-            let value = attribute.normalized_value(XmlVersion::Implicit1_0);
-            return Ok(Some(value.map_err(IoError::new)?.into_owned()));
-        }
-    }
-    Ok(None)
 }
 
 fn required<T: std::str::FromStr>(element: &BytesStart, name: &str) -> Result<T, IoError> {
@@ -210,7 +161,7 @@ impl Model {
                     model.objects.insert(number, object);
                     return Ok(());
                 }
-                Step::End(_) => return Ok(()),
+                Step::End(_) | Step::Text(_) => return Ok(()),
             };
             match name {
                 "model" => model.unit = unit(attribute(element, "unit")?.as_deref())?,

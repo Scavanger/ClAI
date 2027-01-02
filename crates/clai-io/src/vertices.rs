@@ -70,3 +70,19 @@ pub fn has_layer(mesh: &Mesh, name: &str) -> bool {
     let mut layers = mesh.attrs(Domain::Corner).iter();
     layers.any(|(layer, _)| layer == name)
 }
+
+/// Different values, one after the other, and the number of the value for each entry.
+pub fn indexed<const N: usize>(
+    values: impl Iterator<Item = [f64; N]>,
+) -> (Vec<[f64; N]>, Vec<i32>) {
+    let mut known: HashMap<[u64; N], i32> = HashMap::new();
+    let (mut list, mut indices) = (Vec::new(), Vec::new());
+    for value in values {
+        let next = known.len() as i32;
+        indices.push(*known.entry(value.map(f64::to_bits)).or_insert_with(|| {
+            list.push(value);
+            next
+        }));
+    }
+    (list, indices)
+}
