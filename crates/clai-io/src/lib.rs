@@ -1,14 +1,26 @@
 //! Importers, exporters and the `.clai` project format.
 
 mod access;
+mod archive;
 mod gltf;
+mod materials;
 mod obj;
+mod ply;
 pub mod project;
+mod space;
+mod stl;
 mod surface;
+mod text;
+mod threemf;
+mod tree;
+mod vertices;
 
 pub use access::{AccessError, FileAccess};
 
-use clai_scene::{NodeId, Scene};
+use clai_mesh::Mesh;
+use clai_scene::{NodeId, Scene, SceneError};
+use space::Space;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// A supported file format.
@@ -17,6 +29,9 @@ pub enum Format {
     Obj,
     Gltf,
     Glb,
+    Stl,
+    Ply,
+    ThreeMf,
 }
 
 /// Why a file could not be read or written, for the user.
@@ -30,11 +45,26 @@ impl IoError {
     }
 }
 
+impl From<SceneError> for IoError {
+    fn from(error: SceneError) -> Self {
+        Self::new(error)
+    }
+}
+
+impl From<std::fmt::Error> for IoError {
+    fn from(error: std::fmt::Error) -> Self {
+        Self::new(error)
+    }
+}
+
 impl Format {
-    const ALL: [(&str, Format); 3] = [
+    const ALL: [(&str, Format); 6] = [
         ("glb", Format::Glb),
         ("gltf", Format::Gltf),
         ("obj", Format::Obj),
+        ("stl", Format::Stl),
+        ("ply", Format::Ply),
+        ("3mf", Format::ThreeMf),
     ];
 
     /// Finds the format by the file extension.
@@ -68,10 +98,20 @@ pub fn export(
     format: Format,
     name: &str,
 ) -> Result<Vec<OutputFile>, IoError> {
+    let space = match format {
+        Format::Obj | Format::Gltf | Format::Glb => Space::CLAI,
+        Format::Stl => stl::SPACE,
+        Format::Ply => ply::SPACE,
+        Format::ThreeMf => threemf::SPACE,
+    };
+    let scene = &space.enter(scene, &with_children(scene, objects)?)?;
     match format {
         Format::Obj => obj::export(scene, objects, name),
         Format::Gltf => gltf::export(scene, objects, name, false),
         Format::Glb => gltf::export(scene, objects, name, true),
+        Format::Stl => stl::export(scene, objects, name),
+        Format::Ply => ply::export(scene, objects, name),
+        Format::ThreeMf => threemf::export(scene, objects, name),
     }
 }
 
@@ -95,10 +135,15 @@ pub fn import(
     bytes: &[u8],
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, IoError>,
 ) -> Result<Imported, IoError> {
-    match format {
-        Format::Obj => obj::import(scene, name, bytes),
-        Format::Gltf | Format::Glb => gltf::import(scene, name, bytes, read),
-    }
+    let (imported, space) = match format {
+        Format::Obj => (obj::import(scene, name, bytes)?, Space::CLAI),
+        Format::Gltf | Format::Glb => (gltf::import(scene, name, bytes, read)?, Space::CLAI),
+        Format::Stl => (stl::import(scene, name, bytes)?, stl::SPACE),
+        Format::Ply => (ply::import(scene, name, bytes)?, ply::SPACE),
+        Format::ThreeMf => threemf::import(scene, name, bytes)?,
+    };
+    space.leave(scene, &imported.roots)?;
+    Ok(imported)
 }
 
 /// The objects and everything below them, without repetitions. Parents come first.
@@ -113,6 +158,45 @@ fn with_children(scene: &Scene, objects: &[NodeId]) -> Result<Vec<NodeId>, IoErr
         }
     }
     Ok(nodes)
+}
+
+/// The objects with faces, for formats that have nothing else. An error if there are none.
+fn with_faces(scene: &Scene, objects: &[NodeId]) -> Result<Vec<NodeId>, IoError> {
+    let mut nodes = with_children(scene, objects)?;
+    let has_faces = |id: &NodeId| scene.mesh(*id).is_ok_and(|mesh| mesh.face_count() > 0);
+    nodes.retain(has_faces);
+    match nodes.is_empty() {
+        true => Err(IoError::new("there are no faces to export")),
+        false => Ok(nodes),
+    }
+}
+
+/// The objects with faces. Those that belong to the same object are together.
+fn bodies(scene: &Scene, objects: &[NodeId]) -> Result<Vec<Vec<NodeId>>, IoError> {
+    let with_faces: HashSet<NodeId> = with_faces(scene, objects)?.into_iter().collect();
+    let mut bodies: Vec<Vec<NodeId>> = Vec::new();
+    let mut body_of: HashMap<NodeId, usize> = HashMap::new();
+    for id in with_children(scene, objects)? {
+        let parent = scene.node(id)?.parent();
+        let body = parent.and_then(|parent| body_of.get(&parent).copied());
+        let body = body.unwrap_or_else(|| {
+            bodies.push(Vec::new());
+            bodies.len() - 1
+        });
+        body_of.insert(id, body);
+        if with_faces.contains(&id) {
+            bodies[body].push(id);
+        }
+    }
+    bodies.retain(|body| !body.is_empty());
+    Ok(bodies)
+}
+
+/// The mesh of a node in the coordinates of the scene.
+fn placed(scene: &Scene, id: NodeId) -> Result<Mesh, IoError> {
+    let mut mesh = Mesh::clone(scene.mesh(id)?);
+    mesh.transform(&scene.world(id)?);
+    Ok(mesh)
 }
 
 /// One triangle as ASCII FBX.

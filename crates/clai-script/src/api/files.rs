@@ -9,8 +9,7 @@ use std::path::Path;
 
 pub const TOPIC: Topic = Topic {
     name: "files",
-    doc: "Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths \
-          are relative to the working directory.",
+    doc: "Read and write .glb, .gltf, .obj, .stl, .ply and .3mf files below the working directory.",
     is_special: false,
     example: "",
     funcs: FUNCS,
@@ -37,7 +36,8 @@ const FUNCS: &[Func] = &[
         returns: "",
         doc: "Writes objects to a file. Existing files are replaced, but only if the whole \
               script succeeds. OBJ keeps faces of any size and their tags as groups, but no \
-              hierarchy. glTF keeps the hierarchy, but only triangles.",
+              hierarchy. glTF keeps the hierarchy, but only triangles. STL and 3MF are for 3D \
+              printing, in millimetres with Z up. PLY keeps one mesh with colours.",
         example: r#"local crate = box("crate", 1)
 export("crate.glb")
 export("models/crate.obj", {crate})"#,

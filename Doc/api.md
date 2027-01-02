@@ -1249,7 +1249,7 @@ box("lens", {1, 1, 0.3}):intersect(sphere("ball", {r = 0.4}))
 
 ## files
 
-Read and write models. The extension selects the format: .glb, .gltf or .obj. Paths are relative to the working directory.
+Read and write .glb, .gltf, .obj, .stl, .ply and .3mf files below the working directory.
 
 ### export
 
@@ -1257,7 +1257,7 @@ Read and write models. The extension selects the format: .glb, .gltf or .obj. Pa
 export(path, [objects])
 ```
 
-Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles.
+Writes objects to a file. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy. glTF keeps the hierarchy, but only triangles. STL and 3MF are for 3D printing, in millimetres with Z up. PLY keeps one mesh with colours.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|

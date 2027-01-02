@@ -2,11 +2,13 @@
 
 use clai_io::{Format, Imported, IoError, OutputFile, export, import};
 use clai_mesh::glam::{DQuat, DVec2, DVec3, DVec4, dvec2, dvec3};
-use clai_mesh::{Domain, Element, Mesh, attr, primitives};
+use clai_mesh::{Domain, Element, Mesh, Selection, attr, primitives};
 use clai_scene::{NodeId, Scene, Transform};
 use proptest::prelude::*;
+use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
+use zip::{ZipArchive, ZipWriter};
 
 /// A turned box with a smooth cylinder below it, and a copy of the cylinder.
 fn sample() -> Scene {
@@ -390,13 +392,329 @@ fn broken_gltf_files_are_refused() {
     assert!(read_text("a.glb", "glTF").is_err());
 }
 
+/// All objects of a scene as one mesh in scene coordinates.
+fn joined(scene: &Scene) -> Mesh {
+    let mut whole = Mesh::new();
+    for (id, _) in scene.iter().filter(|(_, node)| node.mesh().is_some()) {
+        let mut mesh = Mesh::clone(scene.mesh(id).unwrap());
+        mesh.transform(&scene.world(id).unwrap());
+        whole.join(&mesh).unwrap();
+    }
+    whole
+}
+
+fn assert_same_whole(a: &Scene, b: &Scene, tolerance: f64) {
+    let (a, b) = (joined(a), joined(b));
+    let (bounds, other) = (a.bounds().unwrap(), b.bounds().unwrap());
+    assert!(
+        bounds.min.distance(other.min) < tolerance,
+        "{bounds:?} {other:?}"
+    );
+    assert!(
+        bounds.max.distance(other.max) < tolerance,
+        "{bounds:?} {other:?}"
+    );
+    assert!((a.volume() - b.volume()).abs() < 10.0 * tolerance);
+    assert!(b.volume() > 0.0 && b.is_closed());
+}
+
+#[test]
+fn stl_uses_millimetres_and_z_up() {
+    let mut scene = Scene::new();
+    let cuboid = primitives::cuboid(dvec3(1.0, 0.5, 0.25), [1, 1, 1]).unwrap();
+    let id = scene.add("box", Some(Arc::new(cuboid))).unwrap();
+    scene.move_by(id, dvec3(0.0, 0.25, 0.0)).unwrap();
+    let files = write(&scene, "box.stl");
+    let bytes = &files[0].bytes;
+    assert_eq!(bytes.len(), 84 + 12 * 50);
+    let number = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+    let heights = (0..12).flat_map(|t| (0..3).map(move |c| 84 + 50 * t + 12 + 12 * c + 8));
+    let heights: Vec<f32> = heights.map(number).collect();
+    assert_eq!(heights.iter().copied().fold(f32::MAX, f32::min), 0.0);
+    assert_eq!(heights.iter().copied().fold(f32::MIN, f32::max), 500.0);
+
+    let (copy, imported) = read(&files).unwrap();
+    assert!(imported.warnings.is_empty());
+    assert_eq!(names(&copy), ["file"]);
+    let mesh = mesh(&copy, "file");
+    assert_eq!([mesh.vert_count(), mesh.face_count()], [8, 12]);
+    assert_same_whole(&scene, &copy, 1e-7);
+}
+
+#[test]
+fn stl_text_is_read() {
+    let triangle = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nVERTEX 1e1 0 0\n\
+                    vertex 0 10 0\nendloop\nendfacet\n";
+    let text = format!("solid left part\n{triangle}endsolid left part\nsolid\n{triangle}endsolid");
+    let (scene, _) = read_text("a.stl", &text).unwrap();
+    assert_eq!(names(&scene), ["left part", "file"]);
+    let size = mesh(&scene, "file").bounds().unwrap().size();
+    assert!(size.distance(dvec3(0.01, 0.0, 0.01)) < 1e-12, "{size}");
+
+    for (text, expected) in [
+        ("hello", "this is not an STL file"),
+        ("solid\nvertex 1 2", "line 2: a point needs 3 numbers"),
+        (
+            "solid\nvertex 1 2 3\nendloop",
+            "line 3: a face needs 3 points",
+        ),
+        ("solid\nendsolid", "the file has no faces"),
+    ] {
+        assert_eq!(read_text("a.stl", text).unwrap_err().to_string(), expected);
+    }
+    let mut short = write(&sample(), "a.stl");
+    short[0].bytes.pop();
+    let error = read(&short).unwrap_err().to_string();
+    assert!(
+        error.starts_with("the file is too short for its "),
+        "{error}"
+    );
+}
+
+#[test]
+fn ply_keeps_polygons_colors_and_uvs() {
+    let mut scene = sample();
+    let (copy, imported) = read(&write(&scene, "a.ply")).unwrap();
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    assert_same_whole(&scene, &copy, 1e-6);
+    assert_eq!(joined(&copy).face_count(), joined(&scene).face_count());
+    let layers = mesh(&copy, "file").attrs(Domain::Corner);
+    assert!(layers.get::<DVec3>(attr::NORMAL).is_none());
+    assert!(layers.get::<DVec4>(attr::COLOR).is_none());
+
+    let id = scene.find("crate").unwrap();
+    let color = DVec4::new(1.0, 0.214, 0.0, 1.0);
+    let mut mesh_mut = scene.mesh_mut(id).unwrap();
+    let layer = mesh_mut.attrs_mut(Domain::Corner).ensure(attr::COLOR);
+    layer.unwrap().fill(color);
+    drop(mesh_mut);
+    let (copy, _) = read(&write(&scene, "a.ply")).unwrap();
+    let copy = mesh(&copy, "file");
+    let layers = copy.attrs(Domain::Corner);
+    let halves = copy.faces().flat_map(|f| copy.face_halves(f));
+    let colors = halves.map(|h| layers.get::<DVec4>(attr::COLOR).unwrap()[h.index()]);
+    let colors: Vec<DVec4> = colors.collect();
+    let has = |wanted: DVec4| colors.iter().filter(|c| c.distance(wanted) < 0.005).count();
+    // All other objects are white
+    assert!(has(color) > 0 && has(DVec4::ONE) > 0);
+    assert_eq!(has(color) + has(DVec4::ONE), colors.len());
+    let uvs = layers.get::<DVec2>(attr::UV0).unwrap();
+    assert!(uvs.iter().any(|uv| uv.distance(dvec2(0.75, 0.9)) < 1e-6));
+}
+
+/// The same square in all three encodings.
+#[test]
+fn ply_variants_are_read() {
+    let header = |format: &str| {
+        format!(
+            "ply\r\nformat {format} 1.0\r\ncomment x\r\nelement vertex 4\r\nproperty float x\r\n\
+             property double y\r\nproperty short z\r\nproperty uchar red\r\nproperty uchar green\r\n\
+             property uchar blue\r\nelement edge 1\r\nproperty int vertex1\r\nelement face 1\r\n\
+             property list uchar float texcoord\r\nproperty list uchar int vertex_index\r\n\
+             end_header\r\n"
+        )
+    };
+    let corners = [[0, 0], [2, 0], [2, 1], [0, 1]];
+    let mut text = header("ascii");
+    for [x, y] in corners {
+        text += &format!("{x} {y} 3 255 0 0\n");
+    }
+    text += "7\n8 0 0 1 0 1 1 0 1 4 0 1 2 3\n";
+    let mut files = vec![text.into_bytes()];
+    for is_big in [false, true] {
+        let name = if is_big { "big" } else { "little" };
+        let mut bytes = header(&format!("binary_{name}_endian")).into_bytes();
+        let mut put = |value: &[u8]| {
+            let mut value = value.to_vec();
+            if is_big {
+                value.reverse();
+            }
+            bytes.extend(value);
+        };
+        for [x, y] in corners {
+            put(&(x as f32).to_le_bytes());
+            put(&f64::from(y).to_le_bytes());
+            put(&3i16.to_le_bytes());
+            [255, 0, 0].iter().for_each(|&c: &u8| put(&[c]));
+        }
+        put(&7i32.to_le_bytes());
+        put(&[8]);
+        for n in [0.0f32, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0] {
+            put(&n.to_le_bytes());
+        }
+        put(&[4]);
+        (0..4).for_each(|i: i32| put(&i.to_le_bytes()));
+        files.push(bytes);
+    }
+    for bytes in files {
+        let name = "a.ply".to_owned();
+        let (scene, _) = read(&[OutputFile { name, bytes }]).unwrap();
+        let mesh = mesh(&scene, "file");
+        assert_eq!([mesh.vert_count(), mesh.face_count()], [4, 1]);
+        let bounds = mesh.bounds().unwrap();
+        assert_eq!(bounds.min, dvec3(0.0, 3.0, -1.0));
+        assert_eq!(bounds.max, dvec3(2.0, 3.0, 0.0));
+        for h in mesh.face_halves(mesh.faces().next().unwrap()) {
+            let layers = mesh.attrs(Domain::Corner);
+            let color = layers.get::<DVec4>(attr::COLOR).unwrap()[h.index()];
+            assert_eq!(color, DVec4::new(1.0, 0.0, 0.0, 1.0));
+            let uv = layers.get::<DVec2>(attr::UV0).unwrap()[h.index()];
+            let point = mesh.point(mesh.start(h));
+            assert_eq!(uv, dvec2(point.x / 2.0, -point.z));
+        }
+    }
+}
+
+#[test]
+fn broken_ply_files_are_refused() {
+    let vertices = "element vertex 1\nproperty float x\n";
+    let faces = "element face 1\nproperty list uchar int vertex_indices\n";
+    for (text, expected) in [
+        ("plx\n", "this is not a PLY file"),
+        (
+            "ply\nformat ascii 1.0\n",
+            "the header of the file has no end",
+        ),
+        (
+            "ply\nproperty float x\nend_header\n",
+            "the header has an invalid line: property float x",
+        ),
+        ("ply\nend_header\n", "the file has an unknown encoding"),
+        (
+            &format!("ply\nformat ascii 1.0\n{vertices}end_header\n1\n"),
+            "the file has no faces, only 1 points",
+        ),
+        (
+            &format!("ply\nformat ascii 1.0\n{vertices}{faces}end_header\n1\n3 0 0 -1\n"),
+            "face 0 refers to vertex -1 of 1",
+        ),
+        (
+            &format!("ply\nformat ascii 1.0\n{vertices}{faces}end_header\n1\n3 0 0\n"),
+            "the file ends before its 1 face entries",
+        ),
+    ] {
+        assert_eq!(read_text("a.ply", text).unwrap_err().to_string(), expected);
+    }
+}
+
+/// Replaces the model in a 3MF file.
+fn threemf(model: &str) -> Vec<OutputFile> {
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    archive.start_file("3D/3dmodel.model", options).unwrap();
+    archive.write_all(model.as_bytes()).unwrap();
+    vec![OutputFile {
+        name: "a.3mf".to_owned(),
+        bytes: archive.finish().unwrap().into_inner(),
+    }]
+}
+
+fn model_of(files: &[OutputFile]) -> String {
+    let mut archive = ZipArchive::new(Cursor::new(&files[0].bytes)).unwrap();
+    let mut text = String::new();
+    let mut file = archive.by_name("3D/3dmodel.model").unwrap();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn threemf_keeps_parts_materials_and_shared_meshes() {
+    let mut scene = sample();
+    let id = scene.find("post").unwrap();
+    let mut post = scene.mesh_mut(id).unwrap();
+    let top = Selection::of_faces(&post, post.faces().take(1).collect::<Vec<_>>());
+    post.add_tag(&top, "mat.oak-co").unwrap();
+    drop(post);
+    let shared = scene.mesh(id).unwrap().clone();
+    for (name, x) in [("a & b", 5.0), ("c", 6.0)] {
+        let id = scene.add(name, Some(shared.clone())).unwrap();
+        scene.move_by(id, dvec3(x, 0.0, 0.0)).unwrap();
+    }
+    let files = write(&scene, "a.3mf");
+    let model = model_of(&files);
+    assert_eq!(model.matches("<item ").count(), 3);
+    assert_eq!(model.matches("<component ").count(), 3);
+    // The scale of the crate is mirrored, so its parts need own meshes
+    assert_eq!(model.matches("<mesh>").count(), 4);
+
+    let (copy, imported) = read(&files).unwrap();
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    assert_eq!(imported.roots.len(), 3);
+    assert_eq!(
+        names(&copy),
+        ["file", "crate", "post", "post2", "a & b", "a & b_2"]
+    );
+    assert_same_whole(&scene, &copy, 1e-6);
+    assert!(Arc::ptr_eq(mesh(&copy, "a & b"), mesh(&copy, "a & b_2")));
+    let tags = mesh(&copy, "a & b").tag_counts(Element::Face);
+    assert_eq!(tags, [("mat.oak-co", 2)]);
+}
+
+const TETRA: &str = r#"<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/>
+<vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="1"/></vertices><triangles>
+<triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
+<triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles></mesh>"#;
+
+#[test]
+fn unusual_threemf_files_are_read() {
+    let model = format!(
+        r#"<m:model unit="inch" xmlns:m="x"><m:resources>
+        <m:object id="1" name="tetra">{TETRA}</m:object>
+        <object id="2" type="support">{TETRA}</object>
+        <object id="3"><components><component objectid="1" transform="1 0 0 0.5 1 0 0 0 1 0 0 2"/>
+        <component objectid="2"/></components></object>
+        </m:resources><build><item objectid="3" transform="2 0 0 0 2 0 0 0 2 10 0 0"/></build></m:model>"#
+    );
+    let (scene, imported) = read(&threemf(&model)).unwrap();
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    assert_eq!(names(&scene), ["file", "tetra"]);
+    let id = scene.find("tetra").unwrap();
+    let bounds = scene.bounds([id]).unwrap().unwrap();
+    // Sheared, which a transform of a node cannot express
+    let inch = 0.0254;
+    assert!(
+        bounds.min.distance(dvec3(10.0, 4.0, -2.0) * inch) < 1e-9,
+        "{bounds:?}"
+    );
+    assert!(
+        bounds.max.distance(dvec3(12.0, 6.0, 0.0) * inch) < 1e-9,
+        "{bounds:?}"
+    );
+
+    let error = |model: &str| read(&threemf(model)).unwrap_err().to_string();
+    let endless = r#"<model><resources><object id="1"><components><component objectid="1"/>
+        </components></object></resources><build><item objectid="1"/></build></model>"#;
+    assert_eq!(
+        error(endless),
+        "the objects of the file are nested too deeply"
+    );
+    let model = |object: &str| {
+        format!(
+            "<model><resources>{object}</resources><build><item objectid=\"1\"/></build></model>"
+        )
+    };
+    assert_eq!(error(&model("")), "the file is damaged: a part is missing");
+    let wrong = TETRA.replace("v3=\"3\"", "v3=\"9\"");
+    let wrong = error(&model(&format!("<object id=\"1\">{wrong}</object>")));
+    assert!(wrong.contains("refers to point 9"), "{wrong}");
+    let wrong = error(&model(
+        "<object id=\"1\"><mesh><vertex x=\"1\"/></mesh></object>",
+    ));
+    assert_eq!(wrong, "'vertex' has no valid 'y'");
+    assert_eq!(error("<model/>"), "the file has no objects");
+    assert_eq!(
+        read_text("a.3mf", "x").unwrap_err().to_string(),
+        "this is not a 3MF file"
+    );
+}
+
 #[test]
 fn formats_are_known_by_extension() {
     assert_eq!(Format::of(Path::new("a/b.GLB")), Ok(Format::Glb));
     let error = Format::of(Path::new("a.blend")).unwrap_err().to_string();
     assert_eq!(
         error,
-        "'a.blend' has no supported extension: .glb, .gltf, .obj"
+        "'a.blend' has no supported extension: .glb, .gltf, .obj, .stl, .ply, .3mf"
     );
 }
 
@@ -410,13 +728,15 @@ proptest! {
     /// Damaged files give an error or a valid scene, but never a crash.
     #[test]
     fn damaged_files_do_not_crash(
-        name in prop::sample::select(vec!["a.glb", "a.gltf", "a.obj"]),
+        name in prop::sample::select(vec!["a.glb", "a.gltf", "a.obj", "a.stl", "a.ply", "a.3mf"]),
         changes in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..6),
         digits in any::<bool>(),
         cut in prop::option::of(any::<prop::sample::Index>()),
     ) {
         let mut files = write(&sample(), name);
-        let bytes = &mut files[0].bytes;
+        // Changes to compressed data would only test the checksums of the archive
+        let mut model = if name == "a.3mf" { model_of(&files).into_bytes() } else { Vec::new() };
+        let bytes = if name == "a.3mf" { &mut model } else { &mut files[0].bytes };
         for (index, value) in changes {
             let places: Vec<usize> = (0..bytes.len())
                 .filter(|&i| !digits || bytes[i].is_ascii_digit())
@@ -427,6 +747,9 @@ proptest! {
         }
         if let Some(cut) = cut {
             bytes.truncate(cut.index(bytes.len()));
+        }
+        if name == "a.3mf" {
+            files = threemf(&String::from_utf8_lossy(&model));
         }
         let mut scene = Scene::new();
         let format = Format::of(Path::new(name)).unwrap();

@@ -12,7 +12,7 @@ const INTERVAL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, clap::Args)]
 pub struct Options {
-    /// A model (.glb, .gltf, .obj) or a project (.clai)
+    /// A model, such as a .glb or .obj file, or a project (.clai)
     file: PathBuf,
 }
 

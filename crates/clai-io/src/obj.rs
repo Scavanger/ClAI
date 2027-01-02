@@ -1,7 +1,8 @@
 //! Wavefront OBJ. Groups are the tags of faces.
 
 use crate::surface::Surface;
-use crate::{Imported, IoError, OutputFile, with_children};
+use crate::text::{Num, numbers};
+use crate::{Imported, IoError, OutputFile, materials, placed, with_faces};
 use clai_mesh::glam::{DVec2, DVec3};
 use clai_mesh::{Domain, Mesh, attr};
 use clai_scene::{NodeId, Scene};
@@ -19,19 +20,8 @@ pub fn export(scene: &Scene, objects: &[NodeId], name: &str) -> Result<Vec<Outpu
         uvs: 0,
         normals: 0,
     };
-    let mut is_empty = true;
-    for id in with_children(scene, objects)? {
-        let node = scene.node(id).map_err(IoError::new)?;
-        let Some(mesh) = node.mesh().filter(|mesh| mesh.face_count() > 0) else {
-            continue;
-        };
-        let mut mesh = Mesh::clone(mesh);
-        mesh.transform(&scene.world(id).map_err(IoError::new)?);
-        writer.object(node.name(), &mesh).map_err(IoError::new)?;
-        is_empty = false;
-    }
-    if is_empty {
-        return Err(IoError::new("there are no faces to export"));
+    for id in with_faces(scene, objects)? {
+        writer.object(scene.node(id)?.name(), &placed(scene, id)?)?;
     }
     Ok(vec![OutputFile {
         name: name.to_owned(),
@@ -121,17 +111,6 @@ fn key3(n: DVec3) -> [i64; 3] {
     n.to_array().map(|n| (n * NORMAL_STEPS).round() as i64)
 }
 
-/// Writes ten significant digits at most, without trailing zeros.
-struct Num(f64);
-
-impl std::fmt::Display for Num {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let rounded: f64 = format!("{:.9e}", self.0).parse().unwrap_or(self.0);
-        // Turns -0 into 0
-        write!(f, "{}", rounded + 0.0)
-    }
-}
-
 /// Indices of point, texture coordinate and normal, `None` if there is none.
 type Corner = (u32, Option<u32>, Option<u32>);
 
@@ -204,7 +183,7 @@ pub fn import(scene: &mut Scene, name: &str, bytes: &[u8]) -> Result<Imported, I
                 } else {
                     material = Some(rest()).filter(|name| !name.is_empty());
                 }
-                let material = material.iter().map(|name| format!("mat.{name}"));
+                let material = material.iter().map(|name| materials::tag(name));
                 groups.push(group_tags.iter().cloned().chain(material).collect());
             }
             "l" | "p" | "curv" | "curv2" | "surf" => skipped += 1,
@@ -231,14 +210,6 @@ pub fn import(scene: &mut Scene, name: &str, bytes: &[u8]) -> Result<Imported, I
         result.warnings.push(warning);
     }
     Ok(result)
-}
-
-fn numbers<'a, const N: usize>(words: impl Iterator<Item = &'a str>) -> Option<[f64; N]> {
-    let numbers: Option<Vec<f64>> = words
-        .take(N)
-        .map(|word| word.parse().ok().filter(|n: &f64| n.is_finite()))
-        .collect();
-    numbers?.try_into().ok()
 }
 
 /// Reads `1`, `1/2`, `1//3` or `1/2/3`. Negative indices count backwards.

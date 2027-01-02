@@ -2,7 +2,7 @@
 
 use super::data;
 use crate::surface::Surface;
-use crate::{Imported, IoError};
+use crate::{Imported, IoError, materials};
 use clai_mesh::Mesh;
 use clai_mesh::glam::{DAffine3, DMat4, DQuat, DVec2, DVec3, DVec4};
 use clai_scene::{NodeId, Scene, Transform};
@@ -171,9 +171,6 @@ impl Importer<'_> {
     /// `None` if the mesh has no triangles.
     fn mesh(&mut self, mesh: &gltf::Mesh, name: &str) -> Result<Option<Mesh>, IoError> {
         let mut surface = Surface::default();
-        // glTF stores a point once for each normal it has. Without joining them again the
-        // surface would fall apart into single patches.
-        let mut points: HashMap<[u64; 3], u32> = HashMap::new();
         let mut skipped = 0;
         for primitive in mesh.primitives() {
             let mode = primitive.mode();
@@ -219,20 +216,9 @@ impl Importer<'_> {
                 )));
             }
 
-            let point_of: Vec<u32> = positions
-                .iter()
-                .map(|p| {
-                    // Zero and minus zero are the same place
-                    let key = p.map(|n| (n + 0.0).to_bits());
-                    let polygons = &mut surface.polygons;
-                    let new = || polygons.point(DVec3::from_array(*p));
-                    *points.entry(key).or_insert_with(new)
-                })
-                .collect();
-            let tag = primitive
-                .material()
-                .name()
-                .map(|name| format!("mat.{name}"));
+            let points = positions.iter().map(|&p| DVec3::from_array(p));
+            let point_of: Vec<u32> = points.map(|p| surface.joined_point(p)).collect();
+            let tag = primitive.material().name().map(materials::tag);
             for triangle in triangles(mode, &indices) {
                 let face = surface.polygons.face(triangle.map(|i| point_of[i]));
                 for i in triangle {

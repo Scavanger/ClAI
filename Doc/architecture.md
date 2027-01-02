@@ -148,6 +148,10 @@ Operations live in `src/edit/` and follow common rules:
 
 - Exports are collected while the script runs and written after it has succeeded.
 - Importers fill a `Surface` with polygons and corner data, which builds the mesh, reports repairs and drops normals that ClAI would calculate anyway.
+- `Space` has the axes and the unit of a file. Exporters get a scene that is already in the coordinates of the file, and what importers add to the scene is changed back afterwards, so neither of them has to know about it. No extra node is needed for this, because right angles can be moved into all transforms and meshes without loss.
+- Each format converts from its usual coordinates: STL and 3MF use millimetres, because programs for 3D printing expect them, and Z is up there as in PLY.
+- A `Tree` adds the nodes of formats with a hierarchy. If a transform is skewed, which the three parts of ours cannot express, the meshes below it make up for the difference.
+- Formats that have materials get the tags that start with `mat.`, and importers turn names of materials into such tags.
 - OBJ keeps polygons and writes face tags as groups. glTF keeps the hierarchy and stores a mesh that several objects share only once. Which of them are instances is known only to project files. Its importer joins points at the same place, because glTF stores a point once per normal.
 - Files can contain anything. Importers check every index, and a property test feeds them damaged files.
 

@@ -1,8 +1,9 @@
 //! Writing glTF.
 
+use crate::vertices::{Vertices, has_layer};
 use crate::{IoError, OutputFile, with_children};
-use clai_mesh::glam::{DVec2, DVec3, DVec4, Vec3};
-use clai_mesh::{Domain, HalfId, Mesh, attr};
+use clai_mesh::glam::DVec3;
+use clai_mesh::{Mesh, attr};
 use clai_scene::{NodeId, Scene, Transform};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -100,60 +101,20 @@ struct Writer {
     meshes: Vec<Value>,
 }
 
-/// All values of one vertex as bits, to find equal ones.
-type VertexKey = (u32, [u32; 3], [u32; 2], [u32; 4]);
-
 impl Writer {
     fn mesh(&mut self, name: &str, mesh: &Mesh) -> Result<usize, IoError> {
-        let normals = mesh.corner_normals();
-        let corner_attrs = mesh.attrs(Domain::Corner);
-        let uvs = corner_attrs.get::<DVec2>(attr::UV0);
-        let colors = corner_attrs.get::<DVec4>(attr::COLOR);
-
-        let mut vertices: HashMap<VertexKey, u32> = HashMap::new();
-        let mut positions: Vec<[f32; 3]> = Vec::new();
-        let mut normal_values: Vec<[f32; 3]> = Vec::new();
-        let mut uv_values: Vec<[f32; 2]> = Vec::new();
-        let mut color_values: Vec<[f32; 4]> = Vec::new();
+        let mut vertices = Vertices::default();
+        let vertex_of = vertices.add(name, mesh)?;
         let mut indices: Vec<u32> = Vec::new();
-        let mut vertex = |h: HalfId| {
-            let v = mesh.start(h);
-            // Zero and minus zero are the same place
-            let normal = (normals[h.index()].as_vec3() + Vec3::ZERO).normalize_or(Vec3::Y);
-            let normal = normal.to_array();
-            // The origin of texture coordinates is at the top in glTF
-            let uv = uvs.map_or([0.0; 2], |uvs| {
-                let uv = uvs[h.index()];
-                [uv.x as f32, (1.0 - uv.y) as f32]
-            });
-            let color = colors.map_or([0.0; 4], |colors| {
-                colors[h.index()]
-                    .as_vec4()
-                    .clamp(Default::default(), clai_mesh::glam::Vec4::ONE)
-                    .to_array()
-            });
-            let key = (
-                v.index() as u32,
-                normal.map(f32::to_bits),
-                uv.map(f32::to_bits),
-                color.map(f32::to_bits),
-            );
-            *vertices.entry(key).or_insert_with(|| {
-                positions.push(mesh.point(v).as_vec3().to_array());
-                normal_values.push(normal);
-                uv_values.push(uv);
-                color_values.push(color);
-                positions.len() as u32 - 1
-            })
-        };
-        for f in mesh.faces() {
-            for triangle in mesh.triangulate(f) {
-                indices.extend(triangle.map(&mut vertex));
-            }
+        for triangle in mesh.faces().flat_map(|f| mesh.triangulate(f)) {
+            indices.extend(triangle.map(|h| vertex_of[h.index()]));
         }
-        if positions.iter().flatten().any(|n| !n.is_finite()) {
-            return Err(IoError(format!("'{name}' is too large for this format")));
-        }
+        let Vertices {
+            positions,
+            normals,
+            mut uvs,
+            colors,
+        } = vertices;
 
         let mut attributes = Map::new();
         let bounds = (
@@ -168,14 +129,16 @@ impl Writer {
         self.accessors[position]["min"] = json!(bounds.0);
         self.accessors[position]["max"] = json!(bounds.1);
         attributes.insert("POSITION".to_owned(), position.into());
-        let normal = self.floats(&normal_values, "VEC3");
+        let normal = self.floats(&normals, "VEC3");
         attributes.insert("NORMAL".to_owned(), normal.into());
-        if uvs.is_some() {
-            let uv = self.floats(&uv_values, "VEC2");
+        if has_layer(mesh, attr::UV0) {
+            // The origin of texture coordinates is at the top in glTF
+            uvs.iter_mut().for_each(|[_, v]| *v = 1.0 - *v);
+            let uv = self.floats(&uvs, "VEC2");
             attributes.insert("TEXCOORD_0".to_owned(), uv.into());
         }
-        if colors.is_some() {
-            let color = self.floats(&color_values, "VEC4");
+        if has_layer(mesh, attr::COLOR) {
+            let color = self.floats(&colors, "VEC4");
             attributes.insert("COLOR_0".to_owned(), color.into());
         }
         // The highest value of each type is reserved
