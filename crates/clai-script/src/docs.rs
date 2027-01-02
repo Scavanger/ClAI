@@ -155,12 +155,26 @@ pub fn reference() -> String {
         "\nSpecial topics with more functions. Ask for a topic by name before you use one:\n",
     );
     for topic in TOPICS.iter().filter(|topic| topic.is_special) {
-        let names: Vec<String> = topic.funcs.iter().map(full_name).collect();
-        let (names, doc) = (names.join(", "), first_sentence(topic.doc));
+        let (names, doc) = (names_of(topic), first_sentence(topic.doc));
         let doc = doc.trim_end_matches('.');
         text.push_str(&format!("  {} ({names}) - {doc}\n", topic.name));
     }
     text
+}
+
+/// The functions of a topic in few words, like `lint, object:bend/twist`.
+fn names_of(topic: &Topic) -> String {
+    let mut groups: Vec<(On, String)> = Vec::new();
+    for func in topic.funcs {
+        match groups.iter_mut().find(|(on, _)| *on == func.on) {
+            Some((On::Global, names)) => names.push_str(&format!(", {}", func.name)),
+            Some((_, names)) => names.push_str(&format!("/{}", func.name)),
+            None => groups.push((func.on, full_name(func))),
+        }
+    }
+    groups.sort_by_key(|(on, _)| *on != On::Global);
+    let names: Vec<String> = groups.into_iter().map(|(_, names)| names).collect();
+    names.join(", ")
 }
 
 /// The longest group of options that several functions of a topic have, if it is worth leaving out.

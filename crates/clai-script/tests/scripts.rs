@@ -730,7 +730,7 @@ fn errors_explain_what_to_do() {
         (
             "box('a', 1):explode(1)",
             "1: object has no function 'explode', there is: name, rename, move, rotate, scale, position, rotation, parent, unparent, children, duplicate, delete, flip, bounds, stats, tags, faces, edges, verts, raycast, cut, subtract, \
-             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, apply, repair, reduce, hulls",
+             union, intersect, place_on, attach, align, snap, subdivide, shade, opening, level, bend, twist, taper, wrap, mirror, array, array_around, array_along, pivot, join, instance, unlink, solidify, unwrap, project, apply, repair, reduce, hulls",
         ),
         (
             "box('a', 1).move({1, 0, 0})",
@@ -1020,9 +1020,12 @@ fn docs_find_topics_and_functions() {
     // Means something else for each shape
     assert!(!reference.contains("\n  size: "), "{reference}");
     // Special functions are named, and their topic explains them
-    let line =
-        "\n  deform (object:bend, object:twist, object:taper, object:wrap) - Deform whole objects";
-    assert!(reference.contains(line), "{reference}");
+    for line in [
+        "\n  deform (object:bend/twist/taper/wrap) - Deform whole objects",
+        "\n  place (distribute, layout, object:place_on/attach/align/snap, selection:closest) - ",
+    ] {
+        assert!(reference.contains(line), "{reference}");
+    }
     assert!(!reference.contains("object:bend("), "{reference}");
     let help = docs::lookup("deform").unwrap();
     assert!(
@@ -2777,5 +2780,111 @@ fn impossible_reductions_are_explained() {
         ),
     ] {
         assert_eq!(failure(source), format!("test.luau:1: {expected}"));
+    }
+}
+
+#[test]
+fn surfaces_are_laid_flat() {
+    let mut scene = Scene::new();
+    try_run(
+        &mut scene,
+        r#"
+        local crate = box("crate", {1, 0.6, 0.6})
+        crate:edges({sharp = 30}):bevel(0.01)
+        crate:unwrap()
+        local wall = box("wall", {4, 2.5, 0.2, at = {3, 0, 0}})
+        wall:unwrap({size = 2})
+        box("plain", {1, at = {0, 0, 3}})
+        local pole = cylinder("pole", {r = 0.1, h = 2, seg = 16, at = {0, 0, 6}})
+        pole:faces("side"):edges({near = {0.1, 0, 6}}):seam()
+        pole:unwrap()
+        group("parts", {box("a", {1, at = {6, 0, 0}}), box("b", {1, at = {8, 0, 0}})}):unwrap()
+        "#,
+    )
+    .unwrap();
+    let stats = |name: &str| {
+        let id = scene.find(name).unwrap();
+        clai_uv::Stats::of(scene.node(id).unwrap().mesh().unwrap())
+    };
+    for (name, islands) in [("crate", 6), ("wall", 2), ("pole", 3), ("a", 6), ("b", 6)] {
+        let stats = stats(name).unwrap();
+        assert_eq!(stats.islands, islands, "{name}");
+        assert!(stats.stretch < 1.05 && stats.unmapped == 0, "{name}");
+    }
+    assert!(stats("plain").is_none());
+
+    let details = |name: &str| inspect::object(&scene, scene.find(name).unwrap()).unwrap();
+    let text = details("wall");
+    assert!(
+        text.contains("uv: 2 islands, repeats every 2 m, stretch 1.00"),
+        "{text}"
+    );
+    let text = details("crate");
+    assert!(text.contains("% of the image"), "{text}");
+    assert!(!details("plain").contains("uv: "));
+
+    // The seam is where it was marked
+    let pole = scene.node(scene.find("pole").unwrap()).unwrap();
+    let pole = pole.mesh().unwrap();
+    let upright = pole.edges().filter(|&e| {
+        let [a, b] = pole.edge_verts(e).map(|v| pole.point(v));
+        pole.is_uv_seam(e) && (a.y - b.y).abs() > 1.0
+    });
+    let upright: Vec<_> = upright.map(|e| pole.edge_verts(e)).collect();
+    assert_eq!(upright.len(), 1);
+    assert!(pole.point(upright[0][0]).x > 0.09);
+}
+
+#[test]
+fn instances_share_their_texture_coordinates() {
+    let mut scene = Scene::new();
+    try_run(
+        &mut scene,
+        r#"
+        local post = box("post", {0.1, 1, 0.1})
+        local other = post:instance("other"):move(1, 0, 0)
+        group("posts", {post, other}):unwrap()
+        "#,
+    )
+    .unwrap();
+    for name in ["post", "other"] {
+        let node = scene.node(scene.find(name).unwrap()).unwrap();
+        assert!(node.mesh().unwrap().uvs().is_some(), "{name}");
+    }
+    let others = scene.instances(scene.find("post").unwrap()).unwrap();
+    assert_eq!(others, [scene.find("other").unwrap()]);
+}
+
+#[test]
+fn impossible_textures_are_explained() {
+    for (source, expected) in [
+        (
+            r#"box("a", 1):unwrap({seams = "only"})"#,
+            "mark more seams there or leave out seams",
+        ),
+        (
+            r#"box("a", 1):unwrap({margin = 0.5})"#,
+            "the margin must be from 0 to 0.25",
+        ),
+        (
+            r#"box("a", 1):unwrap({size = 0})"#,
+            "the size must be larger than zero",
+        ),
+        (
+            r#"box("a", 1):project("box", {size = -1})"#,
+            "the size must be larger than zero",
+        ),
+        (
+            r#"box("a", 1):project("plane", {axis = {0, 0, 0}})"#,
+            "the axis must not be zero",
+        ),
+        (r#"box("a", 1):project("cube")"#, "box"),
+        (
+            r#"group("empty", {}):unwrap()"#,
+            "the group has no objects with faces",
+        ),
+    ] {
+        let message = failure(source);
+        assert!(message.contains(expected), "{source}: {message}");
     }
 }

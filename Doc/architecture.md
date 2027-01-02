@@ -73,6 +73,19 @@ Operations live in `src/edit/` and follow common rules:
 - `Hulls` (`hulls.rs`) surrounds shapes with convex hulls for collisions. Manifold cuts the piece with the most empty space in its hull with a plane, always the one of some candidates that removes most of it, and afterwards hulls are joined where this adds the least volume. Bolts and other details that hardly stand out get no hull.
 - `inspect` and `export` add faults and parts that just miss another one to their replies. Larger gaps are usually wanted, so only `floating` and `expect` name them. `expect` warns and does not fail, because otherwise the work of the whole script would be lost.
 
+## Texture coordinates
+
+They are a corner layer (`uv0`) that exists only after something was unwrapped or projected. All operations keep it (`uv.rs` in the kernel): parts of a face keep their place, and new faces continue the one of a neighbour. An edge where its two sides do not meet in the image is a seam, which follows from the coordinates. What a script wants for the next unwrapping (`cut` or `join`) is a separate edge layer.
+
+`clai-uv` lays the finished shape flat. Shapes do not come with coordinates of their own, because edits would leave little of them, while the finished mesh still knows its round surfaces.
+
+- `seams.rs` divides the surface. Smooth areas belong together, flat ones stay whole, and round sides become one part even if other bodies cut into them. Then parts are joined again as long as the result is still nearly exact: bevels and narrow sides go to the face they surround, and the sides of long bodies with round edges become one unrolled belt.
+- `flatten.rs` lays each part flat with the first method that fits: flat faces as they are, cylinders and cones unrolled from their exact surface, strips of quads as straight grids (`grid.rs`), and everything else with least squares conformal maps that are relaxed afterwards (`relax.rs`). The result is checked for upside down faces, for faces above each other and for distortion. `islands.rs` divides a part that fails at the place where it failed, and asks xatlas (`atlas.rs`) only if a single smooth part cannot be solved.
+- Seams go to the back or the bottom where a part has to be cut open.
+- `pack.rs` puts the islands into the image, upright if they have a direction. With a `size`, islands are not packed: they keep their real scale and the place they have in the scene, so that a texture continues from one object to the next.
+- `Stats` measures the result for `inspect`, the tests and the images. The stretch tells how much longer or shorter lengths in the image are than the average, for all but the worst twentieth of the area. A stretch of 1 is exact.
+- The tests draw all islands into an image to prove that nothing overlaps.
+
 ## Scene
 
 `clai-scene` holds named nodes with a transform, an optional parent and an optional mesh.
