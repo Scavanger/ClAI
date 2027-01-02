@@ -210,6 +210,15 @@ fn copies_are_removed() {
     assert_eq!((done.turned, done.copies), (6, 6));
     close(mesh.volume(), 1.0);
 
+    // The copy of an open part must not close it
+    let mut open = cube(1);
+    let top = open.faces().next().unwrap();
+    open.remove_faces([top]);
+    let mut mesh = both(&open, &open);
+    assert_eq!(mesh.repair(None).unwrap().copies, 5);
+    assert_eq!(counts(&mesh), [8, 12, 5]);
+    assert_eq!(lint(&mesh), [Fault::Hole(1)]);
+
     // Tiny ones are not visible
     let tiny = cuboid(dvec3(0.01, 1.0, 0.01), [1; 3]).unwrap();
     assert_eq!(lint(&both(&cube(1), &tiny)), []);

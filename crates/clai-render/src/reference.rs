@@ -30,6 +30,8 @@ const MAX_DRIFT: u8 = 64;
 const MAX_CROPPED: f64 = 0.4;
 /// Holes in the object are larger than this part of the image, everything else is a highlight.
 const MIN_HOLE: f64 = 5e-4;
+/// Half the width of lines that may be a horizon or the edge of a table, relative to the image.
+const LINE: f64 = 2e-3;
 /// Smaller pieces are dirt, relative to the largest one.
 const MIN_PIECE: f64 = 0.01;
 
@@ -285,6 +287,7 @@ impl Mask {
             for (cell, is_background) in mask.cells.iter_mut().zip(background) {
                 *cell = !is_background;
             }
+            mask.remove_lines();
         }
         // Dirt and noise
         let pieces = mask.pieces(true);
@@ -294,6 +297,45 @@ impl Mask {
             piece.iter().for_each(|&i| mask.cells[i] = false);
         }
         Some(mask)
+    }
+
+    /// Removes thin lines that lead out of the image. The object itself is completely in it.
+    fn remove_lines(&mut self) {
+        let radius = (LINE * self.width.max(self.height) as f64).round().max(1.0) as usize;
+        let thick = self.grown(false, radius).grown(true, radius);
+        if !thick.cells.contains(&true) {
+            return;
+        }
+        let mut thin = self.clone();
+        for (cell, is_thick) in thin.cells.iter_mut().zip(thick.cells) {
+            *cell &= !is_thick;
+        }
+        let (width, height) = (self.width, self.height);
+        for piece in thin.pieces(true) {
+            if piece.iter().any(|&i| is_outermost(i, width, height)) {
+                piece.into_iter().for_each(|i| self.cells[i] = false);
+            }
+        }
+    }
+
+    /// Lets the areas with this value grow to all sides.
+    fn grown(&self, value: bool, radius: usize) -> Self {
+        let mut result = self.clone();
+        for is_row in [true, false] {
+            let before = result.cells.clone();
+            for (i, cell) in result.cells.iter_mut().enumerate() {
+                let (at, count, step) = match is_row {
+                    true => (i % self.width, self.width, 1),
+                    false => (i / self.width, self.height, self.width),
+                };
+                let (back, ahead) = (radius.min(at), radius.min(count - 1 - at));
+                let mut near = (i - back * step..=i + ahead * step).step_by(step);
+                if near.any(|i| before[i] == value) {
+                    *cell = value;
+                }
+            }
+        }
+        result
     }
 
     /// The connected areas of cells with this value.
@@ -500,6 +542,12 @@ fn neighbours(i: usize, width: usize, height: usize) -> impl Iterator<Item = usi
     sides.into_iter().flatten()
 }
 
+/// Whether a pixel is at the edge of the image.
+fn is_outermost(i: usize, width: usize, height: usize) -> bool {
+    let (x, y) = (i % width, i / width);
+    x == 0 || y == 0 || x + 1 == width || y + 1 == height
+}
+
 fn difference(a: [u8; 4], b: [u8; 4]) -> u8 {
     let differences = a[..3].iter().zip(&b[..3]).map(|(a, b)| a.abs_diff(*b));
     differences.max().unwrap_or(0)
@@ -508,11 +556,8 @@ fn difference(a: [u8; 4], b: [u8; 4]) -> u8 {
 /// Which pixels belong to the background. It surrounds the object and has one colour that may
 /// change slowly.
 fn find_background(pixels: &[[u8; 4]], width: usize, height: usize) -> Option<Vec<bool>> {
-    let is_outside = |i: &usize| {
-        let (x, y) = (i % width, i / width);
-        x == 0 || y == 0 || x + 1 == width || y + 1 == height
-    };
-    let outside: Vec<usize> = (0..pixels.len()).filter(is_outside).collect();
+    let outside = (0..pixels.len()).filter(|&i| is_outermost(i, width, height));
+    let outside: Vec<usize> = outside.collect();
     let usual = [0, 1, 2, 3].map(|channel| {
         let mut values: Vec<u8> = outside.iter().map(|&i| pixels[i][channel]).collect();
         values.sort_unstable();
@@ -647,11 +692,22 @@ mod tests {
                 in_front_of(|_, y| [200, 210, 180 + (y / 4) as u8]),
             ),
             ("shadow", in_front_of(|x, y| [240 - shadow(x, y); 3])),
+            (
+                "horizon",
+                in_front_of(|_, y| [if (150..152).contains(&y) { 160 } else { 240 }; 3]),
+            ),
         ] {
             for format in [ImageFormat::Png, ImageFormat::Jpeg] {
                 let found = Reference::read(&encode(&image, format)).unwrap();
                 let same = share_of_same(&found.mask, &expected);
                 assert!(same > 0.98, "{name} {format:?}: {same}");
+                let [found, expected] = [&found.mask, &expected].map(|mask| mask.bounds().unwrap());
+                let corners = found.iter().zip(expected);
+                let apart = corners.map(|(a, b)| (*a - b).abs().max_element());
+                assert!(
+                    apart.fold(0.0, f64::max) < 3.0,
+                    "{name} {format:?}: {found:?}"
+                );
             }
         }
         let busy = in_front_of(|x, y| [((x * y) % 256) as u8, (x % 256) as u8, (y % 200) as u8]);

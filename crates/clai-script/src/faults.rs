@@ -164,7 +164,7 @@ pub fn describe(scene: &Scene, object: NodeId, finding: &Finding) -> String {
         Fault::Inverted => format!("{} inside out: repair()", faces()),
         Fault::Degenerate => format!("{} without area: repair()", faces()),
         Fault::Double => format!(
-            "{} on each other in the same plane, they flicker: move a part or use union()",
+            "{} on each other in the same plane, they flicker: repair() if one is a copy, otherwise union() or move it",
             faces()
         ),
         Fault::Crossing => format!("{} cut through the surface they belong to", faces()),

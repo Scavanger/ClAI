@@ -67,6 +67,7 @@ impl Mesh {
             if mesh.face_count() == 0 {
                 return Ok(done);
             }
+            mesh.remove_copies(distance, &mut done)?;
             mesh.reconnect(distance, size, &mut done)?;
             mesh.remove_degenerate(size, &mut done);
 
@@ -87,7 +88,22 @@ impl Mesh {
         })
     }
 
-    /// Joins seams and the ends of edges without length, turns faces and removes copies.
+    /// Removes parts that are complete copies of others. If their borders were joined first, the
+    /// copy of an open part would close the original.
+    fn remove_copies(&mut self, distance: f64, done: &mut Repaired) -> Result<(), EditError> {
+        let copies = self.copied_faces(&self.face_groups(), |_| false, distance);
+        if copies.is_empty() {
+            return Ok(());
+        }
+        done.copies += copies.len();
+        let mut draft = Draft::new(self);
+        draft.faces.retain(|face| !copies.contains(&face.like));
+        *self = draft.build_loosely()?.mesh;
+        Ok(())
+    }
+
+    /// Joins seams and the ends of edges without length, turns faces and removes copies that
+    /// looked to the other side.
     fn reconnect(
         &mut self,
         distance: f64,
@@ -114,7 +130,7 @@ impl Mesh {
         let copies = self.copied_faces(&shells.of_faces, is_inverted, distance);
         done.seams = shells.seams.len();
         done.turned = shells.inverted.len();
-        done.copies = copies.len();
+        done.copies += copies.len();
         if shells.seams.is_empty() && shells.inverted.is_empty() && copies.is_empty() && !is_short {
             return Ok(());
         }

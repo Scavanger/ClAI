@@ -39,8 +39,8 @@ struct Sums {
 const ONE_SIDED: f64 = 0.5;
 
 impl Mesh {
-    /// Borders count as being in the same place up to a distance.
-    pub(crate) fn shells(&self, distance: f64) -> Shells {
+    /// A number for each face, the same for all that are connected by edges.
+    pub(crate) fn face_groups(&self) -> Vec<u32> {
         let mut roots: Vec<u32> = (0..self.face_half.len() as u32).collect();
         for e in self.edges() {
             if let [Some(a), Some(b)] = self.edge_faces(e) {
@@ -48,9 +48,13 @@ impl Mesh {
                 roots[a.max(b) as usize] = a.min(b);
             }
         }
-        let of_faces: Vec<u32> = (0..roots.len() as u32)
-            .map(|f| root(&mut roots, f))
-            .collect();
+        let faces = 0..roots.len() as u32;
+        faces.map(|f| root(&mut roots, f)).collect()
+    }
+
+    /// Borders count as being in the same place up to a distance.
+    pub(crate) fn shells(&self, distance: f64) -> Shells {
+        let of_faces = self.face_groups();
         let seams = self.seams(distance);
 
         let origin = self.bounds().map_or(DVec3::ZERO, Bounds::center);
