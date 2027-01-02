@@ -1,6 +1,7 @@
 //! Wavefront OBJ. Groups are the tags of faces, or the objects for programs that make an object
 //! of each group.
 
+use crate::materials::{GREY, Materials};
 use crate::space::Space;
 use crate::surface::Surface;
 use crate::text::{Num, numbers};
@@ -23,8 +24,10 @@ pub fn export(
     with_tags: bool,
 ) -> Result<Vec<OutputFile>, IoError> {
     let mut writer = Writer {
-        text: format!("# ClAI, {}\n", space.describe()),
+        text: String::new(),
         with_tags,
+        materials: Materials::default(),
+        material: None,
         points: 0,
         uvs: 0,
         normals: 0,
@@ -32,15 +35,33 @@ pub fn export(
     for id in with_faces(scene, objects)? {
         writer.object(scene.node(id)?.name(), &placed(scene, id)?)?;
     }
-    Ok(vec![OutputFile {
+    let mut head = format!("# ClAI, {}\n", space.describe());
+    let mut files = Vec::new();
+    let materials = writer.materials.names;
+    if !materials.is_empty() {
+        let library = format!("{}.mtl", name.strip_suffix(".obj").unwrap_or(name));
+        writeln!(head, "mtllib {library}")?;
+        let materials = materials.iter();
+        let materials = materials.map(|name| format!("newmtl {name}\nKd {GREY} {GREY} {GREY}\n"));
+        files.push(OutputFile {
+            name: library,
+            bytes: materials.collect::<String>().into_bytes(),
+        });
+    }
+    let main = OutputFile {
         name: name.to_owned(),
-        bytes: writer.text.into_bytes(),
-    }])
+        bytes: (head + &writer.text).into_bytes(),
+    };
+    files.insert(0, main);
+    Ok(files)
 }
 
 struct Writer {
     text: String,
     with_tags: bool,
+    materials: Materials,
+    /// The number of the current one. It also counts for the next objects.
+    material: Option<usize>,
     /// Number of lines of each kind so far. Indices count through the whole file.
     points: usize,
     uvs: usize,
@@ -83,8 +104,22 @@ impl Writer {
         if !self.with_tags {
             writeln!(self.text, "g {}", group_name(name))?;
         }
+        // Without a name for the other faces, they would keep the material of the faces before
+        let has_materials = self.material.is_some() || materials::has_any(mesh);
         for f in mesh.faces() {
-            let tags = mesh.face_tags(f).filter(|_| self.with_tags);
+            let material = materials::name(mesh, f);
+            if has_materials {
+                let name = material.unwrap_or(materials::NONE);
+                let number = self.materials.number(name);
+                if self.material != Some(number) {
+                    writeln!(self.text, "usemtl {name}")?;
+                    self.material = Some(number);
+                }
+            }
+            let tags = mesh.face_tags(f).filter(|tag| {
+                let is_material = material.is_some_and(|name| materials::is_tag(tag, name));
+                self.with_tags && !is_material
+            });
             let tags: Vec<&str> = tags.collect();
             let new_group = if tags.is_empty() {
                 NO_GROUP.to_owned()

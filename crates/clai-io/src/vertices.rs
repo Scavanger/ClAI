@@ -61,6 +61,26 @@ impl Vertices {
     }
 }
 
+impl Vertices {
+    /// Only the vertices that are used, and the indices for them.
+    pub fn used_by(&self, indices: &[u32]) -> (Self, Vec<u32>) {
+        let mut used = Self::default();
+        let mut known: HashMap<u32, u32> = HashMap::new();
+        let indices = indices.iter().map(|&old| {
+            *known.entry(old).or_insert_with(|| {
+                let i = old as usize;
+                used.positions.push(self.positions[i]);
+                used.normals.push(self.normals[i]);
+                used.uvs.push(self.uvs[i]);
+                used.colors.push(self.colors[i]);
+                used.positions.len() as u32 - 1
+            })
+        });
+        let indices = indices.collect();
+        (used, indices)
+    }
+}
+
 pub fn too_large(name: &str) -> IoError {
     IoError(format!("'{name}' is too large for this format"))
 }

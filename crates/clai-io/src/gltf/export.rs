@@ -1,6 +1,7 @@
 //! Writing glTF.
 
 use crate::hierarchy::entries;
+use crate::materials::Materials;
 use crate::vertices::{Vertices, has_layer};
 use crate::{IoError, OutputFile};
 use clai_mesh::glam::DVec3;
@@ -83,46 +84,76 @@ struct Writer {
     views: Vec<Value>,
     accessors: Vec<Value>,
     meshes: Vec<Value>,
+    materials: Materials,
 }
 
 impl Writer {
     fn mesh(&mut self, name: &str, mesh: &Mesh) -> Result<usize, IoError> {
         let mut vertices = Vertices::default();
         let vertex_of = vertices.add(name, mesh)?;
-        let mut indices: Vec<u32> = Vec::new();
-        for triangle in mesh.faces().flat_map(|f| mesh.triangulate(f)) {
-            indices.extend(triangle.map(|h| vertex_of[h.index()]));
+        // One part for each material
+        let mut parts: Vec<(Option<usize>, Vec<u32>)> = Vec::new();
+        for f in mesh.faces() {
+            let material = self.materials.of(mesh, f);
+            let known = parts.iter().position(|(other, _)| *other == material);
+            let part = known.unwrap_or_else(|| {
+                parts.push((material, Vec::new()));
+                parts.len() - 1
+            });
+            for triangle in mesh.triangulate(f) {
+                let triangle = triangle.map(|h| vertex_of[h.index()]);
+                parts[part].1.extend(triangle);
+            }
         }
+        if has_layer(mesh, attr::UV0) {
+            // The origin of texture coordinates is at the top in glTF
+            vertices.uvs.iter_mut().for_each(|[_, v]| *v = 1.0 - *v);
+        }
+
+        let mut primitives = Vec::with_capacity(parts.len());
+        for (material, indices) in &parts {
+            let mut primitive = match parts.len() {
+                1 => self.primitive(mesh, &vertices, indices),
+                _ => {
+                    let (vertices, indices) = vertices.used_by(indices);
+                    self.primitive(mesh, &vertices, &indices)
+                }
+            };
+            if let Some(material) = material {
+                primitive["material"] = (*material).into();
+            }
+            primitives.push(primitive);
+        }
+        self.meshes
+            .push(json!({ "name": name, "primitives": primitives }));
+        Ok(self.meshes.len() - 1)
+    }
+
+    /// Triangles with the same material. The mesh tells which values they have.
+    fn primitive(&mut self, mesh: &Mesh, vertices: &Vertices, indices: &[u32]) -> Value {
         let Vertices {
             positions,
             normals,
-            mut uvs,
+            uvs,
             colors,
         } = vertices;
-
         let mut attributes = Map::new();
-        let bounds = (
-            positions
-                .iter()
-                .fold([f32::MAX; 3], |a, b| zip(a, *b, f32::min)),
-            positions
-                .iter()
-                .fold([f32::MIN; 3], |a, b| zip(a, *b, f32::max)),
-        );
-        let position = self.floats(&positions, "VEC3");
-        self.accessors[position]["min"] = json!(bounds.0);
-        self.accessors[position]["max"] = json!(bounds.1);
+        let bound = |start: f32, pick: fn(f32, f32) -> f32| {
+            let all = positions.iter();
+            all.fold([start; 3], |a, b| zip(a, *b, pick))
+        };
+        let position = self.floats(positions, "VEC3");
+        self.accessors[position]["min"] = json!(bound(f32::MAX, f32::min));
+        self.accessors[position]["max"] = json!(bound(f32::MIN, f32::max));
         attributes.insert("POSITION".to_owned(), position.into());
-        let normal = self.floats(&normals, "VEC3");
+        let normal = self.floats(normals, "VEC3");
         attributes.insert("NORMAL".to_owned(), normal.into());
         if has_layer(mesh, attr::UV0) {
-            // The origin of texture coordinates is at the top in glTF
-            uvs.iter_mut().for_each(|[_, v]| *v = 1.0 - *v);
-            let uv = self.floats(&uvs, "VEC2");
+            let uv = self.floats(uvs, "VEC2");
             attributes.insert("TEXCOORD_0".to_owned(), uv.into());
         }
         if has_layer(mesh, attr::COLOR) {
-            let color = self.floats(&colors, "VEC4");
+            let color = self.floats(colors, "VEC4");
             attributes.insert("COLOR_0".to_owned(), color.into());
         }
         // The highest value of each type is reserved
@@ -133,11 +164,7 @@ impl Writer {
             let bytes = indices.iter().flat_map(|i| i.to_le_bytes());
             self.accessor(bytes, INDEX_DATA, UNSIGNED_INT, "SCALAR", indices.len())
         };
-        self.meshes.push(json!({
-            "name": name,
-            "primitives": [{ "attributes": attributes, "indices": indices }],
-        }));
-        Ok(self.meshes.len() - 1)
+        json!({ "attributes": attributes, "indices": indices })
     }
 
     fn floats<const N: usize>(&mut self, values: &[[f32; N]], shape: &str) -> usize {
@@ -200,6 +227,14 @@ impl Writer {
             root["bufferViews"] = self.views.into();
             root["accessors"] = self.accessors.into();
             root["meshes"] = self.meshes.into();
+        }
+        if !self.materials.names.is_empty() {
+            // They have no colour yet. Without the last value they would look like metal.
+            let materials = self.materials.names.iter();
+            let materials = materials.map(
+                |name| json!({ "name": name, "pbrMetallicRoughness": { "metallicFactor": 0.0 } }),
+            );
+            root["materials"] = materials.collect();
         }
         let main = |bytes| OutputFile {
             name: name.to_owned(),

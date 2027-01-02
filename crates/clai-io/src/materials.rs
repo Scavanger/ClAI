@@ -1,10 +1,10 @@
 //! Names of materials, which are tags of faces such as `mat.wood`.
 
-use clai_mesh::{FaceId, Mesh};
+use clai_mesh::{Element, FaceId, Mesh};
 
 const PREFIX: &str = "mat.";
 /// For faces without a material, if other faces of the same mesh have one.
-const NONE: &str = "default";
+pub const NONE: &str = "default";
 
 /// Materials have no colour yet. This is what Maya gives to new ones.
 pub const GREY: f64 = 0.5;
@@ -12,6 +12,22 @@ pub const GREY: f64 = 0.5;
 /// The tag for a material with this name in a file.
 pub fn tag(name: &str) -> Option<String> {
     (name != NONE).then(|| format!("{PREFIX}{name}"))
+}
+
+/// Whether a tag stands for the material with this name.
+pub fn is_tag(tag: &str, name: &str) -> bool {
+    tag.strip_prefix(PREFIX) == Some(name)
+}
+
+/// The name of the material of a face, if it has one.
+pub fn name(mesh: &Mesh, f: FaceId) -> Option<&str> {
+    mesh.face_tags(f).find_map(|tag| tag.strip_prefix(PREFIX))
+}
+
+/// Whether some faces have a material.
+pub fn has_any(mesh: &Mesh) -> bool {
+    let tags = mesh.tag_counts(Element::Face);
+    tags.iter().any(|(tag, _)| tag.starts_with(PREFIX))
 }
 
 /// The materials of a mesh or file in the order of their first use.
@@ -23,8 +39,7 @@ pub struct Materials {
 impl Materials {
     /// The number of the material of a face, if it has one.
     pub fn of(&mut self, mesh: &Mesh, f: FaceId) -> Option<usize> {
-        let name = mesh.face_tags(f).find_map(|tag| tag.strip_prefix(PREFIX))?;
-        Some(self.number(name))
+        name(mesh, f).map(|name| self.number(name))
     }
 
     pub fn number(&mut self, name: &str) -> usize {

@@ -8,6 +8,7 @@ mod fbx;
 mod gltf;
 mod hierarchy;
 mod layout;
+mod losses;
 mod materials;
 mod obj;
 mod ply;
@@ -109,18 +110,27 @@ pub struct OutputFile {
     pub bytes: Vec<u8>,
 }
 
-/// Converts objects and everything below them to a file. The first result has the given
-/// name, others belong next to it.
+/// The files of an export.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Exported {
+    /// The first one has the wanted name, others belong next to it.
+    pub files: Vec<OutputFile>,
+    /// What the format cannot store.
+    pub warnings: Vec<String>,
+}
+
+/// Converts objects and everything below them to a file.
 pub fn export(
     scene: &Scene,
     objects: &[NodeId],
     format: Format,
     layout: Layout,
     name: &str,
-) -> Result<Vec<OutputFile>, IoError> {
+) -> Result<Exported, IoError> {
     let space = layout.of_new(format)?;
-    let scene = &space.enter(scene, &with_children(scene, objects)?)?;
-    match format {
+    let nodes = with_children(scene, objects)?;
+    let scene = &space.enter(scene, &nodes)?;
+    let files = match format {
         Format::Obj => obj::export(scene, objects, name, space, layout.app.is_none()),
         Format::Gltf => gltf::export(scene, objects, name, false),
         Format::Glb => gltf::export(scene, objects, name, true),
@@ -132,7 +142,13 @@ pub fn export(
         Format::Usd | Format::Usda | Format::Usdc | Format::Usdz => {
             usd::export(scene, objects, format, name, space)
         }
-    }
+    }?;
+    Ok(Exported {
+        files,
+        warnings: losses::describe(scene, &nodes, format)
+            .into_iter()
+            .collect(),
+    })
 }
 
 /// What an import added to the scene.

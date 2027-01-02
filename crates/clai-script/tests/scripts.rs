@@ -935,6 +935,19 @@ fn files_are_written_only_after_success() {
         ["odd.obj: 1 points, lines or curved surfaces skipped"]
     );
 
+    let source = r#"
+        local wall = box("wall", 1)
+        wall:faces("top"):tag("mat.stone")
+        export("wall.stl", wall)
+        export("wall.obj", wall)
+    "#;
+    let report = run(source).unwrap();
+    assert_eq!(
+        report.warnings,
+        ["wall.stl: the format cannot store materials"]
+    );
+    assert_eq!(report.files, ["wall.stl", "wall.obj", "wall.mtl"]);
+
     // A file for a program has other axes and another unit
     let source = r#"
         local sign = box("sign", {1, 2, 0.5, at = {0, 1, 3}})

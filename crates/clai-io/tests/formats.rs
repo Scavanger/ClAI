@@ -45,7 +45,8 @@ fn write(scene: &Scene, name: &str) -> Vec<OutputFile> {
 
 fn write_for(layout: Layout, scene: &Scene, name: &str) -> Vec<OutputFile> {
     let format = Format::of(Path::new(name)).unwrap();
-    export(scene, &scene.children(None), format, layout, name).unwrap()
+    let exported = export(scene, &scene.children(None), format, layout, name);
+    exported.unwrap().files
 }
 
 fn read(files: &[OutputFile]) -> Result<(Scene, Imported), IoError> {
@@ -319,7 +320,8 @@ fn parts_of_a_scene_keep_their_place() {
         Layout::default(),
         "post.glb",
     )
-    .unwrap();
+    .unwrap()
+    .files;
     let (copy, _) = read(&files).unwrap();
     assert_eq!(names(&copy), ["post"]);
     let center = |scene: &Scene| {
@@ -352,6 +354,21 @@ fn gltf_keeps_objects_below_skewing_parents() {
     assert_same_shape(&scene, &copy);
 }
 
+#[test]
+fn skewed_gltf_matrices_are_read() {
+    let matrix = "\"matrix\": [1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1]";
+    let nodes = format!("\"nodes\": [{{\"name\": \"a\", {matrix}, \"children\": [1]}}");
+    let text = EMBEDDED
+        .replace("\"nodes\": [{\"mesh\": 0}", &nodes)
+        .replace("\"scale\": [0, 1, 1]", "\"name\": \"b\"");
+    let (scene, _) = read_text("a.gltf", &text).unwrap();
+    assert_eq!(parent(&scene, "b").as_deref(), Some("a"));
+    // The point (0, 1, 0) is pushed to the side
+    let bounds = scene.bounds([scene.find("b").unwrap()]).unwrap().unwrap();
+    assert_eq!(bounds.min, dvec3(5.0, 0.0, 0.0));
+    assert_eq!(bounds.max, dvec3(6.0, 1.0, 0.0));
+}
+
 /// One triangle with quantized points, embedded data and a required extension that only
 /// concerns the looks.
 const EMBEDDED: &str = r#"{
@@ -359,7 +376,10 @@ const EMBEDDED: &str = r#"{
   "extensionsUsed": ["KHR_mesh_quantization", "KHR_texture_transform"],
   "extensionsRequired": ["KHR_mesh_quantization", "KHR_texture_transform"],
   "nodes": [{"mesh": 0}, {"mesh": 0, "scale": [0, 1, 1]}],
-  "materials": [{"name": "red paint"}],
+  "materials": [
+    {"name": "red paint", "pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1]}},
+    {"name": "plain"}
+  ],
   "meshes": [{"primitives": [
     {"attributes": {"POSITION": 0}, "material": 0},
     {"attributes": {"POSITION": 0}, "mode": 1}
@@ -381,8 +401,8 @@ fn unusual_gltf_files_are_read() {
         imported.warnings,
         [
             "file: 1 sets of points or lines skipped",
-            "file_2: skewed or flat transform ignored",
-            "not imported: 1 materials",
+            "file_2: flat transform ignored",
+            "not imported: 1 colours of materials",
         ]
     );
 }
@@ -1157,6 +1177,118 @@ fn broken_dae_files_are_refused() {
         let error = read_text("a.dae", text).unwrap_err().to_string();
         assert!(!error.is_empty());
     }
+}
+
+#[test]
+fn gltf_and_obj_keep_materials() {
+    let scene = rich_sample();
+    let counts = |scene: &Scene| {
+        let tags = mesh(scene, "post").tag_counts(Element::Face).into_iter();
+        let tags = tags.filter(|(tag, _)| tag.starts_with("mat."));
+        tags.map(|(tag, _)| tag.to_owned()).collect::<Vec<_>>()
+    };
+    let gltf = write(&scene, "a.gltf");
+    let json: serde_json::Value = serde_json::from_slice(&gltf[0].bytes).unwrap();
+    assert_eq!(json["materials"].as_array().unwrap().len(), 2);
+    let (copy, imported) = read(&gltf).unwrap();
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    assert_eq!(counts(&copy).len(), 2);
+    // The parts of a mesh are joined again
+    assert!(mesh(&copy, "post").is_closed());
+
+    let obj = write(&scene, "my post.obj");
+    assert_eq!(obj[1].name, "my post.mtl");
+    let text = String::from_utf8_lossy(&obj[0].bytes);
+    assert!(text.contains("\nmtllib my post.mtl\n"), "{text}");
+    // A material counts until the next one, and it is no group
+    assert!(text.contains("\nusemtl default\n"), "{text}");
+    assert!(!text.contains("mat."), "{text}");
+    let library = String::from_utf8_lossy(&obj[1].bytes);
+    assert_eq!(library.matches("newmtl ").count(), 3);
+    let (copy, _) = read(&obj).unwrap();
+    assert_eq!(counts(&copy).len(), 2);
+}
+
+/// What the objects have, in the words of the warnings.
+fn contents(scene: &Scene) -> Vec<&'static str> {
+    let meshes = || scene.iter().filter_map(|(_, node)| node.mesh());
+    let has_layer = |name: &str| {
+        let mut layers = meshes().flat_map(|mesh| mesh.attrs(Domain::Corner).iter());
+        layers.any(|(layer, _)| layer == name)
+    };
+    let mut tags = meshes().flat_map(|mesh| mesh.tag_counts(Element::Face));
+    let below = scene.iter().filter(|(_, node)| node.parent().is_some());
+    let contents = [
+        (meshes().count() == 3, "separate objects"),
+        (below.count() > 0, "the hierarchy"),
+        (tags.any(|(tag, _)| tag.starts_with("mat.")), "materials"),
+        (has_layer(attr::UV0), "texture coordinates"),
+        (has_layer(attr::NORMAL), "custom normals"),
+        (has_layer(attr::COLOR), "colours"),
+    ];
+    let contents = contents.into_iter().filter(|(has, _)| *has);
+    contents.map(|(_, what)| what).collect()
+}
+
+/// Writes a scene that has everything in each format and reads it again. What is missing then
+/// is what the format must warn about.
+#[test]
+fn formats_tell_what_they_cannot_store() {
+    let mut scene = rich_sample();
+    let id = scene.find("crate").unwrap();
+    let mut crate_ = scene.mesh_mut(id).unwrap();
+    let normals = crate_.attrs_mut(Domain::Corner).ensure(attr::NORMAL);
+    normals.unwrap().fill(dvec3(0.0, 0.6, 0.8));
+    drop(crate_);
+    let all = contents(&scene);
+    assert_eq!(all.len(), 6);
+
+    let names = [
+        "a.glb", "a.gltf", "a.obj", "a.fbx", "a.usd", "a.usda", "a.usdc", "a.usdz", "a.dae",
+        "a.stl", "a.ply", "a.3mf",
+    ];
+    for name in names {
+        let format = Format::of(Path::new(name)).unwrap();
+        let roots = scene.children(None);
+        let exported = export(&scene, &roots, format, Layout::default(), name).unwrap();
+        let (copy, imported) = read(&exported.files).unwrap();
+        assert!(imported.warnings.is_empty(), "{name}: {imported:?}");
+        assert_same_whole(&scene, &copy, 1e-4);
+
+        let kept = contents(&copy);
+        let mut lost = all.clone();
+        lost.retain(|what| !kept.contains(what));
+        // One object has no hierarchy anyway
+        if lost.contains(&"separate objects") {
+            lost.retain(|what| *what != "the hierarchy");
+        }
+        let expected = match lost.is_empty() {
+            true => Vec::new(),
+            false => vec![format!("the format cannot store {}", lost.join(", "))],
+        };
+        assert_eq!(exported.warnings, expected, "{name}");
+    }
+}
+
+#[test]
+fn only_what_is_there_can_be_lost() {
+    let mut scene = Scene::new();
+    let cube = primitives::cuboid(DVec3::ONE, [1; 3]).unwrap();
+    let id = scene.add("cube", Some(Arc::new(cube))).unwrap();
+    let warnings = |scene: &Scene| {
+        let roots = scene.children(None);
+        let exported = export(scene, &roots, Format::Stl, Layout::default(), "a.stl");
+        exported.unwrap().warnings
+    };
+    assert!(warnings(&scene).is_empty());
+    let mut cube = scene.mesh_mut(id).unwrap();
+    let creases = cube.attrs_mut(Domain::Edge).ensure::<f64>(attr::CREASE);
+    creases.unwrap().fill(1.0);
+    drop(cube);
+    assert_eq!(
+        warnings(&scene),
+        ["the format cannot store creases for a subdivision"]
+    );
 }
 
 const APPS: [App; 5] = [App::Blender, App::Maya, App::Unity, App::Godot, App::Unreal];

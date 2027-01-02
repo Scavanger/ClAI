@@ -203,7 +203,8 @@ mod tests {
             Layout::default(),
             "model.gltf",
         )
-        .unwrap();
+        .unwrap()
+        .files;
         assert_eq!(files.len(), 2);
         for file in &files {
             fs::write(directory.join(&file.name), &file.bytes).unwrap();

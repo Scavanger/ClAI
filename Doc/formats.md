@@ -3,6 +3,28 @@
 Scripts read and write files with `import` and `export`, see the [script functions](api.md#files).
 ClAI itself works in metres with Y up and the front of a model towards +Z.
 
+## What is stored
+
+| | glTF, GLB | OBJ | FBX | USD | DAE | STL | PLY | 3MF |
+|---|---|---|---|---|---|---|---|---|
+| Separate objects with names | yes | yes | yes | yes | yes | no | no | yes |
+| Hierarchy | yes | no | yes | yes | yes | no | no | parts of an object stay together |
+| Objects that share a mesh | yes | no | yes | yes | yes | no | no | yes |
+| Faces with more than three corners | no | yes | yes | yes | yes | no | yes | no |
+| Materials | yes | yes | yes | yes | yes | no | no | yes |
+| Texture coordinates | yes | yes | yes | yes | yes | no | yes | no |
+| Custom normals | yes | yes | yes | yes | yes | no | yes | no |
+| Vertex colours | yes | no | yes | yes | yes | no | yes | no |
+| Tags | no | as groups, unless it is for a program | no | no | no | no | no | no |
+
+`export` warns if objects have something that the format cannot store, apart from tags and faces
+with more corners, which almost every object has. Only a project (`.clai`) keeps a scene without loss.
+
+Materials are the tags that start with `mat.`, such as `mat.wood`. Files contain their names and a
+neutral colour, because materials have no colours in ClAI yet. Importers turn the names into tags and
+tell what else they have left out, such as textures, lights or animations. An OBJ file gets a second
+file with the extension `.mtl`, and a `.gltf` file one with `.bin`. Keep them together.
+
 ## Axes and units
 
 Every format gets the axes and the unit that most programs expect:

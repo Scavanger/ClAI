@@ -1257,7 +1257,7 @@ Read and write .glb, .gltf, .obj, .fbx, .usd, .usdz, .dae, .stl, .ply and .3mf f
 export(path, [objects], {[app], [up], [unit]})
 ```
 
-Writes objects to a file, also as an app expects it. Existing files are replaced, but only if the whole script succeeds. OBJ keeps faces of any size and their tags as groups, but no hierarchy, and no tags if it is for an app. glTF keeps the hierarchy, but only triangles. FBX, USD and DAE keep both. USD can also be .usda, which is text, or .usdc. STL and 3MF are for 3D printing, in millimetres with Z up. PLY keeps one mesh with colours. glTF and 3MF are the same for every app.
+Writes objects to a file, also as an app expects it. Existing files are replaced, but only if the whole script succeeds. Tags such as mat.wood become materials. A warning tells what a format cannot store. OBJ keeps faces of any size and their tags as groups, but no hierarchy, and no tags if it is for an app. glTF keeps the hierarchy, but only triangles. FBX, USD and DAE keep both. USD can also be .usda, which is text, or .usdc. STL and 3MF are for 3D printing, in millimetres with Z up. PLY keeps one mesh with colours. glTF and 3MF are the same for every app.
 
 | Name | Value | Default | Meaning |
 |---|---|---|---|
