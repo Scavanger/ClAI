@@ -3,9 +3,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  # Builds the archives without publishing them, to test changes of this file
+  # Builds the archives without publishing them, to test changes of what goes into them
   pull_request:
-    paths: [.github/workflows/release.yml]
+    paths: [.github/workflows/release.yml, "tools/licenses/**"]
 
 permissions:
   contents: read
@@ -63,6 +63,7 @@ jobs:
           mkdir "$NAME"
           cp README.md LICENSE-APACHE LICENSE-MIT "$NAME"
           cp -r examples "$NAME"
+          python3 tools/licenses/collect.py --target "$TARGET" --output "$NAME/THIRD-PARTY-LICENSES.txt"
           if [[ $RUNNER_OS == Windows ]]; then
             cp "target/$TARGET/release/clai.exe" "$NAME"
             7z a "$NAME.zip" "$NAME"

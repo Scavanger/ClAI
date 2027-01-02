@@ -25,6 +25,7 @@ The executable must run without the Visual C++ redistributable. `.cargo/config.t
 - The Rust version is pinned in `rust-toolchain.toml`.
 - Third-party crates must have a permissive license from the list in `deny.toml`. Extend that list only with other permissive licenses. The fonts of egui are the only exception; their licenses allow programs to contain them.
 - `openusd` and `openusd-schemas` contain schema definitions of Pixar's OpenUSD. These are under the Tomorrow Open Source Technology License 1.0, a variant of Apache-2.0 that `cargo-deny` does not see. The texts are in `third-party/` of both crates.
+- Every library needs its license text in the release archives. `tools/licenses/collect.py` takes the texts from the crates, and CI fails when a crate has none. Then add the text from its repository to `tools/licenses/texts/` and name it in `TEXTS`. Do the same for C and C++ code that contains code of others, because the script cannot see that. After an update of `manifold3d-sys`, compare `texts/manifold.txt` with the new sources, then raise the version in `REVIEWED`.
 - On Linux, winit loads the libraries for X11 and Wayland when the window opens. Building needs none of their development packages, and ClAI starts without them. Keep it that way.
 
 ## CI
@@ -39,4 +40,4 @@ The executable must run without the Visual C++ redistributable. `.cargo/config.t
 
 ## Releases
 
-`.github/workflows/release.yml` runs for tags `v*` and publishes archives for Windows, Linux and both kinds of Mac with checksums. The tag has to match the version in `Cargo.toml`. Pull requests that change the workflow build the archives without publishing them.
+`.github/workflows/release.yml` runs for tags `v*` and publishes archives for Windows, Linux and both kinds of Mac with checksums. The tag has to match the version in `Cargo.toml`. Each archive contains the program, the examples and the licenses of all libraries in `THIRD-PARTY-LICENSES.txt`. Pull requests that change the workflow or `tools/licenses` build the archives without publishing them.
